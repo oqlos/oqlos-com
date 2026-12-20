@@ -18,6 +18,9 @@ $storeFile = getenv('OQLOS_STORE_FILE') ?: (is_dir(dirname(__DIR__) . '/oqlos-ds
 
 if (PHP_SAPI === 'cli-server') {
     $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+    if ($reqPath === '/robots.txt' || $reqPath === '/sitemap.xml') {
+        return false;
+    }
     if (preg_match('#^/legal/(privacy|terms|sla|dpa)\.html$#', $reqPath, $m)) {
         $legalFile = dirname(__DIR__, 2) . '/site/legal/' . $m[1] . '.html';
         if (is_file($legalFile)) {

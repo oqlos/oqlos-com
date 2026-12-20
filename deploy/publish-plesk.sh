@@ -63,4 +63,9 @@ for legal in privacy terms sla dpa; do
   test "${code}" = "200"
   echo "legal/${legal}.html -> HTTP ${code}"
 done
+for seo in robots.txt sitemap.xml; do
+  code="$(curl -4 "${CURL_ARGS[@]}" --max-time 10 -so /dev/null -w '%{http_code}' "https://oqlos.com/${seo}")"
+  test "${code}" = "200"
+  echo "${seo} -> HTTP ${code}"
+done
 echo "=== Published https://oqlos.com/ successfully ==="

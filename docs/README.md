@@ -6,6 +6,7 @@
 
 ## Stan hostingu i DNS (2026-12-20)
 
-- **Plesk vhost:** `oqlos.com` (Domain ID `550`, IP `217.160.250.222`, użytkownik `oqlos.com_xnieydjbaw`) zawiera obecnie domyślną stronę zaślepkę Pleska oraz brak aktywnego certyfikatu TLS.
-- **Publiczny DNS:** `oqlos.com` wskazuje na parking Namecheap (`162.255.119.109`), a `www.oqlos.com` to CNAME na `parkingpage.namecheap.com`. Przed uruchomieniem `make publish` rekordy DNS należy skierować na `217.160.250.222` i wystawić certyfikat Let's Encrypt na Plesku.
-- **Starsze repozytorium `oqlos/www`:** prywatne repozytorium z generatorem `WebOrg` i `CNAME: www.oqlos.com` (GitHub Pages nieaktywne — 404).
+- **Plesk vhost:** `oqlos.com` (Domain ID `550`, IP `217.160.250.222`, użytkownik `oqlos.com_xnieydjbaw`), aktywny certyfikat **Let's Encrypt** (`DNS:oqlos.com`, `DNS:www.oqlos.com`, ważny do `2027-03-20`), PHP 8.3.38 + nginx.
+- **Publiczny DNS (Cloudflare):** autorytatywne serwery `apollo.ns.cloudflare.com` / `rita.ns.cloudflare.com`; rekord `A oqlos.com -> 217.160.250.222`, `CNAME www.oqlos.com -> oqlos.com` (przekierowanie `HTTP/2 301 -> https://oqlos.com/`), `MX -> 10 mail.oqlos.com.`.
+- **Weryfikacja na żywo:** `/` (`HTTP/2 200`), `/?op=healthz`, `/?op=config`, `/?op=openapi`, `/legal/{privacy,terms,sla,dpa}.html`, `/robots.txt`, `/sitemap.xml`.
+- **Starsze repozytorium `oqlos/www`:** prywatne repozytorium `WebOrg` z nieaktywnym GitHub Pages (404); docelową witryną jest `oqlos/oqlos-com`.

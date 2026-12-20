@@ -60,6 +60,11 @@ final class OqlosRenderer
             . '<meta name="viewport" content="width=device-width, initial-scale=1.0">' . "\n"
             . '<title>' . self::h($brand['name'] . ' — ' . $brand['domain']) . '</title>' . "\n"
             . '<meta name="description" content="' . self::h($brand['tagline']) . '">' . "\n"
+            . '<link rel="canonical" href="https://' . self::h($brand['domain']) . '/">' . "\n"
+            . '<meta property="og:type" content="website">' . "\n"
+            . '<meta property="og:url" content="https://' . self::h($brand['domain']) . '/">' . "\n"
+            . '<meta property="og:title" content="' . self::h($brand['name'] . ' — ' . $brand['domain']) . '">' . "\n"
+            . '<meta property="og:description" content="' . self::h($brand['tagline']) . '">' . "\n"
             . '<style>'
             . ':root{' . $vars . '}'
             . '*{box-sizing:border-box}'

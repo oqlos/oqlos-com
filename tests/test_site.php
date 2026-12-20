@@ -73,17 +73,21 @@ try {
     assertTrue(str_contains($html, '&lt;script&gt;alert(1)&lt;/script&gt;'), 'escaped script tag present');
     assertTrue(str_contains($html, 'oqlos/oqlos') && str_contains($html, 'oqlos/dsllm') && str_contains($html, 'oqlos/oql-scenario'), 'ecosystem projects rendered');
     assertTrue(str_contains($html, '/legal/privacy.html') && str_contains($html, '/legal/terms.html'), 'legal links rendered');
+    assertTrue(str_contains($html, '<link rel="canonical" href="https://oqlos.com/">'), 'canonical link rendered');
+    assertTrue(str_contains($html, 'property="og:title"'), 'OpenGraph title rendered');
 
     // 5. OpenAPI schema
     $openapi = OqlosPageDsl::openapi($validated);
     assertTrue($openapi['openapi'] === '3.1.0', 'OpenAPI version 3.1.0');
     assertTrue(isset($openapi['paths']['/?op=healthz']), 'healthz path in OpenAPI');
 
-    // 6. Legal pages exist
+    // 6. Legal pages and SEO files exist
     foreach (['privacy', 'terms', 'sla', 'dpa'] as $doc) {
         $path = dirname(__DIR__) . "/site/legal/{$doc}.html";
         assertTrue(is_file($path) && filesize($path) > 100, "legal page {$doc}.html present");
     }
+    assertTrue(is_file(dirname(__DIR__) . '/app/public/robots.txt'), 'robots.txt present');
+    assertTrue(is_file(dirname(__DIR__) . '/app/public/sitemap.xml'), 'sitemap.xml present');
 
     // 7. HTTP smoke check against PHP built-in server
     $port = 18991;
@@ -118,6 +122,12 @@ try {
 
         $privacy = @file_get_contents("http://127.0.0.1:{$port}/legal/privacy.html");
         assertTrue(is_string($privacy) && str_contains($privacy, 'Polityka prywatności'), 'legal/privacy.html served cleanly');
+
+        $robots = @file_get_contents("http://127.0.0.1:{$port}/robots.txt");
+        assertTrue(is_string($robots) && str_contains($robots, 'Sitemap: https://oqlos.com/sitemap.xml'), 'robots.txt served cleanly');
+
+        $sitemap = @file_get_contents("http://127.0.0.1:{$port}/sitemap.xml");
+        assertTrue(is_string($sitemap) && str_contains($sitemap, '<loc>https://oqlos.com/</loc>'), 'sitemap.xml served cleanly');
     } finally {
         if ($pid > 0) {
             shell_exec("kill {$pid} 2>/dev/null || true");
