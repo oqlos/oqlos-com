@@ -8,6 +8,9 @@ validate:
 	python3 -m json.tool ssot/legal-policy.json >/dev/null
 	python3 -m json.tool ssot/product-catalog.json >/dev/null
 	python3 -m json.tool ssot/saas-offer.json >/dev/null
+	@if [ -f /home/tom/github/wellmanifest/plesk/tools/check_projects.py ]; then \
+		python3 /home/tom/github/wellmanifest/plesk/tools/check_projects.py --offline --projects infra/deploy; \
+	fi
 	php -l app/lib/OqlosPageDsl.php
 	php -l app/lib/OqlosRenderer.php
 	php -l app/lib/OqlosAuth.php
