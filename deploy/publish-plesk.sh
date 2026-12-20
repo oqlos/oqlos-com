@@ -38,16 +38,29 @@ ssh -o BatchMode=yes "${PLESK_HOST}" "
 "
 
 echo "=== 5. Verifying DNS & live HTTPS endpoint ==="
+AUTH_IP="$(dig +short @apollo.ns.cloudflare.com A oqlos.com | head -n 1 || true)"
 RESOLVED_IP="$(getent ahostsv4 oqlos.com | awk 'NR==1{print $1}' || true)"
-if [ "${RESOLVED_IP}" != "217.160.250.222" ]; then
-  echo "ERR-DNS-PARKING-002: oqlos.com resolves to '${RESOLVED_IP:-unresolved}' instead of Plesk IP 217.160.250.222." >&2
+CURL_ARGS=()
+if [ "${RESOLVED_IP}" = "217.160.250.222" ]; then
+  :
+elif [ "${AUTH_IP}" = "217.160.250.222" ]; then
+  echo "NOTICE: Authoritative Cloudflare NS points oqlos.com -> 217.160.250.222 (local cache still holds '${RESOLVED_IP:-unresolved}'); verifying via --resolve with strict TLS."
+  CURL_ARGS=(--resolve "oqlos.com:443:217.160.250.222")
+else
+  echo "ERR-DNS-PARKING-002: oqlos.com resolves to '${RESOLVED_IP:-unresolved}' (authoritative: '${AUTH_IP:-unresolved}') instead of Plesk IP 217.160.250.222." >&2
   echo "Update DNS A record for oqlos.com / www.oqlos.com -> 217.160.250.222 and issue Let's Encrypt TLS before live verification." >&2
   exit 2
 fi
 
-curl -sfI https://oqlos.com/ | head -n 6
-curl -sf https://oqlos.com/ | grep -o "<!-- oqlos-dsl [^>]*-->"
-curl -sf https://oqlos.com/?op=healthz
-curl -sf https://oqlos.com/?op=config | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema']=='dsllm.oqlos-page/1'; print('config rev:', d['revision'], d['schema'])"
-curl -sf https://oqlos.com/?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0'; print('openapi:', d['openapi'])"
+curl -4 "${CURL_ARGS[@]}" --max-time 10 -sfI https://oqlos.com/ | head -n 6
+curl -4 "${CURL_ARGS[@]}" --max-time 10 -sf https://oqlos.com/ | grep -o "<!-- oqlos-dsl [^>]*-->"
+curl -4 "${CURL_ARGS[@]}" --max-time 10 -sf https://oqlos.com/?op=healthz
+echo ""
+curl -4 "${CURL_ARGS[@]}" --max-time 10 -sf https://oqlos.com/?op=config | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema']=='dsllm.oqlos-page/1'; print('config rev:', d['revision'], d['schema'])"
+curl -4 "${CURL_ARGS[@]}" --max-time 10 -sf https://oqlos.com/?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0'; print('openapi:', d['openapi'])"
+for legal in privacy terms sla dpa; do
+  code="$(curl -4 "${CURL_ARGS[@]}" --max-time 10 -so /dev/null -w '%{http_code}' "https://oqlos.com/legal/${legal}.html")"
+  test "${code}" = "200"
+  echo "legal/${legal}.html -> HTTP ${code}"
+done
 echo "=== Published https://oqlos.com/ successfully ==="
