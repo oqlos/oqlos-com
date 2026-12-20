@@ -44,7 +44,7 @@ Obsługiwane typy (`kind`): `shell`, `tutorial`, `planfile_ticket`, `probe`, `no
 PYTHONPATH=/home/tom/github/cotutorial/cotutorial/src \
 /home/tom/github/cotutorial/cotutorial/.venv/bin/python -m cotutorial.queue_cli \
   --db /home/tom/github/cotutorial/cotutorial/.subactor/recovery/cotutorial/queues-live.sqlite3 \
-  list --queue live:oqlos --json
+  --json list --queue live:oqlos
 ```
 Gotowy pakiet zadań wdrożeniowych uruchamia skrypt [`deploy/enqueue-autonomous-tasks.sh`](../deploy/enqueue-autonomous-tasks.sh).
 
