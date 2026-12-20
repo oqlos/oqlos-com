@@ -5,13 +5,88 @@ declare(strict_types=1);
 namespace Oqlos\Site;
 
 /**
- * Validated NL -> DSL page engine for oqlos.com (dsllm.oqlos-page/1).
+ * Validated NL -> DSL page & B2B offer engine for oqlos.com (dsllm.oqlos-page/2).
  */
 final class OqlosPageDsl
 {
-    public const SCHEMA = 'dsllm.oqlos-page/1';
+    public const SCHEMA = 'dsllm.oqlos-page/2';
+    public const LEGACY_SCHEMA = 'dsllm.oqlos-page/1';
     public const THEMES = ['dark', 'light', 'compact'];
-    public const SECTION_IDS = ['ecosystem', 'hardware', 'quickstart', 'architecture'];
+    public const SECTION_IDS = ['ecosystem', 'offer', 'hardware', 'quickstart', 'architecture'];
+
+    public static function defaultPackages(): array
+    {
+        return [
+            [
+                'id' => 'oqlos-lab-start',
+                'name' => 'OqlOS Lab Start',
+                'summary' => 'Środowisko uruchomieniowe OqlOS, scenariusze OQL oraz API dla pojedynczego stanowiska.',
+                'price' => '3 900 PLN',
+                'unit' => '/ wdrożenie netto',
+                'featured' => false,
+                'enabled' => true,
+                'quoteOnly' => false,
+                'features' => [
+                    'Runtime Python + FastAPI (oqlos-server, oqlctl)',
+                    'Kanoniczny magazyn scenariuszy oql-scenario',
+                    '12 mies. aktualizacji i wsparcia e-mail',
+                ],
+                'ctaLabel' => 'Zamów przez user.oqlos.com',
+                'ctaHref' => 'https://user.oqlos.com/?plan=oqlos-lab-start',
+            ],
+            [
+                'id' => 'oqlos-hardware-rig',
+                'name' => 'OqlOS Hardware Rig',
+                'summary' => 'Skonfigurowane stanowisko testowe Raspberry Pi + sterowniki HAL (Modbus, ADC, napędy).',
+                'price' => '7 900 PLN',
+                'unit' => '/ komplet netto',
+                'featured' => true,
+                'enabled' => true,
+                'quoteOnly' => false,
+                'features' => [
+                    'Zestaw Raspberry Pi + adaptery ADC/Modbus/RTC',
+                    'Gotowe sterowniki (DFR1184, MCP2221, Tic T249, DRI0050)',
+                    '2 h zdalnego uruchomienia i testów odbiorczych',
+                ],
+                'ctaLabel' => 'Zamów przez user.oqlos.com',
+                'ctaHref' => 'https://user.oqlos.com/?plan=oqlos-hardware-rig',
+            ],
+            [
+                'id' => 'oqlos-dsllm-studio',
+                'name' => 'DSLLM Studio & Plesk',
+                'summary' => 'Kompletny silnik NL → DSL, SVGDoc Studio i bezpieczny serwer PHP/Sorust na Plesk.',
+                'price' => '12 900 PLN',
+                'unit' => '/ licencja netto',
+                'featured' => false,
+                'enabled' => true,
+                'quoteOnly' => false,
+                'features' => [
+                    'Walidowany generator NL → DSL + wersjonowanie SHA-256',
+                    'Podpisywane pakiety SVGDoc + instalator plesk-installer',
+                    'Integracja z PersonAuth OIDC i routerem OQLLM',
+                ],
+                'ctaLabel' => 'Zamów przez user.oqlos.com',
+                'ctaHref' => 'https://user.oqlos.com/?plan=oqlos-dsllm-studio',
+            ],
+            [
+                'id' => 'oqlos-enterprise-gxp',
+                'name' => 'Enterprise / ISO 17025 & GxP',
+                'summary' => 'Wielostanowiskowe laboratoria, pluginy doql (GxP, ISO 17025, Fleet) i indywidualne SLA.',
+                'price' => 'Indywidualnie',
+                'unit' => '/ per laboratorium',
+                'featured' => false,
+                'enabled' => true,
+                'quoteOnly' => true,
+                'features' => [
+                    'Audytowalne ślady WORM i weryfikacja 4-eyes',
+                    'Dedykowane integracje sprzętu i scenariusze testql',
+                    'Umowa B2B, DPA oraz indywidualne SLA',
+                ],
+                'ctaLabel' => 'Poproś o wycenę',
+                'ctaHref' => 'https://user.oqlos.com/?plan=oqlos-enterprise-gxp',
+            ],
+        ];
+    }
 
     public static function defaultProfile(): array
     {
@@ -27,9 +102,10 @@ final class OqlosPageDsl
             ],
             'nav' => [
                 ['label' => 'Ekosystem', 'href' => '#ecosystem'],
-                ['label' => 'DSLLM', 'href' => '#architecture'],
+                ['label' => 'Oferta', 'href' => '#offer'],
                 ['label' => 'Hardware', 'href' => '#hardware'],
                 ['label' => 'Szybki start', 'href' => '#quickstart'],
+                ['label' => 'Panel klienta', 'href' => 'https://user.oqlos.com/'],
                 ['label' => 'GitHub', 'href' => 'https://github.com/oqlos'],
             ],
             'hero' => [
@@ -37,14 +113,15 @@ final class OqlosPageDsl
                 'title' => 'Testowanie sprzętu, deklaratywne scenariusze OQL i bezpieczne wdrożenia DSLLM',
                 'lead' => 'OqlOS łączy środowisko uruchomieniowe OQL dla laboratoriów i urządzeń Raspberry Pi z silnikiem specyfikacji NL → DSL (DSLLM) oraz kanonicznym magazynem scenariuszy.',
                 'primaryCta' => [
+                    'label' => 'Zamów wdrożenie (user.oqlos.com)',
+                    'href' => 'https://user.oqlos.com/',
+                ],
+                'secondaryCta' => [
                     'label' => 'Repozytorium OqlOS',
                     'href' => 'https://github.com/oqlos/oqlos',
                 ],
-                'secondaryCta' => [
-                    'label' => 'Pakiet DSLLM',
-                    'href' => 'https://github.com/oqlos/dsllm',
-                ],
             ],
+            'packages' => self::defaultPackages(),
             'sections' => [
                 [
                     'id' => 'ecosystem',
@@ -76,6 +153,12 @@ final class OqlosPageDsl
                             'href' => 'https://github.com/oqlos/connect-scenario',
                         ],
                     ],
+                ],
+                [
+                    'id' => 'offer',
+                    'title' => 'Oferta wdrożeniowa B2B — OqlOS i DSLLM',
+                    'visible' => true,
+                    'items' => [],
                 ],
                 [
                     'id' => 'hardware',
@@ -146,7 +229,7 @@ final class OqlosPageDsl
                         ],
                         [
                             'name' => '3. Walidacja i publikacja DSLLM',
-                            'tag' => 'dsllm.oqlos-page/1',
+                            'tag' => 'dsllm.oqlos-page/2',
                             'summary' => 'Deterministyczne profile z sumami SHA-256, optymistycznym blokowaniem i bezpiecznym wdrożeniem na Plesk.',
                             'href' => 'https://github.com/oqlos/dsllm',
                         ],
@@ -158,7 +241,8 @@ final class OqlosPageDsl
 
     public static function validate(array $profile): array
     {
-        if (($profile['schema'] ?? null) !== self::SCHEMA) {
+        $schema = $profile['schema'] ?? null;
+        if (!in_array($schema, [self::SCHEMA, self::LEGACY_SCHEMA], true)) {
             throw new \InvalidArgumentException('Invalid schema; expected ' . self::SCHEMA, 422);
         }
         $rev = $profile['revision'] ?? null;
@@ -214,6 +298,44 @@ final class OqlosPageDsl
             ],
         ];
 
+        $rawPackages = $profile['packages'] ?? ($schema === self::LEGACY_SCHEMA ? self::defaultPackages() : null);
+        if (!is_array($rawPackages) || $rawPackages === [] || count($rawPackages) > 8) {
+            throw new \InvalidArgumentException('Invalid packages list.', 422);
+        }
+        $seenPkgIds = [];
+        $cleanPackages = [];
+        foreach ($rawPackages as $pkg) {
+            if (!is_array($pkg)) {
+                throw new \InvalidArgumentException('Invalid package entry.', 422);
+            }
+            $pid = $pkg['id'] ?? null;
+            if (!is_string($pid) || preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $pid) !== 1 || isset($seenPkgIds[$pid])) {
+                throw new \InvalidArgumentException('Invalid or duplicate package id.', 422);
+            }
+            $seenPkgIds[$pid] = true;
+            $features = $pkg['features'] ?? null;
+            if (!is_array($features) || count($features) > 10) {
+                throw new \InvalidArgumentException('Invalid package features.', 422);
+            }
+            $cleanFeatures = [];
+            foreach ($features as $feat) {
+                $cleanFeatures[] = self::cleanText($feat, 160, 'package.feature');
+            }
+            $cleanPackages[] = [
+                'id' => $pid,
+                'name' => self::cleanText($pkg['name'] ?? null, 90, 'package.name'),
+                'summary' => self::cleanText($pkg['summary'] ?? null, 280, 'package.summary'),
+                'price' => self::cleanText($pkg['price'] ?? null, 60, 'package.price'),
+                'unit' => self::cleanText($pkg['unit'] ?? null, 60, 'package.unit'),
+                'featured' => (bool)($pkg['featured'] ?? false),
+                'enabled' => (bool)($pkg['enabled'] ?? true),
+                'quoteOnly' => (bool)($pkg['quoteOnly'] ?? false),
+                'features' => $cleanFeatures,
+                'ctaLabel' => self::cleanText($pkg['ctaLabel'] ?? null, 80, 'package.ctaLabel'),
+                'ctaHref' => self::cleanUrl($pkg['ctaHref'] ?? null, 'package.ctaHref'),
+            ];
+        }
+
         $sections = $profile['sections'] ?? null;
         if (!is_array($sections) || count($sections) > 12) {
             throw new \InvalidArgumentException('Invalid sections list.', 422);
@@ -252,6 +374,14 @@ final class OqlosPageDsl
                 'items' => $cleanItems,
             ];
         }
+        if ($schema === self::LEGACY_SCHEMA && !isset($seenIds['offer'])) {
+            $cleanSections[] = [
+                'id' => 'offer',
+                'title' => 'Oferta wdrożeniowa B2B — OqlOS i DSLLM',
+                'visible' => true,
+                'items' => [],
+            ];
+        }
 
         return [
             'schema' => self::SCHEMA,
@@ -260,6 +390,7 @@ final class OqlosPageDsl
             'brand' => $cleanBrand,
             'nav' => $cleanNav,
             'hero' => $cleanHero,
+            'packages' => $cleanPackages,
             'sections' => $cleanSections,
         ];
     }
@@ -305,6 +436,44 @@ final class OqlosPageDsl
                 if (!$matched) {
                     throw new \InvalidArgumentException('Unknown section: ' . $target, 422);
                 }
+                continue;
+            }
+
+            if (preg_match('/^(?:zmień|zmien)\s+cenę\s+([a-z0-9-]+)\s+na\s+(.+)$/iu', $line, $m)
+                || preg_match('/^cena\s+([a-z0-9-]+)\s*:\s*(.+)$/iu', $line, $m)) {
+                $pkgId = strtolower(trim($m[1]));
+                $newPrice = self::cleanText($m[2], 60, 'package.price');
+                $matched = false;
+                foreach ($draft['packages'] as &$pkg) {
+                    if ($pkg['id'] === $pkgId) {
+                        $pkg['price'] = $newPrice;
+                        $matched = true;
+                        $changes[] = "price({$pkgId}) -> {$newPrice}";
+                    }
+                }
+                unset($pkg);
+                if (!$matched) {
+                    throw new \InvalidArgumentException('Unknown package: ' . $pkgId, 422);
+                }
+                continue;
+            }
+
+            if (preg_match('/^(?:wyróżnij|wyroznij|feature)\s+([a-z0-9-]+)$/iu', $line, $m)) {
+                $pkgId = strtolower(trim($m[1]));
+                $matched = false;
+                foreach ($draft['packages'] as $pkg) {
+                    if ($pkg['id'] === $pkgId) {
+                        $matched = true;
+                    }
+                }
+                if (!$matched) {
+                    throw new \InvalidArgumentException('Unknown package: ' . $pkgId, 422);
+                }
+                foreach ($draft['packages'] as &$pkg) {
+                    $pkg['featured'] = ($pkg['id'] === $pkgId);
+                }
+                unset($pkg);
+                $changes[] = 'featured -> ' . $pkgId;
                 continue;
             }
 
@@ -355,6 +524,34 @@ final class OqlosPageDsl
             throw new \RuntimeException('Corrupted profile SHA-256 integrity checksum.', 409);
         }
         return self::validate($row['profile']);
+    }
+
+    public static function history(?string $storeFile = null): array
+    {
+        if ($storeFile === null || !is_file($storeFile)) {
+            return [[
+                'revision' => 1,
+                'at' => gmdate('c'),
+                'by' => 'system',
+                'note' => 'Default profile',
+                'sha' => self::profileHash(self::defaultProfile()),
+            ]];
+        }
+        $db = self::readStore($storeFile);
+        $out = [];
+        foreach (($db['versions'] ?? []) as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $out[] = [
+                'revision' => (int)($row['revision'] ?? 0),
+                'at' => (string)($row['at'] ?? ''),
+                'by' => (string)($row['by'] ?? ''),
+                'note' => (string)($row['note'] ?? ''),
+                'sha' => (string)($row['sha'] ?? ''),
+            ];
+        }
+        return array_reverse($out);
     }
 
     public static function saveVersion(string $storeFile, array $draft, string $actor, string $note, ?int $expectedRevision = null): array
@@ -428,7 +625,7 @@ final class OqlosPageDsl
                     'get' => [
                         'summary' => 'Return active validated DSLLM JSON profile',
                         'responses' => [
-                            '200' => ['description' => 'Active dsllm.oqlos-page/1 JSON'],
+                            '200' => ['description' => 'Active dsllm.oqlos-page/2 JSON'],
                         ],
                     ],
                 ],

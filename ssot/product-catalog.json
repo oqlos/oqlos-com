@@ -1,0 +1,54 @@
+{
+  "standard": "wellmanifest/product-lifecycle",
+  "catalogId": "oqlos-products-v1",
+  "version": "1.0.0",
+  "legalPolicyRef": "oqlos-legal-eu-pl-v1@1.0.0",
+  "runtimeRepository": "github:oqlos/oqlos",
+  "products": [
+    {
+      "productId": "oqlos-lab-start",
+      "name": "OqlOS Lab Start (Software + OQL Scenarios)",
+      "version": "0.1.0",
+      "state": "released",
+      "jurisdictions": ["PL", "EU", "EEA"],
+      "delivery": "docker-and-python-bundle",
+      "tenants": 1,
+      "pricePlnNet": 3900,
+      "annualSupportPlnNet": 1800
+    },
+    {
+      "productId": "oqlos-hardware-rig",
+      "name": "OqlOS Hardware Rig (Raspberry Pi + HAL Kit)",
+      "version": "0.1.0",
+      "state": "released",
+      "jurisdictions": ["PL", "EU", "EEA"],
+      "delivery": "preconfigured-rpi-hal-kit",
+      "tenants": 1,
+      "pricePlnNet": 7900,
+      "annualSupportPlnNet": 1800,
+      "includesRemoteSetupHours": 2
+    },
+    {
+      "productId": "oqlos-dsllm-studio",
+      "name": "DSLLM Studio & Plesk Edition",
+      "version": "34.0.0",
+      "state": "released",
+      "jurisdictions": ["PL", "EU", "EEA"],
+      "delivery": "plesk-php-sorust-bundle",
+      "tenants": 1,
+      "features": ["nl-to-dsl-studio", "svgdoc-signing", "personauth-oidc", "oqllm-router"],
+      "pricePlnNet": 12900,
+      "annualSupportPlnNet": 2400
+    },
+    {
+      "productId": "oqlos-enterprise-gxp",
+      "name": "Enterprise / ISO 17025 & GxP Fleet",
+      "version": "0.1.0",
+      "state": "released",
+      "jurisdictions": ["PL", "EU", "EEA"],
+      "delivery": "multi-rig-fleet-plus-doql-plugins",
+      "tenants": "multi",
+      "pricingModel": "custom-per-lab"
+    }
+  ]
+}

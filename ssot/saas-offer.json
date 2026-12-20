@@ -1,0 +1,19 @@
+{
+  "standard": "wellmanifest/saas-lifecycle",
+  "offerId": "oqlos-commercial-offer-v1",
+  "version": "1.0.0",
+  "paymentProviderNeutral": true,
+  "processesPaymentsInRepo": false,
+  "onboardingProfile": "membership-before-payment",
+  "authLifecycleProfileRef": "wellmanifest/auth-lifecycle#otp-email",
+  "authorityLifecycleRef": "wellmanifest/authority-lifecycle",
+  "legalPolicyRef": "oqlos-legal-eu-pl-v1@1.0.0",
+  "productCatalogRef": "oqlos-products-v1@1.0.0",
+  "userPortalUrl": "https://user.oqlos.com",
+  "tenantProvisioning": {
+    "mode": "on-premise-or-delegated",
+    "scopeGrammar": "scope://<domain>/<organization>/<project>[/<workspace>[/<user>]]",
+    "requiresAuditableReceipt": true
+  },
+  "contactOrderChannel": "mailto:info@prototypowanie.pl?subject=OqlOS%20-%20zapytanie%20ofertowe"
+}

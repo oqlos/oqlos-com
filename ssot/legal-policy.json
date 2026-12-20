@@ -1,0 +1,29 @@
+{
+  "standard": "wellmanifest/legal-lifecycle",
+  "legalPolicyId": "oqlos-legal-eu-pl-v1",
+  "version": "1.0.0",
+  "operator": {
+    "name": "Softreck / OqlOS",
+    "contactEmail": "info@prototypowanie.pl",
+    "website": "https://oqlos.com"
+  },
+  "jurisdictions": ["PL", "EU", "EEA"],
+  "defaultJurisdiction": "PL",
+  "licenses": {
+    "openCore": "Apache-2.0",
+    "commercialLabAndSla": "Commercial-B2B-OqlOS-v1"
+  },
+  "dataProtection": {
+    "gdprApplicable": true,
+    "onPremiseDataResidency": true,
+    "personalDataStoredInRepo": false,
+    "dpaUrl": "https://oqlos.com/legal/dpa.html"
+  },
+  "policies": {
+    "termsUrl": "https://oqlos.com/legal/terms.html",
+    "privacyUrl": "https://oqlos.com/legal/privacy.html",
+    "dpaUrl": "https://oqlos.com/legal/dpa.html",
+    "slaUrl": "https://oqlos.com/legal/sla.html"
+  },
+  "disclaimer": "Machine-readable legal metadata per wellmanifest/legal-lifecycle; does not constitute legal advice or grant execution/billing authority."
+}

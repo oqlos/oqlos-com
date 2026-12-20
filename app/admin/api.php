@@ -1,0 +1,119 @@
+<?php
+// SPDX-License-Identifier: Apache-2.0
+declare(strict_types=1);
+
+$libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/lib')
+    ? dirname(__DIR__) . '/oqlos-dsl-app/lib'
+    : dirname(__DIR__) . '/lib');
+
+require_once $libDir . '/OqlosPageDsl.php';
+require_once $libDir . '/OqlosAuth.php';
+require_once $libDir . '/OqlosRenderer.php';
+
+use Oqlos\Site\OqlosAuth;
+use Oqlos\Site\OqlosPageDsl;
+use Oqlos\Site\OqlosRenderer;
+
+$storeFile = getenv('OQLOS_STORE_FILE') ?: '/var/www/vhosts/oqlos.com/oqlos-dsl-private/versions.json';
+
+$sendJson = static function (int $status, array $payload): never {
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    exit;
+};
+
+try {
+    $op = (string)($_GET['op'] ?? '');
+    $method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
+
+    if ($op === 'healthz' && $method === 'GET') {
+        $sendJson(200, ['ok' => true, 'service' => 'oqlos-admin', 'schema' => OqlosPageDsl::SCHEMA]);
+    }
+    if ($op === 'auth/login' && $method === 'GET') {
+        OqlosAuth::beginLogin();
+    }
+    if ($op === 'auth/callback' && $method === 'GET') {
+        OqlosAuth::handleCallback($_GET);
+        header('Location: /', true, 302);
+        exit;
+    }
+    if ($op === 'session' && $method === 'GET') {
+        $actor = OqlosAuth::actor();
+        $sendJson(200, [
+            'authenticated' => $actor !== null,
+            'email' => $actor['email'] ?? null,
+            'csrf' => OqlosAuth::csrfToken(),
+        ]);
+    }
+    if ($op === 'auth/logout' && $method === 'POST') {
+        OqlosAuth::requireCsrf();
+        OqlosAuth::logout();
+        $sendJson(200, ['ok' => true]);
+    }
+
+    $actor = OqlosAuth::requireAdmin();
+
+    if ($op === 'config' && $method === 'GET') {
+        $revParam = $_GET['revision'] ?? null;
+        $rev = (is_string($revParam) && preg_match('/^[1-9]\d{0,6}$/', $revParam) === 1) ? (int)$revParam : null;
+        $sendJson(200, OqlosPageDsl::current($storeFile, $rev));
+    }
+    if ($op === 'history' && $method === 'GET') {
+        $sendJson(200, ['items' => OqlosPageDsl::history($storeFile)]);
+    }
+
+    if ($method !== 'POST') {
+        $sendJson(405, ['ok' => false, 'error' => 'Metoda niedozwolona.']);
+    }
+    OqlosAuth::requireCsrf();
+    $raw = (string)file_get_contents('php://input', false, null, 0, 262144);
+    $body = json_decode($raw, true);
+    if (!is_array($body)) {
+        $sendJson(400, ['ok' => false, 'error' => 'Wymagane poprawne ciało JSON.']);
+    }
+
+    if ($op === 'propose') {
+        $text = (string)($body['text'] ?? '');
+        if (trim($text) === '' || mb_strlen($text, 'UTF-8') > 2000) {
+            $sendJson(422, ['ok' => false, 'error' => 'Podaj polecenie tekstowe (1–2000 znaków).']);
+        }
+        $current = OqlosPageDsl::current($storeFile);
+        $res = OqlosPageDsl::propose($text, $current);
+        $sendJson(200, ['ok' => true] + $res);
+    }
+
+    if ($op === 'preview') {
+        $draft = $body['draft'] ?? null;
+        if (!is_array($draft)) {
+            $sendJson(422, ['ok' => false, 'error' => 'Brak obiektu draft.']);
+        }
+        $validated = OqlosPageDsl::validate($draft);
+        $sendJson(200, ['ok' => true, 'html' => OqlosRenderer::render($validated)]);
+    }
+
+    if ($op === 'apply') {
+        $rev = (int)($body['revision'] ?? 0);
+        $draft = $body['draft'] ?? null;
+        $note = trim((string)($body['note'] ?? 'Zmiana przez Admin Studio NL->DSL'));
+        if (!is_array($draft) || $rev < 1) {
+            $sendJson(422, ['ok' => false, 'error' => 'Nieprawidłowy draft lub numer rewizji.']);
+        }
+        $saved = OqlosPageDsl::saveVersion($storeFile, $draft, 'admin:' . $actor['email'], $note, $rev);
+        $sendJson(200, ['ok' => true, 'profile' => $saved]);
+    }
+
+    if ($op === 'rollback') {
+        $rev = (int)($body['revision'] ?? 0);
+        $target = (int)($body['target'] ?? 0);
+        $saved = OqlosPageDsl::rollback($storeFile, $target, 'admin:' . $actor['email']);
+        $sendJson(200, ['ok' => true, 'profile' => $saved]);
+    }
+
+    $sendJson(404, ['ok' => false, 'error' => 'Nieznana operacja API.']);
+} catch (\Throwable $e) {
+    $code = $e->getCode();
+    $status = (is_int($code) && $code >= 400 && $code < 600) ? $code : 500;
+    $sendJson($status, ['ok' => false, 'error' => $e->getMessage()]);
+}

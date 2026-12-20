@@ -2,14 +2,17 @@
   "schema": "wellmanifest.project-ssot/v1",
   "id": "oqlos.oqlos-com",
   "name": "oqlos.com public website & ecosystem portal",
-  "version": "0.1.0",
-  "purpose": "Serve the public website, DSLLM-driven landing page, ecosystem catalog, and legal pages for OqlOS at https://oqlos.com on Plesk.",
+  "version": "0.2.0",
+  "purpose": "Serve the public website, DSLLM-driven landing page, B2B offer catalog, admin studio, and legal pages for OqlOS at https://oqlos.com on Plesk.",
   "placement": {
     "home": "subactor",
     "shape": "runtime_service",
     "runtimeOwner": "subactor",
     "adopt": [
       "wellmanifest/project-ssot",
+      "wellmanifest/legal-lifecycle",
+      "wellmanifest/product-lifecycle",
+      "wellmanifest/saas-lifecycle",
       "wellmanifest/new-project",
       "wellmanifest/docs",
       "wellmanifest/logs"
@@ -45,11 +48,35 @@
   },
   "adopted": [
     { "standard": "wellmanifest.project-ssot", "relation": "maps-to" },
+    { "standard": "wellmanifest.legal-lifecycle", "relation": "maps-to" },
+    { "standard": "wellmanifest.product-lifecycle", "relation": "maps-to" },
+    { "standard": "wellmanifest.saas-lifecycle", "relation": "maps-to" },
     { "standard": "wellmanifest.new-project", "relation": "maps-to" },
     { "standard": "wellmanifest.docs", "relation": "maps-to" },
     { "standard": "wellmanifest.logs", "relation": "maps-to" }
   ],
   "evidence": [
+    {
+      "id": "legal-policy",
+      "kind": "ssot-decision",
+      "path": "ssot/legal-policy.json",
+      "precedence": 60,
+      "role": "authority"
+    },
+    {
+      "id": "product-catalog",
+      "kind": "ssot-decision",
+      "path": "ssot/product-catalog.json",
+      "precedence": 60,
+      "role": "authority"
+    },
+    {
+      "id": "saas-offer",
+      "kind": "ssot-decision",
+      "path": "ssot/saas-offer.json",
+      "precedence": 60,
+      "role": "authority"
+    },
     {
       "id": "governance",
       "kind": "governance-manifest",

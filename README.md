@@ -1,24 +1,27 @@
 # oqlos/oqlos-com
 
-Oficjalna strona WWW (**[oqlos.com](https://oqlos.com)**) oraz portal ekosystemu **OqlOS / OQL / DSLLM**.
+Oficjalna strona WWW (**[oqlos.com](https://oqlos.com)**), katalog oferty B2B OqlOS/DSLLM oraz panel administratora NL → DSL (**[admin.oqlos.com](https://admin.oqlos.com)** chroniony przez **PersonAuth**).
 
-## Architektura (`NL -> DSL -> HTML`)
+## Architektura (`NL -> DSL -> HTML` + SSOT B2B)
 
-- [app/lib/OqlosPageDsl.php](app/lib/OqlosPageDsl.php) — walidowany silnik profilu strony `dsllm.oqlos-page/1`, deterministyczny parser poleceń NL → DSL, wersjonowanie atomowe z sumami SHA-256, optymistycznym blokowaniem (`409`) i rollbackiem.
-- [app/lib/OqlosRenderer.php](app/lib/OqlosRenderer.php) — deterministyczny renderer HTML5 z escapowaniem XSS (`htmlspecialchars`) i obsługą motywów (`dark`, `light`, `compact`).
-- [app/public/index.php](app/public/index.php) — kontroler frontowy (`/` renderuje HTML, `/?op=config` zwraca aktywny DSL JSON, `/?op=openapi` zwraca OpenAPI 3.1.0, `/?op=healthz` status zdrowia).
+- [app/lib/OqlosPageDsl.php](app/lib/OqlosPageDsl.php) — walidowany silnik profilu strony i oferty `dsllm.oqlos-page/2`, deterministyczny parser poleceń NL → DSL, wersjonowanie atomowe z sumami SHA-256, optymistycznym blokowaniem (`409`) i rollbackiem.
+- [app/lib/OqlosRenderer.php](app/lib/OqlosRenderer.php) — deterministyczny renderer HTML5 z escapowaniem XSS (`htmlspecialchars`), kartami oferty B2B oraz obsługą motywów (`dark`, `light`, `compact`).
+- [app/lib/OqlosAuth.php](app/lib/OqlosAuth.php) — logowanie administratora do `admin.oqlos.com` przez `personauth.com` (OIDC + PKCE S256, klient `admin-oqlos-com`).
+- [app/public/index.php](app/public/index.php) — kontroler frontowy `oqlos.com` (`/` renderuje HTML, `/?op=config` zwraca aktywny DSL JSON, `/?op=openapi` zwraca OpenAPI 3.1.0, `/?op=healthz` status zdrowia).
+- [app/admin/](app/admin/) — panel Studio NL → DSL na `admin.oqlos.com` z podglądem na żywo w `<iframe>` i historią wersji.
+- [ssot/](ssot/) — kanoniczna deklaracja `project.ssot.json`, `product-catalog.json`, `saas-offer.json` i `legal-policy.json`.
 - [site/legal/](site/legal/) — strony prawne (`privacy.html`, `terms.html`, `sla.html`, `dpa.html`).
-- [deploy/publish-plesk.sh](deploy/publish-plesk.sh) — wdrożenie `rsync` + `ssh` na vhost Plesk `oqlos.com`.
+- [deploy/publish-plesk.sh](deploy/publish-plesk.sh) — wdrożenie `rsync` + `ssh` na vhost Plesk `oqlos.com` i `admin.oqlos.com`.
 
-> **Relacja do starszego repozytorium `oqlos/www`:** Prywatne repozytorium `oqlos/www` zawiera ogólny generator listy repozytoriów (`WebOrg`) z `CNAME: www.oqlos.com` i nieobsłużonym GitHub Pages. `oqlos/oqlos-com` jest dedykowaną, publiczną witryną produktową dla docelowej domeny `oqlos.com` na Plesk.
+> **Panel klienta (`user.oqlos.com`):** Realizacja zamówień B2B, wyliczanie VAT, proforma i wydawanie podpisanych uprawnień `oqlos.entitlement/v1` znajduje się w repozytorium [`oqlos/user`](https://github.com/oqlos/user).
 
 ## Uruchomienie lokalne i testy
 
 ```bash
-make validate   # walidacja ssot/project.ssot.json oraz składni PHP
-make test       # testy DSL, sum SHA-256, ochrony XSS oraz endpointów HTTP
+make validate   # walidacja ssot/*.json oraz składni PHP
+make test       # testy DSL v2, sum SHA-256, ochrony XSS, admin API i endpointów HTTP
 make serve      # lokalny serwer podglądu http://127.0.0.1:8090
-make publish    # publikacja na Plesk vhost oqlos.com (po ustawieniu DNS i TLS)
+make publish    # publikacja na Plesk vhost oqlos.com + admin.oqlos.com
 ```
 
 ## Dokumentacja i standardy

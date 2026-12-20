@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Oqlos\Site;
 
 /**
- * Deterministic HTML5 renderer for validated dsllm.oqlos-page/1 profiles.
+ * Deterministic HTML5 renderer for validated dsllm.oqlos-page/2 profiles.
  */
 final class OqlosRenderer
 {
@@ -35,6 +35,37 @@ final class OqlosRenderer
         $sectionsHtml = '';
         foreach ($p['sections'] as $sec) {
             if (!$sec['visible']) {
+                continue;
+            }
+            if ($sec['id'] === 'offer') {
+                $pkgCards = '';
+                foreach ($p['packages'] as $pkg) {
+                    if (!$pkg['enabled']) {
+                        continue;
+                    }
+                    $cls = $pkg['featured'] ? 'card price-card featured' : 'card price-card';
+                    $badge = $pkg['featured'] ? '<span class="tag tag-featured">Polecane</span>' : '<span class="tag">' . self::h($pkg['id']) . '</span>';
+                    $feats = '';
+                    foreach ($pkg['features'] as $feat) {
+                        $feats .= '<li>' . self::h($feat) . '</li>';
+                    }
+                    $btnCls = $pkg['featured'] ? 'btn btn-primary btn-block' : 'btn btn-secondary btn-block';
+                    $pkgCards .= '<article class="' . $cls . '">'
+                        . '<div class="card-top">' . $badge . '</div>'
+                        . '<h3>' . self::h($pkg['name']) . '</h3>'
+                        . '<div class="price-row"><strong class="price">' . self::h($pkg['price']) . '</strong> <span class="unit">' . self::h($pkg['unit']) . '</span></div>'
+                        . '<p>' . self::h($pkg['summary']) . '</p>'
+                        . '<ul class="feat-list">' . $feats . '</ul>'
+                        . '<div class="pkg-actions">'
+                        . '<a class="' . $btnCls . '" href="' . self::h($pkg['ctaHref']) . '">' . self::h($pkg['ctaLabel']) . '</a>'
+                        . '<a class="b2b-link" href="mailto:info@prototypowanie.pl?subject=' . rawurlencode('OqlOS B2B: ' . $pkg['name']) . '">Zapytanie B2B / wycena &rarr;</a>'
+                        . '</div>'
+                        . '</article>';
+                }
+                $sectionsHtml .= '<section id="offer" class="band">'
+                    . '<h2>' . self::h($sec['title']) . '</h2>'
+                    . '<div class="grid offer-grid">' . $pkgCards . '</div>'
+                    . '</section>';
                 continue;
             }
             $cards = '';
@@ -81,16 +112,27 @@ final class OqlosRenderer
             . 'h1{font-size:clamp(1.85rem,3.6vw,2.85rem);line-height:1.15;margin:0 0 1rem;max-width:24ch}'
             . '.lead{color:var(--muted);font-size:1.1rem;max-width:66ch;margin:0 0 1.75rem}'
             . '.actions{display:flex;flex-wrap:wrap;gap:.85rem}'
-            . '.btn{display:inline-block;padding:.72rem 1.25rem;border-radius:8px;font-weight:600;border:1px solid var(--border)}'
+            . '.btn{display:inline-block;padding:.72rem 1.25rem;border-radius:8px;font-weight:600;border:1px solid var(--border);text-align:center}'
             . '.btn-primary{background:var(--accent);color:#06121e;border-color:transparent}'
             . '.btn-secondary{background:var(--surface-2);color:var(--text)}'
+            . '.btn-block{display:block;width:100%}'
             . '.band{padding:2.5rem 0;border-bottom:1px solid var(--border)}'
             . '.band h2{margin:0 0 1.25rem;font-size:1.45rem}'
             . '.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}'
-            . '.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1.15rem}'
+            . '.offer-grid{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}'
+            . '.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1.15rem;display:flex;flex-direction:column}'
+            . '.card.featured{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}'
             . '.card h3{margin:.45rem 0 .45rem;font-size:1.05rem}'
             . '.card p{margin:0;color:var(--muted);font-size:.94rem}'
+            . '.price-row{margin:.25rem 0 .65rem}'
+            . '.price{font-size:1.55rem;color:var(--text)}'
+            . '.unit{font-size:.86rem;color:var(--muted)}'
+            . '.feat-list{margin:.85rem 0 1.15rem;padding-left:1.15rem;color:var(--muted);font-size:.9rem;flex:1}'
+            . '.feat-list li{margin-bottom:.35rem}'
+            . '.pkg-actions{display:flex;flex-direction:column;gap:.5rem;margin-top:auto}'
+            . '.b2b-link{font-size:.84rem;text-align:center;color:var(--muted)}'
             . '.tag{display:inline-block;font-size:.75rem;font-weight:600;padding:.18rem .5rem;border-radius:999px;background:var(--surface-2);color:var(--accent-2);border:1px solid var(--border)}'
+            . '.tag-featured{background:var(--accent);color:#06121e;border-color:transparent}'
             . 'footer{padding:2rem 0;color:var(--muted);font-size:.9rem}'
             . '.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem}'
             . '.foot-links{display:flex;flex-wrap:wrap;gap:1rem}'
@@ -108,7 +150,7 @@ final class OqlosRenderer
             . '<h1>' . self::h($hero['title']) . '</h1>'
             . '<p class="lead">' . self::h($hero['lead']) . '</p>'
             . '<div class="actions">'
-            . '<a class="btn btn-primary" href="' . self::h($hero['primaryCta']['href']) . '" target="_blank" rel="noopener noreferrer">' . self::h($hero['primaryCta']['label']) . '</a>'
+            . '<a class="btn btn-primary" href="' . self::h($hero['primaryCta']['href']) . '">' . self::h($hero['primaryCta']['label']) . '</a>'
             . '<a class="btn btn-secondary" href="' . self::h($hero['secondaryCta']['href']) . '" target="_blank" rel="noopener noreferrer">' . self::h($hero['secondaryCta']['label']) . '</a>'
             . '</div></section>' . "\n"
             . $sectionsHtml . "\n"
@@ -122,6 +164,7 @@ final class OqlosRenderer
             . '<a href="/legal/dpa.html">DPA</a>'
             . '<a href="/?op=config">DSL JSON</a>'
             . '<a href="/?op=openapi">OpenAPI</a>'
+            . '<a href="https://user.oqlos.com/">Panel klienta</a>'
             . '<a href="' . self::h($brand['orgUrl']) . '" target="_blank" rel="noopener noreferrer">GitHub oqlos</a>'
             . '</div></div></footer>' . "\n"
             . '</body>' . "\n"
