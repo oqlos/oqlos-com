@@ -1,0 +1,14 @@
+{
+  "schema": "prototypowanie.pay-channels/v1",
+  "channel_id": "pay-oqlos-com",
+  "domain": "pay.oqlos.com",
+  "parent_domain": "oqlos.com",
+  "source_repository": "oqlos/oqlos-com",
+  "billing_model": ["payment", "subscription"],
+  "gateway": {
+    "mode": "geo-routed-upstream",
+    "router_api_url": "https://api.prototypowanie.pl",
+    "default_entity": "prototypowanie.pl",
+    "hmac_headers": ["X-Channel-Id", "X-Router-Timestamp", "X-Router-Signature"]
+  }
+}

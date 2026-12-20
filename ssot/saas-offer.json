@@ -10,6 +10,10 @@
   "legalPolicyRef": "oqlos-legal-eu-pl-v1@1.0.0",
   "productCatalogRef": "oqlos-products-v1@1.0.0",
   "userPortalUrl": "https://user.oqlos.com",
+  "paymentPortalUrl": "https://pay.oqlos.com",
+  "paymentChannelId": "pay-oqlos-com",
+  "paymentGatewayRouterUrl": "https://api.prototypowanie.pl",
+  "paymentPortalRepository": "github:oqlos/pay-oqlos-com",
   "tenantProvisioning": {
     "mode": "on-premise-or-delegated",
     "scopeGrammar": "scope://<domain>/<organization>/<project>[/<workspace>[/<user>]]",
