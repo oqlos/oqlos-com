@@ -1,0 +1,125 @@
+<?php
+// SPDX-License-Identifier: Apache-2.0
+declare(strict_types=1);
+
+namespace Oqlos\Site;
+
+/**
+ * Deterministic HTML5 renderer for validated dsllm.oqlos-page/1 profiles.
+ */
+final class OqlosRenderer
+{
+    private static function h(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    public static function render(array $profile): string
+    {
+        $p = OqlosPageDsl::validate($profile);
+        $theme = $p['theme'];
+        $brand = $p['brand'];
+        $hero = $p['hero'];
+
+        $vars = $theme === 'light'
+            ? '--bg:#f8fafc;--surface:#ffffff;--surface-2:#f1f5f9;--text:#0f172a;--muted:#475569;--border:#cbd5e1;--accent:#0284c7;--accent-2:#0f766e;'
+            : '--bg:#090d16;--surface:#111827;--surface-2:#1e293b;--text:#f8fafc;--muted:#94a3b8;--border:rgba(148,163,184,0.22);--accent:#38bdf8;--accent-2:#2dd4bf;';
+        $pad = $theme === 'compact' ? '2rem' : '3.5rem';
+
+        $navHtml = '';
+        foreach ($p['nav'] as $link) {
+            $ext = str_starts_with($link['href'], 'https://') ? ' target="_blank" rel="noopener noreferrer"' : '';
+            $navHtml .= '<a href="' . self::h($link['href']) . '"' . $ext . '>' . self::h($link['label']) . '</a>';
+        }
+
+        $sectionsHtml = '';
+        foreach ($p['sections'] as $sec) {
+            if (!$sec['visible']) {
+                continue;
+            }
+            $cards = '';
+            foreach ($sec['items'] as $item) {
+                $cards .= '<article class="card">'
+                    . '<div class="card-top"><span class="tag">' . self::h($item['tag']) . '</span></div>'
+                    . '<h3><a href="' . self::h($item['href']) . '" target="_blank" rel="noopener noreferrer">' . self::h($item['name']) . '</a></h3>'
+                    . '<p>' . self::h($item['summary']) . '</p>'
+                    . '</article>';
+            }
+            $sectionsHtml .= '<section id="' . self::h($sec['id']) . '" class="band">'
+                . '<h2>' . self::h($sec['title']) . '</h2>'
+                . '<div class="grid">' . $cards . '</div>'
+                . '</section>';
+        }
+
+        $marker = '<!-- oqlos-dsl schema=' . self::h($p['schema']) . ' rev=' . (int)$p['revision'] . ' theme=' . self::h($theme) . ' -->';
+
+        return '<!DOCTYPE html>' . "\n"
+            . '<html lang="pl">' . "\n"
+            . '<head>' . "\n"
+            . '<meta charset="UTF-8">' . "\n"
+            . '<meta name="viewport" content="width=device-width, initial-scale=1.0">' . "\n"
+            . '<title>' . self::h($brand['name'] . ' — ' . $brand['domain']) . '</title>' . "\n"
+            . '<meta name="description" content="' . self::h($brand['tagline']) . '">' . "\n"
+            . '<style>'
+            . ':root{' . $vars . '}'
+            . '*{box-sizing:border-box}'
+            . 'body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.6}'
+            . 'a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}'
+            . '.wrap{max-width:1120px;margin:0 auto;padding:0 1.25rem}'
+            . 'header{border-bottom:1px solid var(--border);background:var(--surface)}'
+            . '.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 0}'
+            . '.brand{font-weight:700;font-size:1.15rem;color:var(--text);letter-spacing:-0.01em}'
+            . '.brand span{color:var(--accent);font-weight:600;margin-left:.4rem;font-size:.9rem}'
+            . 'nav{display:flex;flex-wrap:wrap;gap:1.1rem;font-size:.95rem}'
+            . '.hero{padding:' . $pad . ' 0;border-bottom:1px solid var(--border)}'
+            . '.eyebrow{display:inline-block;font-size:.82rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--accent-2);margin-bottom:.75rem}'
+            . 'h1{font-size:clamp(1.85rem,3.6vw,2.85rem);line-height:1.15;margin:0 0 1rem;max-width:24ch}'
+            . '.lead{color:var(--muted);font-size:1.1rem;max-width:66ch;margin:0 0 1.75rem}'
+            . '.actions{display:flex;flex-wrap:wrap;gap:.85rem}'
+            . '.btn{display:inline-block;padding:.72rem 1.25rem;border-radius:8px;font-weight:600;border:1px solid var(--border)}'
+            . '.btn-primary{background:var(--accent);color:#06121e;border-color:transparent}'
+            . '.btn-secondary{background:var(--surface-2);color:var(--text)}'
+            . '.band{padding:2.5rem 0;border-bottom:1px solid var(--border)}'
+            . '.band h2{margin:0 0 1.25rem;font-size:1.45rem}'
+            . '.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}'
+            . '.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1.15rem}'
+            . '.card h3{margin:.45rem 0 .45rem;font-size:1.05rem}'
+            . '.card p{margin:0;color:var(--muted);font-size:.94rem}'
+            . '.tag{display:inline-block;font-size:.75rem;font-weight:600;padding:.18rem .5rem;border-radius:999px;background:var(--surface-2);color:var(--accent-2);border:1px solid var(--border)}'
+            . 'footer{padding:2rem 0;color:var(--muted);font-size:.9rem}'
+            . '.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem}'
+            . '.foot-links{display:flex;flex-wrap:wrap;gap:1rem}'
+            . '</style>' . "\n"
+            . '</head>' . "\n"
+            . '<body>' . "\n"
+            . $marker . "\n"
+            . '<header><div class="wrap bar">'
+            . '<a class="brand" href="/">' . self::h($brand['name']) . '<span>' . self::h($brand['domain']) . '</span></a>'
+            . '<nav aria-label="Główna nawigacja">' . $navHtml . '</nav>'
+            . '</div></header>' . "\n"
+            . '<main class="wrap">' . "\n"
+            . '<section class="hero">'
+            . '<span class="eyebrow">' . self::h($hero['eyebrow']) . '</span>'
+            . '<h1>' . self::h($hero['title']) . '</h1>'
+            . '<p class="lead">' . self::h($hero['lead']) . '</p>'
+            . '<div class="actions">'
+            . '<a class="btn btn-primary" href="' . self::h($hero['primaryCta']['href']) . '" target="_blank" rel="noopener noreferrer">' . self::h($hero['primaryCta']['label']) . '</a>'
+            . '<a class="btn btn-secondary" href="' . self::h($hero['secondaryCta']['href']) . '" target="_blank" rel="noopener noreferrer">' . self::h($hero['secondaryCta']['label']) . '</a>'
+            . '</div></section>' . "\n"
+            . $sectionsHtml . "\n"
+            . '</main>' . "\n"
+            . '<footer><div class="wrap foot">'
+            . '<div>&copy; ' . date('Y') . ' ' . self::h($brand['name']) . ' &middot; ' . self::h($brand['tagline']) . '</div>'
+            . '<div class="foot-links">'
+            . '<a href="/legal/privacy.html">Prywatność</a>'
+            . '<a href="/legal/terms.html">Regulamin</a>'
+            . '<a href="/legal/sla.html">SLA</a>'
+            . '<a href="/legal/dpa.html">DPA</a>'
+            . '<a href="/?op=config">DSL JSON</a>'
+            . '<a href="/?op=openapi">OpenAPI</a>'
+            . '<a href="' . self::h($brand['orgUrl']) . '" target="_blank" rel="noopener noreferrer">GitHub oqlos</a>'
+            . '</div></div></footer>' . "\n"
+            . '</body>' . "\n"
+            . '</html>' . "\n";
+    }
+}

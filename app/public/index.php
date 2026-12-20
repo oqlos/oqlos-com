@@ -1,0 +1,72 @@
+<?php
+// SPDX-License-Identifier: Apache-2.0
+declare(strict_types=1);
+
+$libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/lib')
+    ? dirname(__DIR__) . '/oqlos-dsl-app/lib'
+    : dirname(__DIR__) . '/lib');
+
+require_once $libDir . '/OqlosPageDsl.php';
+require_once $libDir . '/OqlosRenderer.php';
+
+use Oqlos\Site\OqlosPageDsl;
+use Oqlos\Site\OqlosRenderer;
+
+$storeFile = getenv('OQLOS_STORE_FILE') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-private')
+    ? dirname(__DIR__) . '/oqlos-dsl-private/versions.json'
+    : null);
+
+if (PHP_SAPI === 'cli-server') {
+    $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+    if (preg_match('#^/legal/(privacy|terms|sla|dpa)\.html$#', $reqPath, $m)) {
+        $legalFile = dirname(__DIR__, 2) . '/site/legal/' . $m[1] . '.html';
+        if (is_file($legalFile)) {
+            header('Content-Type: text/html; charset=utf-8');
+            readfile($legalFile);
+            exit;
+        }
+    }
+}
+
+try {
+    $op = (string)($_GET['op'] ?? '');
+    if ($op === 'healthz') {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode([
+            'ok' => true,
+            'service' => 'oqlos-com',
+            'schema' => OqlosPageDsl::SCHEMA,
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if ($op === 'config') {
+        $revParam = $_GET['revision'] ?? null;
+        $rev = (is_string($revParam) && preg_match('/^[1-9]\d{0,6}$/', $revParam) === 1) ? (int)$revParam : null;
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode(
+            OqlosPageDsl::current($storeFile, $rev),
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+        );
+        exit;
+    }
+    if ($op === 'openapi') {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode(
+            OqlosPageDsl::openapi(OqlosPageDsl::current($storeFile)),
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+        );
+        exit;
+    }
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-cache');
+    echo OqlosRenderer::render(OqlosPageDsl::current($storeFile));
+} catch (\Throwable $e) {
+    $code = $e->getCode();
+    $status = (is_int($code) && $code >= 400 && $code < 600) ? $code : 500;
+    http_response_code($status);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo 'OqlOS page error: ' . $e->getMessage();
+}

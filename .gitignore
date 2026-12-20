@@ -1,0 +1,6 @@
+/.worktrees/
+.subactor/recovery/
+.subactor/cache/
+.env
+*.key
+var/

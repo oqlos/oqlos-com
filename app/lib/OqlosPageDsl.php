@@ -1,0 +1,532 @@
+<?php
+// SPDX-License-Identifier: Apache-2.0
+declare(strict_types=1);
+
+namespace Oqlos\Site;
+
+/**
+ * Validated NL -> DSL page engine for oqlos.com (dsllm.oqlos-page/1).
+ */
+final class OqlosPageDsl
+{
+    public const SCHEMA = 'dsllm.oqlos-page/1';
+    public const THEMES = ['dark', 'light', 'compact'];
+    public const SECTION_IDS = ['ecosystem', 'hardware', 'quickstart', 'architecture'];
+
+    public static function defaultProfile(): array
+    {
+        return [
+            'schema' => self::SCHEMA,
+            'revision' => 1,
+            'theme' => 'dark',
+            'brand' => [
+                'name' => 'OqlOS',
+                'domain' => 'oqlos.com',
+                'tagline' => 'OQL / DOQL / DSLLM — automatyzacja testów sprzętu, deklaratywne aplikacje i bezpieczne wdrożenia',
+                'orgUrl' => 'https://github.com/oqlos',
+            ],
+            'nav' => [
+                ['label' => 'Ekosystem', 'href' => '#ecosystem'],
+                ['label' => 'DSLLM', 'href' => '#architecture'],
+                ['label' => 'Hardware', 'href' => '#hardware'],
+                ['label' => 'Szybki start', 'href' => '#quickstart'],
+                ['label' => 'GitHub', 'href' => 'https://github.com/oqlos'],
+            ],
+            'hero' => [
+                'eyebrow' => 'Operation Query Language · Hardware & DSL Runtime',
+                'title' => 'Testowanie sprzętu, deklaratywne scenariusze OQL i bezpieczne wdrożenia DSLLM',
+                'lead' => 'OqlOS łączy środowisko uruchomieniowe OQL dla laboratoriów i urządzeń Raspberry Pi z silnikiem specyfikacji NL → DSL (DSLLM) oraz kanonicznym magazynem scenariuszy.',
+                'primaryCta' => [
+                    'label' => 'Repozytorium OqlOS',
+                    'href' => 'https://github.com/oqlos/oqlos',
+                ],
+                'secondaryCta' => [
+                    'label' => 'Pakiet DSLLM',
+                    'href' => 'https://github.com/oqlos/dsllm',
+                ],
+            ],
+            'sections' => [
+                [
+                    'id' => 'ecosystem',
+                    'title' => 'Kluczowe moduły ekosystemu',
+                    'visible' => true,
+                    'items' => [
+                        [
+                            'name' => 'oqlos/oqlos',
+                            'tag' => 'Python · FastAPI',
+                            'summary' => 'Rdzeń uruchomieniowy Operation Query Language do automatycznych testów sprzętu, HAL i serwera API.',
+                            'href' => 'https://github.com/oqlos/oqlos',
+                        ],
+                        [
+                            'name' => 'oqlos/dsllm',
+                            'tag' => 'Python · PHP · Rust',
+                            'summary' => 'Ograniczone specyfikacje wdrożeniowe NL → DSL, SVGDoc Studio i instalator Plesk z weryfikacją manifestów SHA-256.',
+                            'href' => 'https://github.com/oqlos/dsllm',
+                        ],
+                        [
+                            'name' => 'oqlos/oql-scenario',
+                            'tag' => 'Python · HTTP API',
+                            'summary' => 'Kanoniczne repozytorium scenariuszy OQL oraz warstwa odczytowego API współdzielona przez stanowiska laboratoryjne.',
+                            'href' => 'https://github.com/oqlos/oql-scenario',
+                        ],
+                        [
+                            'name' => 'oqlos/connect-scenario',
+                            'tag' => 'HTML · Integracje',
+                            'summary' => 'Warstwa łączenia scenariuszy testowych z urządzeniami pomiarowymi i interfejsami wykonawczymi.',
+                            'href' => 'https://github.com/oqlos/connect-scenario',
+                        ],
+                    ],
+                ],
+                [
+                    'id' => 'hardware',
+                    'title' => 'Sterowniki sprzętu i moduły Raspberry Pi / USB',
+                    'visible' => true,
+                    'items' => [
+                        [
+                            'name' => 'usb-adc-dfr1184',
+                            'tag' => 'UART ADC 0–10 V',
+                            'summary' => 'Adapter DFRobot DFR1184 0–10 V UART ADC dla Raspberry Pi 3 i OqlOS.',
+                            'href' => 'https://github.com/oqlos/usb-adc-dfr1184',
+                        ],
+                        [
+                            'name' => 'usb-adc-mcp2221',
+                            'tag' => 'USB GPIO / I2C / DAC',
+                            'summary' => 'Typowany sterownik MCP2221A USB GPIO/ADC/DAC/I2C dla OqlOS.',
+                            'href' => 'https://github.com/oqlos/usb-adc-mcp2221',
+                        ],
+                        [
+                            'name' => 'piadc / pimodbus / pirtc / pilcd',
+                            'tag' => 'Raspberry Pi HAL',
+                            'summary' => 'Moduły ADS1115 ADC, Modbus RTU (Waveshare), RTC z WatchDogiem oraz obsługa wyświetlaczy LCD.',
+                            'href' => 'https://github.com/oqlos/pilcd',
+                        ],
+                        [
+                            'name' => 'rpi-motor-tic249 / rpi-motor-DRI0050',
+                            'tag' => 'Napędy i krańcówki',
+                            'summary' => 'Sterowanie silnikami krokowymi Pololu Tic T249 z procedurą homing oraz sterownikami PWM/MODBUS DRI0050.',
+                            'href' => 'https://github.com/oqlos/rpi-motor-tic249',
+                        ],
+                    ],
+                ],
+                [
+                    'id' => 'quickstart',
+                    'title' => 'Szybki start i weryfikacja',
+                    'visible' => true,
+                    'items' => [
+                        [
+                            'name' => 'Uruchomienie OqlOS',
+                            'tag' => 'CLI / Serwer',
+                            'summary' => 'pip install -e ".[dev]" && oqlos-server --host 127.0.0.1 --port 8202 (narzędzia: oqlctl, oqlos-events).',
+                            'href' => 'https://github.com/oqlos/oqlos',
+                        ],
+                        [
+                            'name' => 'Weryfikacja DSLLM',
+                            'tag' => 'PHP 8.4 + Python',
+                            'summary' => 'PYTHONPATH=core python3 -c "import dsllm; print(dsllm.__all__)" oraz bash plesk/tests/check34.sh.',
+                            'href' => 'https://github.com/oqlos/dsllm',
+                        ],
+                    ],
+                ],
+                [
+                    'id' => 'architecture',
+                    'title' => 'Przepływ architektury OQL → Hardware → DSLLM',
+                    'visible' => true,
+                    'items' => [
+                        [
+                            'name' => '1. Scenariusz OQL',
+                            'tag' => 'oql-scenario',
+                            'summary' => 'Deklaratywny opis kroków testowych i progów pomiarowych wersjonowany w kanonicznym magazynie.',
+                            'href' => 'https://github.com/oqlos/oql-scenario',
+                        ],
+                        [
+                            'name' => '2. Warstwa HAL i magistrale',
+                            'tag' => 'Modbus / USB / GPIO',
+                            'summary' => 'Wykonanie operacji na przetwornikach ADC, przekaźnikach, napędach krokowych i zegarach RTC.',
+                            'href' => 'https://github.com/oqlos/oqlos',
+                        ],
+                        [
+                            'name' => '3. Walidacja i publikacja DSLLM',
+                            'tag' => 'dsllm.oqlos-page/1',
+                            'summary' => 'Deterministyczne profile z sumami SHA-256, optymistycznym blokowaniem i bezpiecznym wdrożeniem na Plesk.',
+                            'href' => 'https://github.com/oqlos/dsllm',
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    public static function validate(array $profile): array
+    {
+        if (($profile['schema'] ?? null) !== self::SCHEMA) {
+            throw new \InvalidArgumentException('Invalid schema; expected ' . self::SCHEMA, 422);
+        }
+        $rev = $profile['revision'] ?? null;
+        if (!is_int($rev) || $rev < 1) {
+            throw new \InvalidArgumentException('Revision must be a positive integer.', 422);
+        }
+        $theme = $profile['theme'] ?? null;
+        if (!is_string($theme) || !in_array($theme, self::THEMES, true)) {
+            throw new \InvalidArgumentException('Unsupported theme.', 422);
+        }
+
+        $brand = $profile['brand'] ?? null;
+        if (!is_array($brand)) {
+            throw new \InvalidArgumentException('Missing brand object.', 422);
+        }
+        $cleanBrand = [
+            'name' => self::cleanText($brand['name'] ?? null, 80, 'brand.name'),
+            'domain' => self::cleanText($brand['domain'] ?? null, 120, 'brand.domain'),
+            'tagline' => self::cleanText($brand['tagline'] ?? null, 240, 'brand.tagline'),
+            'orgUrl' => self::cleanUrl($brand['orgUrl'] ?? null, 'brand.orgUrl'),
+        ];
+
+        $nav = $profile['nav'] ?? null;
+        if (!is_array($nav) || count($nav) > 10) {
+            throw new \InvalidArgumentException('Invalid nav list.', 422);
+        }
+        $cleanNav = [];
+        foreach ($nav as $item) {
+            if (!is_array($item)) {
+                throw new \InvalidArgumentException('Invalid nav item.', 422);
+            }
+            $cleanNav[] = [
+                'label' => self::cleanText($item['label'] ?? null, 60, 'nav.label'),
+                'href' => self::cleanUrl($item['href'] ?? null, 'nav.href', true),
+            ];
+        }
+
+        $hero = $profile['hero'] ?? null;
+        if (!is_array($hero) || !is_array($hero['primaryCta'] ?? null) || !is_array($hero['secondaryCta'] ?? null)) {
+            throw new \InvalidArgumentException('Invalid hero section.', 422);
+        }
+        $cleanHero = [
+            'eyebrow' => self::cleanText($hero['eyebrow'] ?? null, 120, 'hero.eyebrow'),
+            'title' => self::cleanText($hero['title'] ?? null, 200, 'hero.title'),
+            'lead' => self::cleanText($hero['lead'] ?? null, 500, 'hero.lead'),
+            'primaryCta' => [
+                'label' => self::cleanText($hero['primaryCta']['label'] ?? null, 80, 'hero.primaryCta.label'),
+                'href' => self::cleanUrl($hero['primaryCta']['href'] ?? null, 'hero.primaryCta.href'),
+            ],
+            'secondaryCta' => [
+                'label' => self::cleanText($hero['secondaryCta']['label'] ?? null, 80, 'hero.secondaryCta.label'),
+                'href' => self::cleanUrl($hero['secondaryCta']['href'] ?? null, 'hero.secondaryCta.href'),
+            ],
+        ];
+
+        $sections = $profile['sections'] ?? null;
+        if (!is_array($sections) || count($sections) > 12) {
+            throw new \InvalidArgumentException('Invalid sections list.', 422);
+        }
+        $seenIds = [];
+        $cleanSections = [];
+        foreach ($sections as $sec) {
+            if (!is_array($sec)) {
+                throw new \InvalidArgumentException('Invalid section entry.', 422);
+            }
+            $id = $sec['id'] ?? null;
+            if (!is_string($id) || !in_array($id, self::SECTION_IDS, true) || isset($seenIds[$id])) {
+                throw new \InvalidArgumentException('Invalid or duplicate section id.', 422);
+            }
+            $seenIds[$id] = true;
+            $items = $sec['items'] ?? null;
+            if (!is_array($items) || count($items) > 16) {
+                throw new \InvalidArgumentException('Invalid section items.', 422);
+            }
+            $cleanItems = [];
+            foreach ($items as $it) {
+                if (!is_array($it)) {
+                    throw new \InvalidArgumentException('Invalid card item.', 422);
+                }
+                $cleanItems[] = [
+                    'name' => self::cleanText($it['name'] ?? null, 100, 'item.name'),
+                    'tag' => self::cleanText($it['tag'] ?? null, 60, 'item.tag'),
+                    'summary' => self::cleanText($it['summary'] ?? null, 360, 'item.summary'),
+                    'href' => self::cleanUrl($it['href'] ?? null, 'item.href'),
+                ];
+            }
+            $cleanSections[] = [
+                'id' => $id,
+                'title' => self::cleanText($sec['title'] ?? null, 140, 'section.title'),
+                'visible' => (bool)($sec['visible'] ?? true),
+                'items' => $cleanItems,
+            ];
+        }
+
+        return [
+            'schema' => self::SCHEMA,
+            'revision' => $rev,
+            'theme' => $theme,
+            'brand' => $cleanBrand,
+            'nav' => $cleanNav,
+            'hero' => $cleanHero,
+            'sections' => $cleanSections,
+        ];
+    }
+
+    public static function propose(string $command, array $current): array
+    {
+        $draft = self::validate($current);
+        $changes = [];
+        $lines = preg_split('/\r\n|\r|\n|;/', $command) ?: [];
+        foreach ($lines as $rawLine) {
+            $line = trim($rawLine);
+            if ($line === '') {
+                continue;
+            }
+            $lower = mb_strtolower($line, 'UTF-8');
+
+            if (preg_match('/^(?:motyw|theme)\s+(dark|ciemny|light|jasny|compact|kompaktowy)$/u', $lower, $m)) {
+                $map = [
+                    'dark' => 'dark',
+                    'ciemny' => 'dark',
+                    'light' => 'light',
+                    'jasny' => 'light',
+                    'compact' => 'compact',
+                    'kompaktowy' => 'compact',
+                ];
+                $draft['theme'] = $map[$m[1]];
+                $changes[] = 'theme -> ' . $draft['theme'];
+                continue;
+            }
+
+            if (preg_match('/^(ukryj|hide|pokaż|pokaz|show)\s+([a-z0-9_-]+)$/u', $lower, $m)) {
+                $show = in_array($m[1], ['pokaż', 'pokaz', 'show'], true);
+                $target = $m[2];
+                $matched = false;
+                foreach ($draft['sections'] as &$sec) {
+                    if ($sec['id'] === $target) {
+                        $sec['visible'] = $show;
+                        $matched = true;
+                        $changes[] = ($show ? 'show ' : 'hide ') . $target;
+                    }
+                }
+                unset($sec);
+                if (!$matched) {
+                    throw new \InvalidArgumentException('Unknown section: ' . $target, 422);
+                }
+                continue;
+            }
+
+            if (preg_match('/^(?:tytuł|tytul|title)\s*:\s*(.+)$/iu', $line, $m)) {
+                $draft['hero']['title'] = self::cleanText($m[1], 200, 'hero.title');
+                $changes[] = 'hero.title updated';
+                continue;
+            }
+
+            if (preg_match('/^(?:opis|lead)\s*:\s*(.+)$/iu', $line, $m)) {
+                $draft['hero']['lead'] = self::cleanText($m[1], 500, 'hero.lead');
+                $changes[] = 'hero.lead updated';
+                continue;
+            }
+
+            throw new \InvalidArgumentException('Unrecognized NL->DSL command: ' . $line, 422);
+        }
+
+        return [
+            'profile' => self::validate($draft),
+            'changes' => $changes,
+        ];
+    }
+
+    public static function current(?string $storeFile = null, ?int $revision = null): array
+    {
+        if ($storeFile === null || !is_file($storeFile)) {
+            if ($revision !== null && $revision !== 1) {
+                throw new \RuntimeException('Revision not found.', 404);
+            }
+            return self::defaultProfile();
+        }
+        $db = self::readStore($storeFile);
+        $versions = $db['versions'] ?? [];
+        if ($versions === []) {
+            if ($revision !== null && $revision !== 1) {
+                throw new \RuntimeException('Revision not found.', 404);
+            }
+            return self::defaultProfile();
+        }
+        $target = $revision ?? count($versions);
+        $row = $versions[$target - 1] ?? null;
+        if (!is_array($row) || !isset($row['sha'], $row['profile'])) {
+            throw new \RuntimeException('Revision not found.', 404);
+        }
+        $computed = self::profileHash($row['profile']);
+        if (!hash_equals((string)$row['sha'], $computed)) {
+            throw new \RuntimeException('Corrupted profile SHA-256 integrity checksum.', 409);
+        }
+        return self::validate($row['profile']);
+    }
+
+    public static function saveVersion(string $storeFile, array $draft, string $actor, string $note, ?int $expectedRevision = null): array
+    {
+        $db = is_file($storeFile) ? self::readStore($storeFile) : ['versions' => []];
+        $versions = $db['versions'] ?? [];
+        if ($versions === []) {
+            $base = self::defaultProfile();
+            $versions[] = self::versionEntry($base, 'system', 'Initial default profile');
+        }
+        $latest = $versions[count($versions) - 1];
+        if (!hash_equals((string)$latest['sha'], self::profileHash($latest['profile']))) {
+            throw new \RuntimeException('Corrupted profile SHA-256 integrity checksum.', 409);
+        }
+        $currentRev = (int)$latest['profile']['revision'];
+        if ($expectedRevision !== null && $expectedRevision !== $currentRev) {
+            throw new \RuntimeException('Revision conflict; another session modified the profile.', 409);
+        }
+
+        $next = self::validate($draft);
+        $next['revision'] = $currentRev + 1;
+        $versions[] = self::versionEntry($next, $actor, $note);
+        self::writeStoreAtomic($storeFile, ['versions' => $versions]);
+        return $next;
+    }
+
+    public static function rollback(string $storeFile, int $targetRevision, string $actor): array
+    {
+        $db = self::readStore($storeFile);
+        $versions = $db['versions'] ?? [];
+        if ($versions === []) {
+            throw new \RuntimeException('No versions available to roll back.', 404);
+        }
+        $latest = $versions[count($versions) - 1];
+        $currentRev = (int)$latest['profile']['revision'];
+        if ($targetRevision < 1 || $targetRevision >= $currentRev) {
+            throw new \InvalidArgumentException('Invalid rollback target revision.', 422);
+        }
+        $targetProfile = self::current($storeFile, $targetRevision);
+        return self::saveVersion(
+            $storeFile,
+            $targetProfile,
+            $actor,
+            'Rollback to revision ' . $targetRevision,
+            $currentRev
+        );
+    }
+
+    public static function openapi(array $profile): array
+    {
+        return [
+            'openapi' => '3.1.0',
+            'info' => [
+                'title' => $profile['brand']['name'] . ' Website API',
+                'version' => (string)$profile['revision'],
+                'description' => $profile['brand']['tagline'],
+            ],
+            'servers' => [
+                ['url' => 'https://' . $profile['brand']['domain']],
+            ],
+            'paths' => [
+                '/' => [
+                    'get' => [
+                        'summary' => 'Render public HTML page from active DSLLM profile',
+                        'responses' => [
+                            '200' => ['description' => 'Rendered HTML5 document'],
+                        ],
+                    ],
+                ],
+                '/?op=config' => [
+                    'get' => [
+                        'summary' => 'Return active validated DSLLM JSON profile',
+                        'responses' => [
+                            '200' => ['description' => 'Active dsllm.oqlos-page/1 JSON'],
+                        ],
+                    ],
+                ],
+                '/?op=openapi' => [
+                    'get' => [
+                        'summary' => 'Return OpenAPI 3.1.0 schema',
+                        'responses' => [
+                            '200' => ['description' => 'OpenAPI JSON'],
+                        ],
+                    ],
+                ],
+                '/?op=healthz' => [
+                    'get' => [
+                        'summary' => 'Health check endpoint',
+                        'responses' => [
+                            '200' => ['description' => 'Service health JSON'],
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    private static function cleanText(mixed $val, int $maxLen, string $field): string
+    {
+        if (!is_string($val)) {
+            throw new \InvalidArgumentException($field . ' must be a string.', 422);
+        }
+        $trimmed = trim(preg_replace('/\s+/u', ' ', $val) ?? '');
+        if ($trimmed === '' || mb_strlen($trimmed, 'UTF-8') > $maxLen) {
+            throw new \InvalidArgumentException($field . ' length out of bounds.', 422);
+        }
+        return $trimmed;
+    }
+
+    private static function cleanUrl(mixed $val, string $field, bool $allowFragment = false): string
+    {
+        if (!is_string($val)) {
+            throw new \InvalidArgumentException($field . ' must be a string.', 422);
+        }
+        $url = trim($val);
+        if ($allowFragment && preg_match('/^#[a-z0-9_-]{1,60}$/', $url) === 1) {
+            return $url;
+        }
+        if (str_starts_with($url, '/') && !str_starts_with($url, '//')) {
+            return $url;
+        }
+        if (preg_match('~^https://[a-z0-9.-]+(?::\d{1,5})?(?:/[^\s<>"\']*)?$~i', $url) === 1) {
+            return $url;
+        }
+        throw new \InvalidArgumentException($field . ' must be an https:// URL or safe local path.', 422);
+    }
+
+    private static function profileHash(array $profile): string
+    {
+        $encoded = json_encode($profile, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        return hash('sha256', $encoded);
+    }
+
+    private static function versionEntry(array $profile, string $actor, string $note): array
+    {
+        return [
+            'revision' => $profile['revision'],
+            'at' => gmdate('c'),
+            'by' => $actor,
+            'note' => $note,
+            'sha' => self::profileHash($profile),
+            'profile' => $profile,
+        ];
+    }
+
+    private static function readStore(string $storeFile): array
+    {
+        $raw = file_get_contents($storeFile);
+        if ($raw === false) {
+            throw new \RuntimeException('Unable to read version store.', 500);
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            throw new \RuntimeException('Invalid JSON in version store.', 409);
+        }
+        return $decoded;
+    }
+
+    private static function writeStoreAtomic(string $storeFile, array $data): void
+    {
+        $dir = dirname($storeFile);
+        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+            throw new \RuntimeException('Cannot create private store directory.', 500);
+        }
+        $tmp = $storeFile . '.tmp.' . bin2hex(random_bytes(6));
+        $payload = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+        if (file_put_contents($tmp, $payload, LOCK_EX) === false) {
+            throw new \RuntimeException('Failed to write temporary store file.', 500);
+        }
+        if (!rename($tmp, $storeFile)) {
+            @unlink($tmp);
+            throw new \RuntimeException('Failed to atomically replace store file.', 500);
+        }
+    }
+}
