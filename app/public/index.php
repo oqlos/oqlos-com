@@ -65,6 +65,10 @@ try {
     }
     header('Content-Type: text/html; charset=utf-8');
     header('Cache-Control: no-cache');
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: no-referrer');
+    header('X-Frame-Options: DENY');
     echo OqlosRenderer::render(OqlosPageDsl::current($storeFile));
 } catch (\Throwable $e) {
     $code = $e->getCode();

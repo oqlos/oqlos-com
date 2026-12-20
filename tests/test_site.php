@@ -131,6 +131,15 @@ try {
 
         $home = @file_get_contents("http://127.0.0.1:{$port}/");
         assertTrue(is_string($home) && str_contains($home, '<!-- oqlos-dsl schema=dsllm.oqlos-page/2'), 'home HTML renders oqlos-dsl v2 marker');
+        $pubHdrs = strtolower(implode("\n", $http_response_header ?? []));
+        assertTrue(str_contains($pubHdrs, 'content-security-policy:'), 'public home emits CSP header');
+        assertTrue(str_contains($pubHdrs, 'x-frame-options: deny'), 'public home emits X-Frame-Options: DENY');
+
+        $adminHome = @file_get_contents("http://127.0.0.1:{$adminPort}/", false, stream_context_create(['http' => ['ignore_errors' => true]]));
+        $adminHdrs = strtolower(implode("\n", $http_response_header ?? []));
+        assertTrue(is_string($adminHome) && str_contains($adminHome, 'OqlOS Admin'), 'admin home renders');
+        assertTrue(str_contains($adminHdrs, 'content-security-policy:'), 'admin home emits CSP header');
+        assertTrue(str_contains($adminHdrs, 'x-frame-options: deny'), 'admin home emits X-Frame-Options: DENY');
 
         $cfgRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=config");
         $cfg = is_string($cfgRaw) ? json_decode($cfgRaw, true) : null;
