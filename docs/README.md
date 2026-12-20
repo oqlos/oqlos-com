@@ -6,6 +6,7 @@
 - [Oferta SaaS / B2B (`ssot/saas-offer.json`)](../ssot/saas-offer.json) — kontrakt `wellmanifest/saas-lifecycle` (`membership-before-payment` z `https://user.oqlos.com`).
 - [Polityka prawna (`ssot/legal-policy.json`)](../ssot/legal-policy.json) — metadane `wellmanifest/legal-lifecycle` (PL/EU/EEA).
 - [Skrypt publikacji na Plesk (`deploy/publish-plesk.sh`)](../deploy/publish-plesk.sh) — wdrożenie na `/var/www/vhosts/oqlos.com`.
+- [Operacje autonomiczne (`docs/AUTONOMOUS_OPERATIONS.md`)](AUTONOMOUS_OPERATIONS.md) — ciągłe zlecanie zadań przez `cotutorial-queue-loop`, `cotutorial watch`, `api.cotutorial.com` (`/a2a`, `/v1/runs`, `/mcp`) i `willman`.
 - [Katalog błędów (`errors/README.md`)](../errors/README.md) — diagnostyka wdrożeń, uprawnień, DNS i TLS (`PLS-DNS-002`, `PLS-TLS-003`).
 
 ## Stan hostingu, DNS (Cloudflare przez Plesk) i TLS (2026-12-20)
