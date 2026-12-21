@@ -84,6 +84,7 @@ for legal in privacy terms sla dpa; do
   test "${code}" = "200"
   echo "legal/${legal}.html -> HTTP ${code}"
 done
+curl -4 --max-time 10 -sf "https://oqlos.com/?op=legal&doc=privacy&format=json" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['doc']=='privacy' and d['bytes']>100; print('legal metadata json ok:', d['doc'], d['bytes'])"
 for seo in robots.txt sitemap.xml llms.txt .well-known/security.txt; do
   code="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' "https://oqlos.com/${seo}")"
   test "${code}" = "200"
@@ -99,8 +100,7 @@ printf '%s\n' "${ADM_HDRS}" | grep -qi '^content-security-policy:'
 printf '%s\n' "${ADM_HDRS}" | grep -qi '^strict-transport-security:'
 printf '%s\n' "${ADM_HDRS}" | grep -qi '^x-robots-tag:.*noindex'
 echo "CSP + HSTS + X-Robots-Tag verified on https://admin.oqlos.com/"
-curl -4 --max-time 10 -sf https://admin.oqlos.com/api.php?op=healthz
-echo ""
+curl -4 --max-time 10 -sf https://admin.oqlos.com/api.php?op=healthz | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['ok'] and d['uptime_check'] is True and isinstance(d['revision'], int); print('admin healthz:', d)"
 curl -4 --max-time 10 -sf https://admin.oqlos.com/api.php?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0' and '/api.php?op=config' in d.get('paths',{}); print('admin openapi:', d['openapi'])"
 ADMIN_UNAUTH="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' https://admin.oqlos.com/api.php?op=config)"
 test "${ADMIN_UNAUTH}" = "401"

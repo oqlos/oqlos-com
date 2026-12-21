@@ -155,7 +155,8 @@ try {
             echo "Unsupported legal format.\n";
             exit;
         }
-        $legalFile = dirname(__DIR__, 2) . '/site/legal/' . $doc . '.html';
+        $pleskLegalFile = __DIR__ . '/legal/' . $doc . '.html';
+        $legalFile = is_file($pleskLegalFile) ? $pleskLegalFile : (dirname(__DIR__, 2) . '/site/legal/' . $doc . '.html');
         if (!is_file($legalFile)) {
             http_response_code(404);
             header('Content-Type: text/plain; charset=utf-8');
