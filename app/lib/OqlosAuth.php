@@ -239,6 +239,19 @@ final class OqlosAuth
         }
     }
 
+    public static function sanitizeReturnPath(string $path): string
+    {
+        if ($path === ''
+            || !str_starts_with($path, '/')
+            || str_starts_with($path, '//')
+            || str_contains($path, '\\')
+            || preg_match('/[\x00-\x1F\x7F]/', $path) === 1
+            || preg_match('#^[A-Za-z][A-Za-z0-9+.\-]*:#', $path) === 1) {
+            return '/';
+        }
+        return $path;
+    }
+
     public static function logout(): void
     {
         self::startSession();

@@ -320,6 +320,29 @@ try {
         'op=summary emits plain text without HTML tags'
     );
 
+    // 4d. OqlosAuth::sanitizeReturnPath: only safe relative paths pass, malicious inputs normalize to '/'
+    assertTrue(OqlosAuth::sanitizeReturnPath('/') === '/', 'sanitizeReturnPath keeps bare slash');
+    assertTrue(
+        OqlosAuth::sanitizeReturnPath('/admin/index.php?tab=versions') === '/admin/index.php?tab=versions',
+        'sanitizeReturnPath keeps safe relative path with query string'
+    );
+    foreach ([
+        '',
+        'admin/index.php',
+        '//evil.example/phish',
+        '///evil.example',
+        'https://evil.example/',
+        'javascript:alert(1)',
+        "/admin/\r\nLocation: https://evil.example",
+        "/admin/x\n",
+        "/\\evil.example",
+    ] as $maliciousPath) {
+        assertTrue(
+            OqlosAuth::sanitizeReturnPath($maliciousPath) === '/',
+            'sanitizeReturnPath normalizes malicious input to /: ' . json_encode($maliciousPath)
+        );
+    }
+
     // 5. OpenAPI schema & OqlosAuth config defaults
     $openapi = OqlosPageDsl::openapi($validated);
     assertTrue($openapi['openapi'] === '3.1.0', 'OpenAPI version 3.1.0');
