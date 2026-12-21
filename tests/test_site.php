@@ -386,6 +386,29 @@ try {
         'isAllowedEmail is deterministic across repeated calls'
     );
 
+    // 3e. profileDigest: pure stable lowercase hex SHA-256 of canonically encoded profile JSON
+    $validatedDigest = OqlosPageDsl::profileDigest($validated);
+    assertTrue(is_string($validatedDigest) && preg_match('/^[0-9a-f]{64}$/', $validatedDigest) === 1, 'profileDigest returns a 64-char lowercase hex SHA-256 string');
+    assertTrue(OqlosPageDsl::profileDigest($validated) === $validatedDigest, 'profileDigest is deterministic across repeated calls');
+    assertTrue(
+        OqlosPageDsl::profileDigest(['b' => 1, 'a' => 2]) === hash('sha256', '{"a":2,"b":1}'),
+        'profileDigest hashes canonically sorted compact JSON'
+    );
+    assertTrue(
+        OqlosPageDsl::profileDigest(['name' => 'OqlÓS', 'ctaHref' => 'https://user.oqlos.com/'])
+            === hash('sha256', '{"ctaHref":"https://user.oqlos.com/","name":"OqlÓS"}'),
+        'profileDigest keeps slashes and unicode unescaped in canonical JSON'
+    );
+    $digestReordered = array_reverse($validated, true);
+    assertTrue(OqlosPageDsl::profileDigest($digestReordered) === $validatedDigest, 'profileDigest ignores top-level key order');
+    $digestBefore = $digestReordered;
+    OqlosPageDsl::profileDigest($digestReordered);
+    assertTrue($digestReordered === $digestBefore, 'profileDigest never mutates the profile');
+    assertTrue(
+        OqlosPageDsl::profileDigest($proposed['profile']) !== $validatedDigest,
+        'profileDigest changes when the profile content changes'
+    );
+
     // 4. HTML renderer, B2B offer cards, SEO tags & XSS escaping
     $xssDraft = $validated;
     $xssDraft['hero']['title'] = '<script>alert(1)</script>OqlOS';

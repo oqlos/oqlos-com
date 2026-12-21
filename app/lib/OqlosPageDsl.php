@@ -284,6 +284,23 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free SHA-256 digest of a page DSL profile.
+     *
+     * Canonicalizes the profile exactly like diffRevisions does
+     * (associative arrays sorted by key, lists keep their order), encodes
+     * it as compact JSON without escaped slashes or unicode and returns
+     * the lowercase hex SHA-256 of that canonical payload. The profile is
+     * never mutated and canonical-equal profiles always yield the same
+     * digest regardless of key order.
+     */
+    public static function profileDigest(array $profile): string
+    {
+        $canonical = self::diffCanonicalize($profile);
+        $json = json_encode($canonical, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        return hash('sha256', $json);
+    }
+
+    /**
      * Pure, read-only listing of revision summaries from a version store.
      *
      * Returns one row per stored revision, ordered newest-first, each shaped
