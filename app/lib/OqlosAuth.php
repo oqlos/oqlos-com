@@ -94,6 +94,15 @@ final class OqlosAuth
         return (string)$_SESSION['csrf'];
     }
 
+    /**
+     * Pure CSRF token format check: accepts exactly 32-128 hexadecimal
+     * characters in either case and never touches the session.
+     */
+    public static function isValidCsrfFormat(string $token): bool
+    {
+        return preg_match('/^[0-9a-fA-F]{32,128}$/D', $token) === 1;
+    }
+
     public static function actor(): ?array
     {
         self::startSession();

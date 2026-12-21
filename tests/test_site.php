@@ -290,6 +290,28 @@ try {
         'countRevisions is deterministic across repeated calls'
     );
 
+    // 1d-ter. isValidCsrfFormat: pure 32-128 hex CSRF token format check without session side effects
+    $csrfFmtLower32 = str_repeat('0123456789abcdef', 2);
+    $csrfFmtUpper32 = str_repeat('0123456789ABCDEF', 2);
+    $csrfFmtMixed48 = str_repeat('AbCdEf0123456789', 3);
+    $csrfFmtHex128 = str_repeat('deadbeef', 16);
+    $csrfFmtSession = session_status();
+    assertTrue(OqlosAuth::isValidCsrfFormat($csrfFmtLower32) === true, 'isValidCsrfFormat accepts a 32-character lowercase hex token');
+    assertTrue(OqlosAuth::isValidCsrfFormat($csrfFmtUpper32) === true, 'isValidCsrfFormat accepts a 32-character uppercase hex token');
+    assertTrue(OqlosAuth::isValidCsrfFormat($csrfFmtMixed48) === true, 'isValidCsrfFormat accepts mixed-case hex tokens inside the 32-128 range');
+    assertTrue(OqlosAuth::isValidCsrfFormat($csrfFmtHex128) === true, 'isValidCsrfFormat accepts a 128-character hex token at the upper bound');
+    assertTrue(OqlosAuth::isValidCsrfFormat(bin2hex(random_bytes(24))) === true, 'isValidCsrfFormat accepts freshly generated 48-character csrf tokens');
+    assertTrue(OqlosAuth::isValidCsrfFormat(substr($csrfFmtLower32, 0, 31)) === false, 'isValidCsrfFormat rejects a 31-character hex token below the lower bound');
+    assertTrue(OqlosAuth::isValidCsrfFormat($csrfFmtHex128 . '0') === false, 'isValidCsrfFormat rejects a 129-character hex token above the upper bound');
+    assertTrue(OqlosAuth::isValidCsrfFormat('') === false, 'isValidCsrfFormat rejects an empty token');
+    assertTrue(OqlosAuth::isValidCsrfFormat(substr($csrfFmtLower32, 0, 31) . 'g') === false, 'isValidCsrfFormat rejects non-hexadecimal characters');
+    assertTrue(OqlosAuth::isValidCsrfFormat(' ' . $csrfFmtLower32) === false, 'isValidCsrfFormat rejects leading whitespace');
+    assertTrue(OqlosAuth::isValidCsrfFormat($csrfFmtLower32 . "\n") === false, 'isValidCsrfFormat rejects a trailing newline');
+    assertTrue(OqlosAuth::isValidCsrfFormat($csrfFmtLower32 . ' ') === false, 'isValidCsrfFormat rejects a trailing space');
+    assertTrue(OqlosAuth::isValidCsrfFormat('z' . substr($csrfFmtLower32, 1)) === false, 'isValidCsrfFormat rejects non-hex characters anywhere in the token');
+    assertTrue(session_status() === $csrfFmtSession, 'isValidCsrfFormat never starts or changes the session');
+    assertTrue(OqlosAuth::isValidCsrfFormat($csrfFmtMixed48) === OqlosAuth::isValidCsrfFormat($csrfFmtMixed48), 'isValidCsrfFormat is deterministic across repeated calls');
+
     // 1e. renderSecurityTxt: pure RFC 9116 security.txt with sanitized Canonical/Policy URLs
     $securityTxt = OqlosRenderer::renderSecurityTxt('oqlos.com');
     assertTrue(
