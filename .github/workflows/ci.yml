@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (php -l + SSOT JSON)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: SSOT JSON syntax
+        run: |
+          python3 -m json.tool ssot/legal-policy.json > /dev/null
+          python3 -m json.tool ssot/product-catalog.json > /dev/null
+          python3 -m json.tool ssot/saas-offer.json > /dev/null
+
+      - name: PHP lint
+        run: |
+          php -l app/lib/OqlosPageDsl.php
+          php -l app/lib/OqlosConfigDsl.php
+          php -l app/lib/OqlosRenderer.php
+          php -l app/lib/OqlosAuth.php
+          php -l app/public/index.php
+          php -l app/api/index.php
+          php -l app/admin/index.php
+          php -l app/admin/api.php
+          php -l app/admin/auth-callback.php
+
+  test:
+    name: Tests (make test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Run tests
+        run: make test
