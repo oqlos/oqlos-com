@@ -16,12 +16,12 @@ final class OqlosRenderer
      */
     public static function escapeHtml(string $value): string
     {
-        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return self::h($value);
     }
 
     private static function h(string $value): string
     {
-        return self::escapeHtml($value);
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     private static function t(string $value): string

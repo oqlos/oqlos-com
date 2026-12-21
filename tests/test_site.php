@@ -100,6 +100,15 @@ try {
     assertTrue($validated['revision'] === 1, 'initial revision is 1');
     assertTrue(count($validated['packages']) === 4, 'four B2B packages present');
 
+    // 1-escape. escapeHtml: pure public HTML escaping delegating to self::h with ENT_QUOTES | ENT_SUBSTITUTE UTF-8
+    assertTrue(is_string(OqlosRenderer::escapeHtml('plain')), 'escapeHtml returns a string');
+    assertTrue(OqlosRenderer::escapeHtml('plain text 123') === 'plain text 123', 'escapeHtml leaves plain ASCII text untouched');
+    assertTrue(OqlosRenderer::escapeHtml('<b>&"\'</b>') === '&lt;b&gt;&amp;&quot;&#039;&lt;/b&gt;', 'escapeHtml encodes angle brackets, ampersands and both quote styles');
+    assertTrue(OqlosRenderer::escapeHtml('zażółć gęślą jaźń') === 'zażółć gęślą jaźń', 'escapeHtml preserves valid UTF-8 multi-byte characters');
+    assertTrue(OqlosRenderer::escapeHtml('') === '', 'escapeHtml of an empty string returns an empty string');
+    assertTrue(OqlosRenderer::escapeHtml("\xC3") === "\u{FFFD}", 'escapeHtml substitutes invalid UTF-8 bytes instead of returning an empty string');
+    assertTrue(OqlosRenderer::escapeHtml('a & b <c>') === OqlosRenderer::escapeHtml('a & b <c>'), 'escapeHtml is deterministic across repeated calls');
+
     // 1-pre. canonicalUrl: pure https URL built from a sanitized host and a leading-slash path
     assertTrue(OqlosRenderer::canonicalUrl('oqlos.com') === 'https://oqlos.com/', 'canonicalUrl defaults the path to the site root');
     assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/') === 'https://oqlos.com/', 'canonicalUrl keeps an explicit root path');
