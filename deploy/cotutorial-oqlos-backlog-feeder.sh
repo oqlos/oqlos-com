@@ -102,7 +102,7 @@ PYEOF
 )"
 
 echo "=== 3. Enqueue hourly Cotutorial live:oqlos verification checks ==="
-WEB_PAYLOAD="$(python3 -c 'import json; print(json.dumps({"command":"curl -4 --max-time 10 -sf https://oqlos.com/llms.txt | grep -q user.oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/.well-known/security.txt | grep -q security@oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/?op=packages | grep -q oqlos-hardware-rig && curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | grep -q x-oqlos-services && curl -4 --max-time 10 -sf https://pay.oqlos.com/api.php?op=openapi | grep -q orders/export.csv && make -C /home/tom/github/oqlos/oqlos-com test && make -C /home/tom/github/oqlos/user test && make -C /home/tom/github/oqlos/pay-oqlos-com test","timeout":90}))')"
+WEB_PAYLOAD="$(python3 -c 'import json; print(json.dumps({"command":"curl -4 --max-time 10 -sf https://oqlos.com/llms.txt | grep -q user.oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/.well-known/security.txt | grep -q security@oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/?op=packages | grep -q oqlos-hardware-rig && curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | grep -q x-oqlos-services && curl -4 --max-time 10 -sf https://pay.oqlos.com/api.php?op=openapi | grep -q orders/export.csv && curl -4 --max-time 10 -sf https://oqlos.com/?op=summary | grep -q oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/?op=sitemap | grep -q \"<urlset\" && curl -4 --max-time 10 -sf https://user.oqlos.com/api.php?op=security | grep -q security@oqlos.com && make -C /home/tom/github/oqlos/oqlos-com test && make -C /home/tom/github/oqlos/user test && make -C /home/tom/github/oqlos/pay-oqlos-com test","timeout":90}))')"
 PYTHONPATH="${COTUTORIAL_ROOT}/src" "${COTUTORIAL_PY}" -m cotutorial.queue_cli \
   --db "${QUEUE_DB}" --json enqueue \
   --queue "live:oqlos" \
@@ -157,3 +157,24 @@ with open(tmp, "w", encoding="utf-8") as fh:
 os.replace(tmp, status_file)
 print(json.dumps(payload, indent=2, ensure_ascii=False))
 PYEOF
+
+echo "=== 5. Wake koru-lane-oqlos-web.service when new oqlos-com tickets were seeded and idle ==="
+SHOULD_WAKE="$(python3 - "${SEED_OUT}" "${ROOT_DIR}/.planfile/sprints/current.yaml" <<'PYEOF' 2>/dev/null || echo false
+import json
+import sys
+import yaml
+
+seed = json.loads(sys.argv[1])
+added = (seed.get("/home/tom/github/oqlos/oqlos-com") or {}).get("added") or []
+if not added:
+    print("false")
+    raise SystemExit(0)
+doc = yaml.safe_load(open(sys.argv[2], encoding="utf-8")) or {}
+tickets = (doc.get("sprint") or {}).get("tickets") or {}
+in_prog = any(isinstance(t, dict) and str(t.get("status") or "").lower() == "in_progress" for t in tickets.values())
+print("false" if in_prog else "true")
+PYEOF
+)"
+if [ "${SHOULD_WAKE}" = "true" ]; then
+  systemctl --user restart koru-lane-oqlos-web.service || true
+fi
