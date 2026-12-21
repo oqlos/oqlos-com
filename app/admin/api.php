@@ -31,6 +31,98 @@ try {
     if ($op === 'healthz' && $method === 'GET') {
         $sendJson(200, ['ok' => true, 'service' => 'oqlos-admin', 'schema' => OqlosPageDsl::SCHEMA]);
     }
+    if ($op === 'openapi' && $method === 'GET') {
+        $sendJson(200, [
+            'openapi' => '3.1.0',
+            'info' => [
+                'title' => 'OqlOS Admin Studio API',
+                'version' => OqlosPageDsl::SCHEMA,
+                'description' => 'Admin Studio NL->DSL operations for oqlos.com. Config reads and save mutations require a PersonAuth admin session (401) plus CSRF token for writes (403).',
+            ],
+            'servers' => [
+                ['url' => 'https://admin.oqlos.com', 'description' => 'Production Admin Studio vhost'],
+            ],
+            'paths' => [
+                '/api.php?op=healthz' => [
+                    'get' => [
+                        'summary' => 'Public liveness probe for the Admin Studio API.',
+                        'security' => [],
+                        'responses' => [
+                            '200' => ['description' => 'Service healthy; includes service id and DSL schema id.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=session' => [
+                    'get' => [
+                        'summary' => 'Public session probe; reports authenticated flag, actor email and CSRF token.',
+                        'security' => [],
+                        'responses' => [
+                            '200' => ['description' => 'Session state; authenticated=false for anonymous callers.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=config' => [
+                    'get' => [
+                        'summary' => 'Return current (or historical) validated page DSL profile. Requires admin session.',
+                        'security' => [['personAuthSession' => []]],
+                        'parameters' => [
+                            [
+                                'name' => 'revision',
+                                'in' => 'query',
+                                'required' => false,
+                                'schema' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 9999999],
+                                'description' => 'Optional historical revision to load; defaults to the newest revision.',
+                            ],
+                        ],
+                        'responses' => [
+                            '200' => ['description' => 'Validated dsllm.oqlos-page profile JSON.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=apply' => [
+                    'post' => [
+                        'summary' => 'Save (apply) a validated draft as a new revision. Requires admin session and CSRF token.',
+                        'security' => [['personAuthSession' => []]],
+                        'requestBody' => [
+                            'required' => true,
+                            'content' => [
+                                'application/json' => [
+                                    'schema' => [
+                                        'type' => 'object',
+                                        'required' => ['revision', 'draft'],
+                                        'properties' => [
+                                            'revision' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Base revision for optimistic locking; a stale base yields 409.'],
+                                            'draft' => ['type' => 'object', 'description' => 'dsllm.oqlos-page draft to validate and persist.'],
+                                            'note' => ['type' => 'string', 'maxLength' => 200, 'description' => 'Change note stored in revision history.'],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                        'responses' => [
+                            '200' => ['description' => 'Saved profile with the new revision number.'],
+                            '400' => ['description' => 'Request body is not valid JSON.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '409' => ['description' => 'Revision conflict: stale base revision.'],
+                            '422' => ['description' => 'Draft or revision failed validation.'],
+                        ],
+                    ],
+                ],
+            ],
+            'components' => [
+                'securitySchemes' => [
+                    'personAuthSession' => [
+                        'type' => 'apiKey',
+                        'in' => 'cookie',
+                        'name' => 'oqlos_admin_session',
+                        'description' => 'Session cookie issued after PersonAuth OIDC (PKCE S256) login.',
+                    ],
+                ],
+            ],
+        ]);
+    }
     if ($op === 'auth/login' && $method === 'GET') {
         OqlosAuth::beginLogin();
     }

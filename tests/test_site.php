@@ -194,6 +194,27 @@ try {
         && ($hzCli['uptime_check'] ?? false) === true,
         'op=healthz returns revision 2 and uptime_check true'
     );
+
+    // 5d. Admin Studio OpenAPI is public and documents auth-gated operations (401 gates intact)
+    $oaResp = $invokeLocalPhp(
+        dirname(__DIR__) . '/app/admin/api.php',
+        ['op' => 'openapi'],
+        ['OQLOS_LIB_DIR' => dirname(__DIR__) . '/app/lib', 'OQLOS_STORE_FILE' => $pkStore],
+        $sessDir
+    );
+    $oaCli = json_decode((string)$oaResp['body'], true);
+    assertTrue(
+        $oaResp['status'] === 200
+        && is_array($oaCli)
+        && ($oaCli['openapi'] ?? '') === '3.1.0'
+        && isset($oaCli['paths']['/api.php?op=healthz'], $oaCli['paths']['/api.php?op=session'], $oaCli['paths']['/api.php?op=config'], $oaCli['paths']['/api.php?op=apply'])
+        && ($oaCli['paths']['/api.php?op=healthz']['get']['security'] ?? null) === []
+        && !empty($oaCli['paths']['/api.php?op=config']['get']['security'])
+        && isset($oaCli['paths']['/api.php?op=config']['get']['responses']['401'])
+        && isset($oaCli['paths']['/api.php?op=apply']['post']['responses']['401']),
+        'admin op=openapi is public and returns OpenAPI 3.1.0 documenting healthz/session/config/apply with 401 auth gates'
+    );
+    );
     $authCfg = OqlosAuth::config();
     assertTrue($authCfg['client_id'] === 'admin-oqlos-com', 'admin-oqlos-com client_id configured');
 
@@ -253,6 +274,23 @@ try {
             assertTrue(is_string($adminHome) && str_contains($adminHome, 'OqlOS Admin'), 'admin home renders');
             assertTrue(str_contains($adminHdrs, 'content-security-policy:'), 'admin home emits CSP header');
             assertTrue(str_contains($adminHdrs, 'x-frame-options: deny'), 'admin home emits X-Frame-Options: DENY');
+
+            // Admin OpenAPI is public; auth-gated endpoints still enforce 401 without a session.
+            $adminOaRaw = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=openapi", false, stream_context_create(['http' => ['ignore_errors' => true]]));
+            $adminOaStatusLine = (string)($http_response_header[0] ?? '');
+            $adminOa = is_string($adminOaRaw) ? json_decode($adminOaRaw, true) : null;
+            assertTrue(
+                str_contains($adminOaStatusLine, '200')
+                && is_array($adminOa)
+                && ($adminOa['openapi'] ?? '') === '3.1.0'
+                && isset($adminOa['paths']['/api.php?op=healthz'], $adminOa['paths']['/api.php?op=session'], $adminOa['paths']['/api.php?op=config'], $adminOa['paths']['/api.php?op=apply']),
+                'admin op=openapi reachable over HTTP without a session (public discovery endpoint)'
+            );
+            $adminCfgResp = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=config", false, stream_context_create(['http' => ['ignore_errors' => true]]));
+            assertTrue(
+                str_contains((string)($http_response_header[0] ?? ''), '401'),
+                'admin op=config without session still returns 401 (auth gate not weakened by openapi)'
+            );
 
             $cfgRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=config");
             $cfgHdrs = $http_response_header ?? [];
