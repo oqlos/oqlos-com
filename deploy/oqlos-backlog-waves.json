@@ -1,0 +1,138 @@
+{
+  "schema": "oqlos.backlog-waves/v1",
+  "waves": [
+    {
+      "wave": 2,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-003",
+          "priority": "high",
+          "title": "Add /.well-known/security.txt (RFC 9116) endpoint and OpenAPI reference on oqlos.com",
+          "description": "Add app/public/.well-known/security.txt (RFC 9116) with Contact: mailto:security@oqlos.com, Preferred-Languages: pl, en, Canonical: https://oqlos.com/.well-known/security.txt, and Policy: https://oqlos.com/legal/sla.html; expose ?op=security fallback in app/public/index.php, list /.well-known/security.txt in OqlosPageDsl::openapi(), and assert in tests/test_site.php.",
+          "acceptance_criteria": [
+            "GET /.well-known/security.txt (and ?op=security) returns RFC 9116 text/plain.",
+            "make test passes in both native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/.well-known/security.txt",
+            "app/public/index.php",
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-004",
+          "priority": "normal",
+          "title": "Emit schema.org JSON-LD Organization and Product structured data in OqlosRenderer",
+          "description": "Render valid escaped application/ld+json Organization and OfferCatalog/Product metadata in OqlosRenderer::render() linking https://oqlos.com and B2B hardware/SaaS packages from the active DSLLM profile, and assert JSON-LD validity in tests/test_site.php.",
+          "acceptance_criteria": [
+            "Rendered HTML includes valid application/ld+json with oqlos.com Organization and Offer items.",
+            "make test passes without warnings."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-004",
+          "priority": "high",
+          "title": "Add authenticated GET /api.php?op=orders/summary B2B accounting totals endpoint",
+          "description": "Expose an authenticated GET /api.php?op=orders/summary endpoint in user.oqlos.com returning per-status order counts and PLN minor sums (net_minor, vat_minor, gross_minor) for the signed-in customer via UserStore::summarizeByCustomer(), assert 401 unauthenticated gate and unit totals in tests/test_user.php.",
+          "acceptance_criteria": [
+            "Unauthenticated GET /api.php?op=orders/summary returns HTTP 401.",
+            "UserStore::summarizeByCustomer() accurately aggregates customer totals and make test passes."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "app/public/api.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-005",
+          "priority": "normal",
+          "title": "Display central NIP/VIES cache source and staleness badge in user.oqlos.com UI",
+          "description": "Update UserRenderer.php client script to render the returned NipLookup source/cache badge (cache hit/stale/upstream) inside #nipStatus after NIP lookup and assert marker presence in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserRenderer output formats router cache source/hit telemetry safely via textContent.",
+            "make test passes in native and sandbox modes."
+          ],
+          "files": [
+            "app/lib/UserRenderer.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-003",
+          "priority": "high",
+          "title": "Add authenticated GET /api.php?op=orders/export.csv ledger export on pay.oqlos.com",
+          "description": "Add RFC-4180 CSV ledger export (ChannelStore::renderOrdersCsv with formula-injection escaping) behind ChannelAuth::requireUser() at GET /api.php?op=orders/export.csv, asserting HTTP 401 unauthenticated gate and CSV cell escaping in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "Unauthenticated GET /api.php?op=orders/export.csv returns HTTP 401.",
+            "CSV formula prefixes (=,+,-,@) are neutralized and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "app/public/api.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-004",
+          "priority": "normal",
+          "title": "Add OpenAPI discovery endpoint (?op=openapi) on pay.oqlos.com",
+          "description": "Add public GET /api.php?op=openapi JSON schema describing healthz, plans, company/lookup, route, orders, orders/receipt, and orders/export.csv on pay.oqlos.com without weakening auth-only HTML gates, and verify in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "GET /api.php?op=openapi returns HTTP 200 OpenAPI 3.1.0 JSON.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-005",
+          "priority": "normal",
+          "title": "Support conditional ETag / 304 caching on /?op=config and /?op=openapi",
+          "description": "Compute deterministic SHA-256 ETag headers for ?op=config and ?op=openapi in app/public/index.php, honoring HTTP_IF_NONE_MATCH with 304 Not Modified without leaking mutable state, and test in tests/test_site.php.",
+          "acceptance_criteria": [
+            "GET /?op=config and /?op=openapi emit deterministic ETag headers.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/index.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    }
+  ]
+}

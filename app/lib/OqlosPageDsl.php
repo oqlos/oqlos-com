@@ -645,6 +645,23 @@ final class OqlosPageDsl
                         ],
                     ],
                 ],
+                '/llms.txt' => [
+                    'get' => [
+                        'summary' => 'LLM-readable discovery index for oqlos.com and commercial portals',
+                        'responses' => [
+                            '200' => ['description' => 'Plain-text UTF-8 discovery guide'],
+                        ],
+                    ],
+                ],
+            ],
+            'x-oqlos-services' => [
+                'llms_txt' => 'https://oqlos.com/llms.txt',
+                'user_portal' => 'https://user.oqlos.com/',
+                'user_healthz' => 'https://user.oqlos.com/api.php?op=healthz',
+                'pay_channel' => 'https://pay.oqlos.com/',
+                'pay_healthz' => 'https://pay.oqlos.com/api.php?op=healthz',
+                'admin_studio' => 'https://admin.oqlos.com/',
+                'company_router_providers' => 'https://api.prototypowanie.pl/api.php?op=company/providers',
             ],
         ];
     }

@@ -18,7 +18,7 @@ $storeFile = getenv('OQLOS_STORE_FILE') ?: (is_dir(dirname(__DIR__) . '/oqlos-ds
 
 if (PHP_SAPI === 'cli-server') {
     $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-    if ($reqPath === '/robots.txt' || $reqPath === '/sitemap.xml') {
+    if ($reqPath === '/robots.txt' || $reqPath === '/sitemap.xml' || $reqPath === '/llms.txt') {
         return false;
     }
     if (preg_match('#^/legal/(privacy|terms|sla|dpa)\.html$#', $reqPath, $m)) {
@@ -61,6 +61,19 @@ try {
             OqlosPageDsl::openapi(OqlosPageDsl::current($storeFile)),
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         );
+        exit;
+    }
+    if ($op === 'llms') {
+        $llmsFile = __DIR__ . '/llms.txt';
+        if (!is_file($llmsFile)) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo "llms.txt not found\n";
+            exit;
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-cache');
+        readfile($llmsFile);
         exit;
     }
     header('Content-Type: text/html; charset=utf-8');

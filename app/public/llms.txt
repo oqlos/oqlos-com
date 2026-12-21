@@ -1,0 +1,24 @@
+# OqlOS — Deterministic Edge Runtime, Hardware Kit & DSLLM Site Platform
+> Canonical URL: https://oqlos.com/
+
+## Public Discovery & API Endpoints
+- Main Site (DSLLM HTML): https://oqlos.com/
+- Active DSLLM JSON Profile: https://oqlos.com/?op=config
+- OpenAPI 3.1.0 Schema: https://oqlos.com/?op=openapi
+- Health Check: https://oqlos.com/?op=healthz
+- Robots & Sitemap: https://oqlos.com/robots.txt · https://oqlos.com/sitemap.xml
+- LLM Discovery: https://oqlos.com/llms.txt
+
+## Linked Commercial & Operational Portals
+- B2B Customer Portal (PersonAuth, NIP/VIES lookup, Proforma, Orders): https://user.oqlos.com/
+- Customer Portal Health: https://user.oqlos.com/api.php?op=healthz
+- Payment Gateway Channel (auth-gated PSP routing): https://pay.oqlos.com/
+- Payment Channel Health: https://pay.oqlos.com/api.php?op=healthz
+- NL->DSL Admin Studio (PersonAuth): https://admin.oqlos.com/
+- Central Payment & Company Router Providers: https://api.prototypowanie.pl/api.php?op=company/providers
+
+## Legal Documentation
+- Privacy Policy: https://oqlos.com/legal/privacy.html
+- Terms of Service: https://oqlos.com/legal/terms.html
+- SLA: https://oqlos.com/legal/sla.html
+- DPA: https://oqlos.com/legal/dpa.html
