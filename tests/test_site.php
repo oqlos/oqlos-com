@@ -305,6 +305,24 @@ try {
         'diffRevisions flags theme, hero, sections and packages for proposed profile'
     );
 
+    // 3c. renderRobotsTxt: pure robots.txt with sanitized sitemap domain
+    $robots = OqlosRenderer::renderRobotsTxt('oqlos.com');
+    assertTrue(
+        $robots === "User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: https://oqlos.com/sitemap.xml\n",
+        'renderRobotsTxt emits User-agent *, Allow /, Disallow /admin/ and the sitemap URL, one directive per line'
+    );
+    assertTrue(substr_count($robots, "\n") === 4 && str_ends_with($robots, "\n"), 'renderRobotsTxt emits exactly four lines with a trailing newline');
+    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com') === $robots, 'renderRobotsTxt is deterministic across repeated calls');
+    assertTrue(OqlosRenderer::renderRobotsTxt('https://oqlos.com/legal/privacy.html') === $robots, 'renderRobotsTxt strips scheme and path from the domain');
+    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com:8090') === $robots, 'renderRobotsTxt drops the port from the domain');
+    assertTrue(OqlosRenderer::renderRobotsTxt('  OQLOS.COM  ') === $robots, 'renderRobotsTxt trims and lowercases the domain');
+    assertTrue(OqlosRenderer::renderRobotsTxt("oqlos.com\r\nDisallow: /") === $robots, 'renderRobotsTxt neutralizes CRLF directive injection in the domain');
+    $robotsInj = OqlosRenderer::renderRobotsTxt("oqlos.com\nUser-agent: BadBot\nDisallow: /");
+    assertTrue(
+        !str_contains($robotsInj, "\r") && !str_contains($robotsInj, 'User-agent: BadBot') && substr_count($robotsInj, "\n") === 4,
+        'renderRobotsTxt never emits injected lines or control characters'
+    );
+
     // 4. HTML renderer, B2B offer cards, SEO tags & XSS escaping
     $xssDraft = $validated;
     $xssDraft['hero']['title'] = '<script>alert(1)</script>OqlOS';

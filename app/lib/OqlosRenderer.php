@@ -73,6 +73,25 @@ final class OqlosRenderer
         return implode("\n", $lines) . "\n";
     }
 
+    /**
+     * Pure robots.txt for the given domain: every crawler may fetch the
+     * whole site except /admin/, plus the sitemap URL. The domain is
+     * sanitized down to a bare lowercase hostname (scheme, port, path,
+     * whitespace and any other characters are dropped) so untrusted input
+     * can never inject extra directives or control characters.
+     */
+    public static function renderRobotsTxt(string $domain): string
+    {
+        $host = strtolower(trim($domain));
+        $host = (string)preg_replace('#^[a-z][a-z0-9+.\-]*://#i', '', $host);
+        $host = (string)preg_replace('/[^a-z0-9.\-].*$/s', '', $host);
+
+        return "User-agent: *\n"
+            . "Allow: /\n"
+            . "Disallow: /admin/\n"
+            . "Sitemap: https://{$host}/sitemap.xml\n";
+    }
+
     public static function render(array $profile): string
     {
         $p = OqlosPageDsl::validate($profile);
