@@ -204,6 +204,44 @@ try {
     assertTrue(OqlosPageDsl::normalizeDomain(str_repeat('a', 64) . '.com') === '', 'normalizeDomain returns an empty string for a label longer than 63 characters');
     assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com') === OqlosPageDsl::normalizeDomain('oqlos.com'), 'normalizeDomain is deterministic across repeated calls');
 
+    // 1a-quinquies. findRevision: pure lookup of a revision history row, null on non-positive or absent revision
+    $historyRows = [
+        ['revision' => 1, 'schema' => 'dsllm.oqlos-page/2', 'note' => 'initial'],
+        ['revision' => 2, 'schema' => 'dsllm.oqlos-page/2', 'note' => 'theme switch'],
+        ['revision' => 3, 'schema' => 'dsllm.oqlos-page/2', 'note' => 'new package'],
+    ];
+    $foundRevision = OqlosPageDsl::findRevision($historyRows, 2);
+    assertTrue(is_array($foundRevision) && ($foundRevision['revision'] ?? 0) === 2, 'findRevision returns the history row matching the requested revision');
+    assertTrue(($foundRevision['note'] ?? '') === 'theme switch', 'findRevision returns the full stored row payload');
+    assertTrue(OqlosPageDsl::findRevision($historyRows, 1) === $historyRows[0], 'findRevision returns the first revision row unchanged');
+    assertTrue(OqlosPageDsl::findRevision($historyRows, 3) === $historyRows[2], 'findRevision returns the last revision row unchanged');
+    assertTrue(OqlosPageDsl::findRevision($historyRows, 4) === null, 'findRevision returns null for an absent revision');
+    assertTrue(OqlosPageDsl::findRevision([], 1) === null, 'findRevision returns null for an empty history');
+    assertTrue(OqlosPageDsl::findRevision($historyRows, 0) === null, 'findRevision returns null for a zero revision');
+    assertTrue(OqlosPageDsl::findRevision($historyRows, -1) === null, 'findRevision returns null for a negative revision');
+    assertTrue(OqlosPageDsl::findRevision([['revision' => 0]], 0) === null, 'findRevision returns null for zero even when a zero revision row exists');
+    $dirtyHistory = [
+        'not-an-array',
+        ['note' => 'missing revision'],
+        ['revision' => ['nested']],
+        ['revision' => 'x'],
+        7 => ['revision' => '2', 'note' => 'string revision'],
+        'dup' => ['revision' => 2, 'note' => 'duplicate later'],
+    ];
+    $dirtyBefore = $dirtyHistory;
+    $foundDirty = OqlosPageDsl::findRevision($dirtyHistory, 2);
+    assertTrue(
+        is_array($foundDirty) && ($foundDirty['note'] ?? '') === 'string revision',
+        'findRevision skips malformed rows and matches scalar revision members cast to int'
+    );
+    assertTrue($dirtyHistory === $dirtyBefore, 'findRevision never mutates the history');
+    $dupHistory = [
+        ['revision' => 5, 'note' => 'first'],
+        ['revision' => 5, 'note' => 'second'],
+    ];
+    assertTrue(OqlosPageDsl::findRevision($dupHistory, 5) === $dupHistory[0], 'findRevision returns the first matching row when duplicates exist');
+    assertTrue(OqlosPageDsl::findRevision($historyRows, 2) === $foundRevision, 'findRevision is deterministic across repeated calls');
+
     // 1b. exportCatalogJson: canonical oqlos.catalog/v1 export of enabled B2B packages
     $catalog = OqlosPageDsl::exportCatalogJson($validated);
     assertTrue(

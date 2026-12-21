@@ -259,6 +259,29 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, read-only lookup of a revision history row by revision number.
+     *
+     * Scans the history rows cleanly and returns the first well-formed row
+     * (array with a scalar "revision" member) whose revision, cast to int,
+     * matches $revision exactly; null is returned when $revision is
+     * non-positive (<= 0), when the history carries no rows, or when no
+     * row matches. Malformed rows are skipped, earlier duplicates win and
+     * the history array is never mutated.
+     */
+    public static function findRevision(array $revisions, int $revision): ?array
+    {
+        if ($revision <= 0) {
+            return null;
+        }
+        foreach ($revisions as $row) {
+            if (is_array($row) && isset($row['revision']) && is_scalar($row['revision']) && (int)$row['revision'] === $revision) {
+                return $row;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Pure, side-effect-free check of a theme identifier.
      *
      * Returns true exactly when $theme is the literal string 'dark' or
