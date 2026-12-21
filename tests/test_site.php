@@ -120,6 +120,79 @@ try {
     }
     assertTrue($tamperCaught, 'tampered SHA-256 store rejected with 409');
 
+    // 3b. diffRevisions: changed top-level keys, theme delta, enabled package changes
+    $diffBase = OqlosPageDsl::defaultProfile();
+    $diffNext = $diffBase;
+    $diffNext['revision'] = 42;
+    $diffNext['theme'] = 'light';
+    $diffNext['hero']['title'] = 'Zmieniony tytuł hero';
+    $diffNext['packages'][0]['enabled'] = false;
+    $diffNext['packages'][1]['price'] = '8 400 PLN';
+    unset($diffNext['packages'][3]);
+    $diffNext['packages'][] = [
+        'id' => 'oqlos-onsite-day',
+        'name' => 'OqlOS On-site Day',
+        'summary' => 'Jednodniowe wdrożenie OqlOS u klienta.',
+        'price' => '2 400 PLN',
+        'unit' => '/ dzień netto',
+        'featured' => false,
+        'enabled' => true,
+        'quoteOnly' => false,
+        'features' => ['Do 8 h pracy inżyniera na miejscu'],
+        'ctaLabel' => 'Zamów przez user.oqlos.com',
+        'ctaHref' => 'https://user.oqlos.com/?plan=oqlos-onsite-day',
+    ];
+    $diff = OqlosPageDsl::diffRevisions($diffBase, $diffNext);
+    assertTrue(
+        $diff['changedKeys'] === ['hero', 'packages', 'theme'],
+        'diffRevisions lists exactly the changed top-level keys, sorted, ignoring revision'
+    );
+    assertTrue($diff['theme'] === ['from' => 'dark', 'to' => 'light'], 'diffRevisions reports theme delta dark -> light');
+    $diffById = [];
+    foreach ($diff['packages'] as $pkgChange) {
+        $diffById[$pkgChange['id']] = $pkgChange;
+    }
+    assertTrue(
+        count($diff['packages']) === 4
+            && array_column($diff['packages'], 'id') === ['oqlos-enterprise-gxp', 'oqlos-hardware-rig', 'oqlos-lab-start', 'oqlos-onsite-day'],
+        'diffRevisions lists package changes sorted by package id'
+    );
+    assertTrue(
+        ($diffById['oqlos-enterprise-gxp']['change'] ?? '') === 'removed'
+            && ($diffById['oqlos-enterprise-gxp']['enabled'] ?? null) === true,
+        'diffRevisions reports removed package'
+    );
+    assertTrue(
+        ($diffById['oqlos-hardware-rig']['change'] ?? '') === 'modified'
+            && ($diffById['oqlos-hardware-rig']['enabled'] ?? null) === true,
+        'diffRevisions reports modified package with unchanged enabled flag'
+    );
+    assertTrue(
+        ($diffById['oqlos-lab-start']['change'] ?? '') === 'enabled'
+            && ($diffById['oqlos-lab-start']['from'] ?? null) === true
+            && ($diffById['oqlos-lab-start']['to'] ?? null) === false,
+        'diffRevisions reports enabled flag flip true -> false'
+    );
+    assertTrue(
+        ($diffById['oqlos-onsite-day']['change'] ?? '') === 'added'
+            && ($diffById['oqlos-onsite-day']['enabled'] ?? null) === true,
+        'diffRevisions reports added package'
+    );
+    assertTrue(!isset($diffById['oqlos-dsllm-studio']), 'diffRevisions skips unchanged packages');
+    assertTrue(
+        OqlosPageDsl::diffRevisions($validated, $validated) === ['changedKeys' => [], 'theme' => null, 'packages' => []],
+        'diffRevisions of identical profiles reports no changes'
+    );
+    $proposeDiff = OqlosPageDsl::diffRevisions($validated, $proposed['profile']);
+    assertTrue(
+        in_array('theme', $proposeDiff['changedKeys'], true)
+            && in_array('hero', $proposeDiff['changedKeys'], true)
+            && in_array('sections', $proposeDiff['changedKeys'], true)
+            && in_array('packages', $proposeDiff['changedKeys'], true)
+            && $proposeDiff['theme'] === ['from' => 'dark', 'to' => 'light'],
+        'diffRevisions flags theme, hero, sections and packages for proposed profile'
+    );
+
     // 4. HTML renderer, B2B offer cards, SEO tags & XSS escaping
     $xssDraft = $validated;
     $xssDraft['hero']['title'] = '<script>alert(1)</script>OqlOS';

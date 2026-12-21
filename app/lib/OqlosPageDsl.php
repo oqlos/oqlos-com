@@ -88,6 +88,109 @@ final class OqlosPageDsl
         ];
     }
 
+    /**
+     * Deterministic, side-effect-free diff between two page DSL profiles.
+     *
+     * Returns an array with:
+     *  - changedKeys: sorted list of changed top-level profile keys
+     *    (the "revision" counter is excluded from comparison);
+     *  - theme: ['from' => <theme>, 'to' => <theme>] when the theme changed,
+     *    null otherwise;
+     *  - packages: per-package changes sorted by package id with entries
+     *    shaped as ['id' => ..., 'change' => 'added'|'removed'|'enabled'|'modified'];
+     *    'enabled' entries carry 'from'/'to' booleans while the remaining
+     *    ones carry the surviving 'enabled' flag.
+     */
+    public static function diffRevisions(array $prev, array $next): array
+    {
+        $keys = array_unique(array_merge(array_keys($prev), array_keys($next)));
+        sort($keys, SORT_STRING);
+        $changedKeys = [];
+        foreach ($keys as $key) {
+            if ($key === 'revision') {
+                continue;
+            }
+            if (!array_key_exists($key, $prev) || !array_key_exists($key, $next)) {
+                $changedKeys[] = $key;
+                continue;
+            }
+            if (self::diffCanonicalize($prev[$key]) !== self::diffCanonicalize($next[$key])) {
+                $changedKeys[] = $key;
+            }
+        }
+
+        $theme = null;
+        $prevTheme = $prev['theme'] ?? null;
+        $nextTheme = $next['theme'] ?? null;
+        if ($prevTheme !== $nextTheme) {
+            $theme = ['from' => $prevTheme, 'to' => $nextTheme];
+        }
+
+        $prevPackages = self::diffPackagesById($prev);
+        $nextPackages = self::diffPackagesById($next);
+        $packageChanges = [];
+        $ids = array_unique(array_merge(array_keys($prevPackages), array_keys($nextPackages)));
+        sort($ids, SORT_STRING);
+        foreach ($ids as $id) {
+            $before = $prevPackages[$id] ?? null;
+            $after = $nextPackages[$id] ?? null;
+            if ($before === null) {
+                $packageChanges[] = ['id' => $id, 'change' => 'added', 'enabled' => (bool)($after['enabled'] ?? true)];
+                continue;
+            }
+            if ($after === null) {
+                $packageChanges[] = ['id' => $id, 'change' => 'removed', 'enabled' => (bool)($before['enabled'] ?? true)];
+                continue;
+            }
+            $prevEnabled = (bool)($before['enabled'] ?? true);
+            $nextEnabled = (bool)($after['enabled'] ?? true);
+            if ($prevEnabled !== $nextEnabled) {
+                $packageChanges[] = ['id' => $id, 'change' => 'enabled', 'from' => $prevEnabled, 'to' => $nextEnabled];
+                continue;
+            }
+            if (self::diffCanonicalize($before) !== self::diffCanonicalize($after)) {
+                $packageChanges[] = ['id' => $id, 'change' => 'modified', 'enabled' => $nextEnabled];
+            }
+        }
+
+        return [
+            'changedKeys' => $changedKeys,
+            'theme' => $theme,
+            'packages' => $packageChanges,
+        ];
+    }
+
+    private static function diffPackagesById(array $profile): array
+    {
+        $map = [];
+        $packages = $profile['packages'] ?? null;
+        if (!is_array($packages)) {
+            return $map;
+        }
+        foreach ($packages as $package) {
+            if (is_array($package) && isset($package['id']) && is_scalar($package['id'])) {
+                $map[(string)$package['id']] = $package;
+            }
+        }
+        return $map;
+    }
+
+    private static function diffCanonicalize($value)
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        if ($value !== array_values($value)) {
+            ksort($value, SORT_STRING);
+        }
+        foreach ($value as $k => $v) {
+            if (is_array($v)) {
+                $value[$k] = self::diffCanonicalize($v);
+            }
+        }
+        return $value;
+    }
+
     public static function openapiDocument(array $profile): array
     {
         $document = self::openapi($profile);
