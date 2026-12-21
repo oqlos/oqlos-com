@@ -43,6 +43,36 @@ final class OqlosRenderer
         return implode("\n", $lines) . "\n";
     }
 
+    /**
+     * llms.txt (llmstxt.org) markdown summary for LLM crawlers: H1 brand
+     * heading with the canonical domain, a blockquote tagline and one list
+     * entry per enabled B2B package with price, unit and order URL.
+     */
+    public static function renderLlmsTxt(array $profile): string
+    {
+        $p = OqlosPageDsl::validate($profile);
+        $brand = $p['brand'];
+
+        $lines = [
+            '# ' . self::t((string)$brand['name']) . ' — ' . self::t((string)$brand['domain']),
+            '',
+            '> ' . self::t((string)$brand['tagline']),
+            '',
+            '## Pakiety B2B',
+            '',
+        ];
+        foreach ($p['packages'] as $pkg) {
+            if (empty($pkg['enabled'])) {
+                continue;
+            }
+            $lines[] = '- [' . self::t((string)$pkg['name']) . '](' . (string)$pkg['ctaHref'] . '): '
+                . self::t((string)$pkg['price']) . ' ' . self::t((string)$pkg['unit'])
+                . ' — ' . self::t((string)$pkg['summary']);
+        }
+
+        return implode("\n", $lines) . "\n";
+    }
+
     public static function render(array $profile): string
     {
         $p = OqlosPageDsl::validate($profile);

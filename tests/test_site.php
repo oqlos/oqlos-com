@@ -284,6 +284,42 @@ try {
         'JSON-LD parses as valid schema.org Organization + OfferCatalog'
     );
 
+    // 4a. llms.txt markdown summary: H1 brand + domain, tagline quote, enabled B2B packages with pricing
+    $llmsTxt = OqlosRenderer::renderLlmsTxt($validated);
+    assertTrue(is_string($llmsTxt) && $llmsTxt !== '', 'renderLlmsTxt returns non-empty markdown');
+    assertTrue(preg_match('//u', $llmsTxt) === 1, 'renderLlmsTxt returns valid UTF-8');
+    assertTrue(str_starts_with($llmsTxt, '# '), 'renderLlmsTxt starts with a markdown H1 heading');
+    assertTrue(str_contains($llmsTxt, 'oqlos.com'), 'renderLlmsTxt includes the brand domain');
+    $llmsTagline = trim((string)preg_replace('/\s+/u', ' ', strip_tags((string)$validated['brand']['tagline'])));
+    assertTrue(str_contains($llmsTxt, '> ' . $llmsTagline), 'renderLlmsTxt quotes the brand tagline');
+    assertTrue(str_contains($llmsTxt, '## Pakiety B2B'), 'renderLlmsTxt groups offers under a B2B heading');
+    assertTrue(str_contains($llmsTxt, '7 900 PLN') && str_contains($llmsTxt, '12 900 PLN'), 'renderLlmsTxt includes enabled package prices');
+    $llmsEnabledCount = count(array_filter($validated['packages'], static fn(array $p): bool => !empty($p['enabled'])));
+    assertTrue(substr_count($llmsTxt, "\n- ") === $llmsEnabledCount, 'renderLlmsTxt lists exactly the enabled packages');
+    foreach ($validated['packages'] as $llmsPkg) {
+        if (empty($llmsPkg['enabled'])) {
+            continue;
+        }
+        assertTrue(
+            str_contains($llmsTxt, (string)$llmsPkg['name']) && str_contains($llmsTxt, (string)$llmsPkg['price']),
+            'renderLlmsTxt exposes name and price of package ' . $llmsPkg['id']
+        );
+    }
+    assertTrue(str_ends_with($llmsTxt, "\n") && !str_contains($llmsTxt, "\r"), 'renderLlmsTxt uses LF line endings');
+    $llmsDraft = $validated;
+    $llmsDraft['packages'][0]['enabled'] = false;
+    $llmsDraftTxt = OqlosRenderer::renderLlmsTxt($llmsDraft);
+    assertTrue(
+        !str_contains($llmsDraftTxt, (string)$validated['packages'][0]['ctaHref'])
+            && substr_count($llmsDraftTxt, "\n- ") === $llmsEnabledCount - 1,
+        'renderLlmsTxt skips disabled packages'
+    );
+    $llmsXssDraft = $validated;
+    $llmsXssDraft['brand']['tagline'] = '<script>alert(1)</script>Tagline';
+    $llmsXssTxt = OqlosRenderer::renderLlmsTxt($llmsXssDraft);
+    assertTrue(!str_contains($llmsXssTxt, '<script>'), 'renderLlmsTxt strips HTML tags from profile content');
+    assertTrue(OqlosRenderer::renderLlmsTxt($validated) === $llmsTxt, 'renderLlmsTxt is deterministic');
+
     // 4b. Plain-text summary renderer: brand domain, tagline, enabled packages with PLN prices, no HTML tags
     $txtSummary = OqlosRenderer::renderTextSummary($validated);
     assertTrue(is_string($txtSummary) && $txtSummary !== '', 'renderTextSummary returns non-empty plain text');
