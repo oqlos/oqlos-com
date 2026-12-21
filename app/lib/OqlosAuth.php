@@ -51,8 +51,9 @@ final class OqlosAuth
     /**
      * Pure display masking: keeps the first local-part character and replaces
      * the rest of the local part with a fixed mask that never leaks its length,
-     * e.g. tom@sapletta.com -> t***@sapletta.com. Returns '' for empty or
-     * invalid addresses.
+     * e.g. tom@sapletta.com -> t***@sapletta.com. The original casing of the
+     * kept first character and of the domain is preserved verbatim. Returns ''
+     * for empty or invalid addresses.
      */
     public static function maskEmail(string $email): string
     {

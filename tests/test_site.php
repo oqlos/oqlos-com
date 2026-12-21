@@ -77,6 +77,22 @@ PHP;
 };
 
 try {
+    // 0. OqlosAuth::maskEmail: pure display masking with a fixed-length mask
+    assertTrue(is_string(OqlosAuth::maskEmail('tom@sapletta.com')), 'maskEmail returns a string');
+    assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail keeps the first local-part character followed by a fixed *** mask');
+    assertTrue(OqlosAuth::maskEmail('info@prototypowanie.pl') === 'i***@prototypowanie.pl', 'maskEmail masks a longer local part with the same fixed mask');
+    assertTrue(OqlosAuth::maskEmail('a@b.pl') === 'a***@b.pl', 'maskEmail masks a single-character local part identically');
+    assertTrue(OqlosAuth::maskEmail('ann@example.com') === OqlosAuth::maskEmail('anastasia@example.com'), 'maskEmail never leaks the local-part length');
+    assertTrue(OqlosAuth::maskEmail('Tom@Sapletta.COM') === 'T***@Sapletta.COM', 'maskEmail preserves the original casing of the first local-part character and the domain');
+    assertTrue(OqlosAuth::maskEmail(' tom@sapletta.com ') === 't***@sapletta.com', 'maskEmail trims surrounding whitespace before masking');
+    assertTrue(OqlosAuth::maskEmail('') === '', 'maskEmail returns an empty string for empty input');
+    assertTrue(OqlosAuth::maskEmail('   ') === '', 'maskEmail returns an empty string for whitespace-only input');
+    assertTrue(OqlosAuth::maskEmail('not-an-email') === '', 'maskEmail returns an empty string for input without an at sign');
+    assertTrue(OqlosAuth::maskEmail('@sapletta.com') === '', 'maskEmail returns an empty string for a missing local part');
+    assertTrue(OqlosAuth::maskEmail('tom@') === '', 'maskEmail returns an empty string for a missing domain');
+    assertTrue(OqlosAuth::maskEmail('to m@sapletta.com') === '', 'maskEmail returns an empty string for an address containing a space');
+    assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === OqlosAuth::maskEmail('tom@sapletta.com'), 'maskEmail is deterministic across repeated calls');
+
     // 1. Default profile validation (v2 + B2B packages)
     $profile = OqlosPageDsl::defaultProfile();
     $validated = OqlosPageDsl::validate($profile);
