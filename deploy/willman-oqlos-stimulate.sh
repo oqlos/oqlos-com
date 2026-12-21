@@ -16,14 +16,13 @@ OQLOS_OUT="$(PYTHONPATH=/home/tom/github/heyasa/willman "${WILLMAN_PY}" -m willm
   --base-dir /home/tom/github/oqlos \
   --max-tickets 1 2>&1 || true)"
 
-HOST_LOAD_1M="$(python3 -c 'import os; print(round(os.getloadavg()[0], 2))' 2>/dev/null || echo 999.0)"
+HOST_LOAD_5M="$(python3 -c 'import os; print(round(os.getloadavg()[1], 2))' 2>/dev/null || echo 999.0)"
 SELECTED_REPO="$(python3 - <<'PY' 2>/dev/null || true
 import os, subprocess, yaml
 
 candidates = [
     "/home/tom/github/oqlos/user",
     "/home/tom/github/oqlos/pay-oqlos-com",
-    "/home/tom/github/prototypowanie/api-prototypowanie-pl",
 ]
 for repo in candidates:
     if not os.path.isdir(repo):
@@ -54,10 +53,10 @@ PY
 KORU_STEP_STATUS="skipped_no_clean_runnable_repo"
 KORU_STEP_RC=0
 KORU_STEP_OUT=""
-UNDER_LOAD="$(python3 -c "import sys; print('true' if float(sys.argv[1]) < 35.0 else 'false')" "${HOST_LOAD_1M}" 2>/dev/null || echo false)"
+UNDER_LOAD="$(python3 -c "import sys; print('true' if float(sys.argv[1]) < 40.0 else 'false')" "${HOST_LOAD_5M}" 2>/dev/null || echo false)"
 
 if [ "${UNDER_LOAD}" != "true" ]; then
-  KORU_STEP_STATUS="deferred_high_host_load_${HOST_LOAD_1M}"
+  KORU_STEP_STATUS="deferred_high_host_load_${HOST_LOAD_5M}"
 elif [ -n "${SELECTED_REPO}" ] && [ -x "${KORU_PINNED}" ]; then
   set +e
   KORU_STEP_OUT="$(env \
@@ -67,7 +66,7 @@ elif [ -n "${SELECTED_REPO}" ] && [ -x "${KORU_PINNED}" ]; then
     SUBLLM_ENV_FILE="/home/tom/github/subactor/subllm/.env" \
     SUBLLM_CREDENTIAL_SOURCE="shared" \
     SUBLLM_HEALTH_STATE_FILE="/home/tom/.local/state/subllm/central-shared-credentials-194-health.json" \
-    SUBLLM_PROVIDER_ORDER="zai,oqllm" \
+    SUBLLM_PROVIDER_ORDER="zai" \
     SUBLLM_ATTEMPT_TIMEOUT_SECONDS=180 \
     SUBLLM_SLOW_RESPONSE_SECONDS=90 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -78,13 +77,13 @@ elif [ -n "${SELECTED_REPO}" ] && [ -x "${KORU_PINNED}" ]; then
   KORU_STEP_STATUS="$( [ "${KORU_STEP_RC}" -eq 0 ] && echo "executed_ok" || echo "executed_rc_${KORU_STEP_RC}" )"
 fi
 
-python3 - "${OUT_FILE}" "${NOW_UTC}" "${OQLOS_OUT}" "${HOST_LOAD_1M}" "${SELECTED_REPO}" "${KORU_STEP_STATUS}" "${KORU_STEP_RC}" "${KORU_STEP_OUT}" <<'PYEOF'
+python3 - "${OUT_FILE}" "${NOW_UTC}" "${OQLOS_OUT}" "${HOST_LOAD_5M}" "${SELECTED_REPO}" "${KORU_STEP_STATUS}" "${KORU_STEP_RC}" "${KORU_STEP_OUT}" <<'PYEOF'
 import json
 import os
 import pathlib
 import sys
 
-out_file, now_utc, oqlos_raw, load_1m, sel_repo, koru_status, koru_rc, koru_out = sys.argv[1:9]
+out_file, now_utc, oqlos_raw, load_5m, sel_repo, koru_status, koru_rc, koru_out = sys.argv[1:9]
 
 def parse_json_safe(raw):
     try:
@@ -95,7 +94,7 @@ def parse_json_safe(raw):
 
 payload = {
     "ran_at_utc": now_utc,
-    "host_load_1m": float(load_1m),
+    "host_load_5m": float(load_5m),
     "willman_stimulate": parse_json_safe(oqlos_raw),
     "koru_step": {
         "status": koru_status,
