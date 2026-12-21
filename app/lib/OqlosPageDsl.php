@@ -272,6 +272,33 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free normalizer for a site domain.
+     *
+     * Trims surrounding whitespace, lowercases the value, strips an
+     * optional URL scheme (e.g. 'https://') plus any trailing dots and
+     * slashes, then validates the remaining host as a DNS name: 1-63
+     * character alphanumeric-or-hyphen labels that neither start nor end
+     * with a hyphen and at most 253 characters in total. Returns the
+     * canonical lowercase host (e.g. 'oqlos.com'), or '' when nothing
+     * remains or the host is syntactically invalid (inner spaces, paths,
+     * ports, underscores, leading hyphens, ...). No state is read or
+     * mutated.
+     */
+    public static function normalizeDomain(string $domain): string
+    {
+        $value = strtolower(trim($domain));
+        $value = (string)preg_replace('#^[a-z][a-z0-9+.\-]*://#', '', $value, 1);
+        $value = rtrim($value, './');
+        if ($value === '' || strlen($value) > 253) {
+            return '';
+        }
+        if (preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/D', $value) !== 1) {
+            return '';
+        }
+        return $value;
+    }
+
+    /**
      * Deterministic, side-effect-free diff between two page DSL profiles.
      *
      * Returns an array with:

@@ -175,6 +175,26 @@ try {
     assertTrue(OqlosPageDsl::isValidTheme('0') === false, 'isValidTheme rejects a numeric string');
     assertTrue(OqlosPageDsl::isValidTheme('dark') === OqlosPageDsl::isValidTheme('dark'), 'isValidTheme is deterministic across repeated calls');
 
+    // 1a-quater. normalizeDomain: pure domain normalizer trimming, lowercasing and stripping scheme/trailing dot/slash
+    assertTrue(is_string(OqlosPageDsl::normalizeDomain('oqlos.com')), 'normalizeDomain returns a string');
+    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com') === 'oqlos.com', 'normalizeDomain keeps a canonical domain unchanged');
+    assertTrue(OqlosPageDsl::normalizeDomain('  OQLOS.COM  ') === 'oqlos.com', 'normalizeDomain trims surrounding whitespace and lowercases');
+    assertTrue(OqlosPageDsl::normalizeDomain('https://oqlos.com') === 'oqlos.com', 'normalizeDomain strips the https scheme');
+    assertTrue(OqlosPageDsl::normalizeDomain('HTTP://Admin.Oqlos.Com') === 'admin.oqlos.com', 'normalizeDomain strips an uppercase scheme and lowercases subdomains');
+    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com.') === 'oqlos.com', 'normalizeDomain strips a trailing dot');
+    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com/') === 'oqlos.com', 'normalizeDomain strips a trailing slash');
+    assertTrue(OqlosPageDsl::normalizeDomain('https://oqlos.com/.') === 'oqlos.com', 'normalizeDomain strips scheme, trailing slash and trailing dot together');
+    assertTrue(OqlosPageDsl::normalizeDomain('') === '', 'normalizeDomain returns an empty string for empty input');
+    assertTrue(OqlosPageDsl::normalizeDomain('   ') === '', 'normalizeDomain returns an empty string for whitespace-only input');
+    assertTrue(OqlosPageDsl::normalizeDomain('https://') === '', 'normalizeDomain returns an empty string when only a scheme remains');
+    assertTrue(OqlosPageDsl::normalizeDomain('not a domain') === '', 'normalizeDomain returns an empty string for a host with inner spaces');
+    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com/path') === '', 'normalizeDomain returns an empty string for input carrying a path');
+    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com:443') === '', 'normalizeDomain returns an empty string for input carrying a port');
+    assertTrue(OqlosPageDsl::normalizeDomain('-oqlos.com') === '', 'normalizeDomain returns an empty string for a label starting with a hyphen');
+    assertTrue(OqlosPageDsl::normalizeDomain('oqlos_.com') === '', 'normalizeDomain returns an empty string for a host with an underscore');
+    assertTrue(OqlosPageDsl::normalizeDomain(str_repeat('a', 64) . '.com') === '', 'normalizeDomain returns an empty string for a label longer than 63 characters');
+    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com') === OqlosPageDsl::normalizeDomain('oqlos.com'), 'normalizeDomain is deterministic across repeated calls');
+
     // 1b. exportCatalogJson: canonical oqlos.catalog/v1 export of enabled B2B packages
     $catalog = OqlosPageDsl::exportCatalogJson($validated);
     assertTrue(
