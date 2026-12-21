@@ -211,6 +211,39 @@ try {
     assertTrue($mixedProfile === $mixedBefore, 'countEnabledPackages never mutates the profile');
     assertTrue(OqlosPageDsl::countEnabledPackages($validated) === OqlosPageDsl::countEnabledPackages($validated), 'countEnabledPackages is deterministic across repeated calls');
 
+    // 1c-bis. enabledPackageIds: pure string-id projection of enabledPackages preserving catalog order
+    $enabledIds = OqlosPageDsl::enabledPackageIds($validated);
+    assertTrue(
+        $enabledIds === ['oqlos-lab-start', 'oqlos-hardware-rig', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'],
+        'enabledPackageIds returns the default package ids in catalog order'
+    );
+    assertTrue(array_keys($enabledIds) === [0, 1, 2, 3], 'enabledPackageIds returns a re-indexed 0-based list');
+    assertTrue(
+        array_filter($enabledIds, 'is_string') === $enabledIds,
+        'enabledPackageIds returns only string ids'
+    );
+    assertTrue(
+        OqlosPageDsl::enabledPackageIds($mixedProfile) === ['oqlos-lab-start', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'],
+        'enabledPackageIds mirrors the enabledPackages filtering of disabled and malformed entries'
+    );
+    assertTrue(
+        OqlosPageDsl::enabledPackageIds($mixedProfile) === array_column(OqlosPageDsl::enabledPackages($mixedProfile), 'id'),
+        'enabledPackageIds is the id projection of enabledPackages in catalog order'
+    );
+    assertTrue(OqlosPageDsl::enabledPackageIds([]) === [], 'enabledPackageIds of a profile without packages returns an empty list');
+    assertTrue(OqlosPageDsl::enabledPackageIds($notListProfile) === [], 'enabledPackageIds of a non-list packages member returns an empty list');
+    assertTrue(OqlosPageDsl::enabledPackageIds($allDisabled) === [], 'enabledPackageIds returns an empty list when every package is disabled');
+    assertTrue(
+        count(OqlosPageDsl::enabledPackageIds($validated)) === OqlosPageDsl::countEnabledPackages($validated),
+        'enabledPackageIds yields exactly countEnabledPackages ids'
+    );
+    $intIdProfile = ['packages' => [['id' => 7, 'name' => 'Int id package', 'enabled' => true]]];
+    assertTrue(OqlosPageDsl::enabledPackageIds($intIdProfile) === ['7'], 'enabledPackageIds casts scalar package ids to strings');
+    $idsSnapshot = $mixedProfile;
+    OqlosPageDsl::enabledPackageIds($mixedProfile);
+    assertTrue($mixedProfile === $idsSnapshot, 'enabledPackageIds never mutates the profile');
+    assertTrue(OqlosPageDsl::enabledPackageIds($validated) === $enabledIds, 'enabledPackageIds is deterministic across repeated calls');
+
     // 1c.1. validateRevisionParam: strict positive decimal revision query parser
     assertTrue(OqlosPageDsl::validateRevisionParam(null) === null, 'validateRevisionParam returns null for a null input');
     assertTrue(OqlosPageDsl::validateRevisionParam('') === null, 'validateRevisionParam returns null for an empty string');
