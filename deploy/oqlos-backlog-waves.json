@@ -1378,6 +1378,78 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 19,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-035",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::countRevisions(?string $storeFile) helper and unit tests",
+          "description": "Add pure OqlosPageDsl::countRevisions(?string $storeFile): int in app/lib/OqlosPageDsl.php delegating to count(self::listRevisions($storeFile)) and returning 0 for missing/empty stores, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::countRevisions() returns the exact count of stored DSL revisions.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-036",
+          "priority": "normal",
+          "title": "Add OqlosAuth::isValidCsrfFormat(string $token) helper and unit tests",
+          "description": "Add pure OqlosAuth::isValidCsrfFormat(string $token): bool in app/lib/OqlosAuth.php accepting only 32-128 lowercase/uppercase hexadecimal characters without calling session_start(), verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::isValidCsrfFormat() accepts standard 48-hex CSRF tokens and rejects empty/non-hex strings.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 20,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-037",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::hasPackage(array $profile, string $id) helper and unit assertions",
+          "description": "Add pure OqlosPageDsl::hasPackage(array $profile, string $id): bool in app/lib/OqlosPageDsl.php delegating to self::findPackage($profile, $id) !== null, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::hasPackage() returns true only for enabled matching B2B package IDs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-038",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::normalizeTitle(string $title, int $maxLen = 120) helper and unit assertions",
+          "description": "Add pure OqlosRenderer::normalizeTitle(string $title, int $maxLen = 120): string in app/lib/OqlosRenderer.php collapsing ASCII whitespace, trimming and truncating cleanly to $maxLen characters, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::normalizeTitle() normalizes whitespace deterministically and enforces maxLen bounds.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }

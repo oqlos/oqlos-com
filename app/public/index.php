@@ -92,6 +92,27 @@ try {
         echo $json;
         exit;
     }
+    if ($op === 'catalog') {
+        $catalog = OqlosPageDsl::exportCatalogJson(OqlosPageDsl::current($storeFile));
+        $json = json_encode(
+            $catalog,
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+        );
+        if (!is_string($json)) {
+            throw new \RuntimeException('Failed to encode catalog JSON.', 500);
+        }
+        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
+        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: public, max-age=60, must-revalidate');
+        header('ETag: ' . $etag);
+        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+            http_response_code(304);
+            exit;
+        }
+        echo $json;
+        exit;
+    }
     if ($op === 'sitemap') {
         $xml = OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile));
         $etag = '"' . substr(hash('sha256', $xml), 0, 24) . '"';

@@ -117,13 +117,39 @@ try {
                         ],
                     ],
                 ],
+                '/api.php?op=revisions' => [
+                    'get' => [
+                        'summary' => 'List stored DSL revision summaries ordered newest first. Requires admin session.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => [
+                                'description' => 'Stored revision metadata list.',
+                                'content' => [
+                                    'application/json' => [
+                                        'schema' => [
+                                            'type' => 'object',
+                                            'required' => ['items'],
+                                            'properties' => [
+                                                'items' => [
+                                                    'type' => 'array',
+                                                    'items' => ['type' => 'object'],
+                                                ],
+                                            ],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                        ],
+                    ],
+                ],
             ],
             'components' => [
                 'securitySchemes' => [
                     'personAuthSession' => [
                         'type' => 'apiKey',
                         'in' => 'cookie',
-                        'name' => 'oqlos_admin_session',
+                        'name' => 'oqlos_admin_sid',
                         'description' => 'Session cookie issued after PersonAuth OIDC (PKCE S256) login.',
                     ],
                 ],
@@ -161,6 +187,9 @@ try {
     }
     if ($op === 'history' && $method === 'GET') {
         $sendJson(200, ['items' => OqlosPageDsl::history($storeFile)]);
+    }
+    if ($op === 'revisions' && $method === 'GET') {
+        $sendJson(200, ['items' => OqlosPageDsl::listRevisions($storeFile)]);
     }
 
     if ($method !== 'POST') {

@@ -38,6 +38,14 @@ if (is_array($extra)) {
         $_SERVER[$k] = $v;
     }
 }
+if (isset($_SERVER['HTTP_COOKIE']) && is_string($_SERVER['HTTP_COOKIE'])) {
+    foreach (explode(';', $_SERVER['HTTP_COOKIE']) as $cookiePair) {
+        $parts = explode('=', trim($cookiePair), 2);
+        if (count($parts) === 2 && $parts[0] !== '') {
+            $_COOKIE[$parts[0]] = urldecode($parts[1]);
+        }
+    }
+}
 register_shutdown_function(static function (): void {
     fwrite(STDERR, "\n__HTTP_CODE__=" . (int)(http_response_code() ?: 200) . "\n");
 });
@@ -767,6 +775,33 @@ try {
         'op=packages returns only enabled B2B packages (disabled package excluded)'
     );
 
+    // 5b-2. op=catalog endpoint returns OqlosPageDsl::exportCatalogJson() with ETag/304 and OpenAPI entry
+    $catResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'catalog'], ['OQLOS_STORE_FILE' => $pkStore], $sessDir);
+    $catCli = json_decode((string)$catResp['body'], true);
+    assertTrue(
+        $catResp['status'] === 200
+        && is_array($catCli)
+        && ($catCli['schema'] ?? '') === OqlosPageDsl::CATALOG_SCHEMA
+        && ($catCli['revision'] ?? null) === 2
+        && ($catCli['profile_schema'] ?? '') === OqlosPageDsl::SCHEMA
+        && ($catCli['domain'] ?? '') === 'oqlos.com'
+        && ($catCli['currency'] ?? '') === 'PLN'
+        && is_array($catCli['packages'] ?? null)
+        && count($catCli['packages']) === 3
+        && !in_array('oqlos-lab-start', array_column($catCli['packages'], 'id'), true),
+        'op=catalog returns structured oqlos.catalog/v1 payload with enabled packages only'
+    );
+    $catEtagCli = '"' . substr(hash('sha256', (string)$catResp['body']), 0, 24) . '"';
+    $cat304Cli = $invokeLocalPhp(
+        dirname(__DIR__) . '/app/public/index.php',
+        ['op' => 'catalog'],
+        ['OQLOS_STORE_FILE' => $pkStore],
+        $sessDir,
+        ['HTTP_IF_NONE_MATCH' => $catEtagCli]
+    );
+    assertTrue($cat304Cli['status'] === 304 && $cat304Cli['body'] === '', 'op=catalog returns 304 Not Modified on matching If-None-Match');
+    assertTrue(isset($openapiDoc['paths']['/?op=catalog']['get']['responses']['304']), 'OpenAPI document includes /?op=catalog with 200/304 responses');
+
     // 5c. op=healthz includes revision and uptime_check fields
     $hzStore = $tmpDir . '/healthz-store.json';
     OqlosPageDsl::saveVersion($hzStore, $validated, 'tester', 'Healthz revision baseline', 1);
@@ -852,12 +887,47 @@ try {
         $oaResp['status'] === 200
         && is_array($oaCli)
         && ($oaCli['openapi'] ?? '') === '3.1.0'
-        && isset($oaCli['paths']['/api.php?op=healthz'], $oaCli['paths']['/api.php?op=session'], $oaCli['paths']['/api.php?op=config'], $oaCli['paths']['/api.php?op=apply'])
+        && isset($oaCli['paths']['/api.php?op=healthz'], $oaCli['paths']['/api.php?op=session'], $oaCli['paths']['/api.php?op=config'], $oaCli['paths']['/api.php?op=apply'], $oaCli['paths']['/api.php?op=revisions'])
+        && ($oaCli['components']['securitySchemes']['personAuthSession']['name'] ?? '') === 'oqlos_admin_sid'
         && ($oaCli['paths']['/api.php?op=healthz']['get']['security'] ?? null) === []
         && !empty($oaCli['paths']['/api.php?op=config']['get']['security'])
+        && !empty($oaCli['paths']['/api.php?op=revisions']['get']['security'])
         && isset($oaCli['paths']['/api.php?op=config']['get']['responses']['401'])
+        && isset($oaCli['paths']['/api.php?op=revisions']['get']['responses']['401'])
         && isset($oaCli['paths']['/api.php?op=apply']['post']['responses']['401']),
-        'admin op=openapi is public and returns OpenAPI 3.1.0 documenting healthz/session/config/apply with 401 auth gates'
+        'admin op=openapi is public and returns OpenAPI 3.1.0 documenting healthz/session/config/apply/revisions with oqlos_admin_sid and 401 auth gates'
+    );
+
+    // 5e. Admin Studio op=revisions requires session (401) and returns listRevisions() for authenticated admin
+    $revUnauthResp = $invokeLocalPhp(
+        dirname(__DIR__) . '/app/admin/api.php',
+        ['op' => 'revisions'],
+        ['OQLOS_LIB_DIR' => dirname(__DIR__) . '/app/lib', 'OQLOS_STORE_FILE' => $pkStore],
+        $sessDir
+    );
+    assertTrue($revUnauthResp['status'] === 401, 'admin op=revisions without session returns 401');
+    $adminSid = 'admsid' . bin2hex(random_bytes(8));
+    $seedSessCmd = sprintf(
+        'php -d session.save_path=%s -r %s',
+        escapeshellarg($sessDir),
+        escapeshellarg('session_name("oqlos_admin_sid"); session_id(' . var_export($adminSid, true) . '); session_start(); $_SESSION["admin"] = ["sub" => "pa_admin_1", "email" => "tom@sapletta.com", "exp" => time() + 600]; session_write_close();')
+    );
+    shell_exec($seedSessCmd);
+    $revAuthResp = $invokeLocalPhp(
+        dirname(__DIR__) . '/app/admin/api.php',
+        ['op' => 'revisions'],
+        ['OQLOS_LIB_DIR' => dirname(__DIR__) . '/app/lib', 'OQLOS_STORE_FILE' => $pkStore],
+        $sessDir,
+        ['HTTP_COOKIE' => 'oqlos_admin_sid=' . $adminSid]
+    );
+    $revAuthJson = json_decode((string)$revAuthResp['body'], true);
+    assertTrue(
+        $revAuthResp['status'] === 200
+        && is_array($revAuthJson)
+        && is_array($revAuthJson['items'] ?? null)
+        && count($revAuthJson['items']) >= 2
+        && ($revAuthJson['items'][0]['revision'] ?? 0) === 2,
+        'authenticated admin op=revisions returns stored revision summaries ordered newest first'
     );
     $authCfg = OqlosAuth::config();
     assertTrue($authCfg['client_id'] === 'admin-oqlos-com', 'admin-oqlos-com client_id configured');
@@ -939,13 +1009,19 @@ try {
                 str_contains($adminOaStatusLine, '200')
                 && is_array($adminOa)
                 && ($adminOa['openapi'] ?? '') === '3.1.0'
-                && isset($adminOa['paths']['/api.php?op=healthz'], $adminOa['paths']['/api.php?op=session'], $adminOa['paths']['/api.php?op=config'], $adminOa['paths']['/api.php?op=apply']),
+                && isset($adminOa['paths']['/api.php?op=healthz'], $adminOa['paths']['/api.php?op=session'], $adminOa['paths']['/api.php?op=config'], $adminOa['paths']['/api.php?op=apply'], $adminOa['paths']['/api.php?op=revisions'])
+                && ($adminOa['components']['securitySchemes']['personAuthSession']['name'] ?? '') === 'oqlos_admin_sid',
                 'admin op=openapi reachable over HTTP without a session (public discovery endpoint)'
             );
             $adminCfgResp = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=config", false, stream_context_create(['http' => ['ignore_errors' => true]]));
             assertTrue(
                 str_contains((string)($http_response_header[0] ?? ''), '401'),
                 'admin op=config without session still returns 401 (auth gate not weakened by openapi)'
+            );
+            @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=revisions", false, stream_context_create(['http' => ['ignore_errors' => true]]));
+            assertTrue(
+                str_contains((string)($http_response_header[0] ?? ''), '401'),
+                'admin op=revisions without session returns 401 over HTTP'
             );
 
             $cfgRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=config");
@@ -974,6 +1050,32 @@ try {
                 'op=openapi returns valid OpenAPI 3.1.0 with x-oqlos-services'
             );
             assertTrue(isset($oa['paths']['/?op=packages']), 'op=openapi includes /?op=packages path over HTTP');
+            assertTrue(isset($oa['paths']['/?op=catalog']), 'op=openapi includes /?op=catalog path over HTTP');
+
+            $catHttpRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=catalog");
+            $catHttpHdrs = $http_response_header ?? [];
+            $catEtagHttp = '';
+            $catCcHttp = '';
+            foreach ($catHttpHdrs as $hdrLine) {
+                if (stripos($hdrLine, 'ETag:') === 0) {
+                    $catEtagHttp = trim(substr($hdrLine, 5));
+                } elseif (stripos($hdrLine, 'Cache-Control:') === 0) {
+                    $catCcHttp = strtolower($hdrLine);
+                }
+            }
+            $catHttp = is_string($catHttpRaw) ? json_decode($catHttpRaw, true) : null;
+            assertTrue(
+                is_array($catHttp)
+                && ($catHttp['schema'] ?? '') === OqlosPageDsl::CATALOG_SCHEMA
+                && ($catHttp['domain'] ?? '') === 'oqlos.com'
+                && ($catHttp['currency'] ?? '') === 'PLN'
+                && $catEtagHttp !== ''
+                && str_contains($catCcHttp, 'public') && str_contains($catCcHttp, 'max-age=60'),
+                'op=catalog returns oqlos.catalog/v1 JSON with ETag and Cache-Control over HTTP'
+            );
+            $catCtx304 = stream_context_create(['http' => ['ignore_errors' => true, 'header' => "If-None-Match: {$catEtagHttp}\r\n"]]);
+            $catBody304 = @file_get_contents("http://127.0.0.1:{$port}/?op=catalog", false, $catCtx304);
+            assertTrue(str_contains($http_response_header[0] ?? '', '304') && $catBody304 === '', 'op=catalog returns 304 when If-None-Match matches ETag');
 
             $pkHttpRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=packages");
             $pkHttp = is_string($pkHttpRaw) ? json_decode($pkHttpRaw, true) : null;

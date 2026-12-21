@@ -431,6 +431,38 @@ final class OqlosPageDsl
                 ],
             ],
         ];
+        $document['paths']['/?op=catalog'] = [
+            'get' => [
+                'summary' => 'B2B catalog export (oqlos.catalog/v1)',
+                'description' => 'Returns the structured oqlos.catalog/v1 JSON payload (revision, profile_schema, domain, currency, and enabled B2B packages) with SHA-256 ETag support.',
+                'operationId' => 'getCatalog',
+                'responses' => [
+                    '200' => [
+                        'description' => 'Canonical oqlos.catalog/v1 B2B catalog as JSON.',
+                        'content' => [
+                            'application/json' => [
+                                'schema' => [
+                                    'type' => 'object',
+                                    'required' => ['schema', 'revision', 'profile_schema', 'domain', 'currency', 'packages'],
+                                    'properties' => [
+                                        'schema' => ['type' => 'string'],
+                                        'revision' => ['type' => 'integer'],
+                                        'profile_schema' => ['type' => 'string'],
+                                        'domain' => ['type' => 'string'],
+                                        'currency' => ['type' => 'string'],
+                                        'packages' => [
+                                            'type' => 'array',
+                                            'items' => ['type' => 'object'],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                    '304' => ['description' => 'Not modified (ETag match).'],
+                ],
+            ],
+        ];
         $document['paths']['/?op=sitemap'] = [
             'get' => [
                 'summary' => 'Sitemap XML',
