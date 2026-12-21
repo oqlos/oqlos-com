@@ -76,6 +76,27 @@ try {
     assertTrue($validated['revision'] === 1, 'initial revision is 1');
     assertTrue(count($validated['packages']) === 4, 'four B2B packages present');
 
+    // 1a. findPackage: pure lookup of a defined package by id, null on unknown/blank id
+    $foundRig = OqlosPageDsl::findPackage($validated, 'oqlos-hardware-rig');
+    assertTrue(is_array($foundRig) && ($foundRig['id'] ?? '') === 'oqlos-hardware-rig', 'findPackage returns the package matching a known id');
+    assertTrue(($foundRig['price'] ?? '') === '7 900 PLN' && ($foundRig['enabled'] ?? null) === true, 'findPackage returns the full enabled package payload');
+    assertTrue(OqlosPageDsl::findPackage($validated, 'oqlos-enterprise-gxp') !== null, 'findPackage locates the quote-only enterprise package');
+    assertTrue(OqlosPageDsl::findPackage($validated, 'unknown-package-id') === null, 'findPackage returns null for an unknown id');
+    assertTrue(OqlosPageDsl::findPackage($validated, '') === null, 'findPackage returns null for a blank id');
+    assertTrue(OqlosPageDsl::findPackage($validated, '   ') === null, 'findPackage returns null for a whitespace-only id');
+    assertTrue(OqlosPageDsl::findPackage([], 'oqlos-hardware-rig') === null, 'findPackage returns null for a profile without packages');
+    $findDisabledProfile = $validated;
+    $findDisabledProfile['packages'][0]['enabled'] = false;
+    $foundDisabled = OqlosPageDsl::findPackage($findDisabledProfile, 'oqlos-lab-start');
+    assertTrue(
+        is_array($foundDisabled) && ($foundDisabled['id'] ?? '') === 'oqlos-lab-start' && ($foundDisabled['enabled'] ?? null) === false,
+        'findPackage still returns a defined package after it is disabled'
+    );
+    $findBefore = $findDisabledProfile;
+    OqlosPageDsl::findPackage($findDisabledProfile, 'oqlos-lab-start');
+    assertTrue($findDisabledProfile === $findBefore, 'findPackage never mutates the profile');
+    assertTrue(OqlosPageDsl::findPackage($validated, 'oqlos-hardware-rig') === $foundRig, 'findPackage is deterministic across repeated calls');
+
     // 2. Deterministic NL -> DSL propose (theme, section, price, featured, title)
     $proposed = OqlosPageDsl::propose(
         "motyw jasny\nukryj hardware\nzmień cenę oqlos-hardware-rig na 8 400 PLN\nwyróżnij oqlos-dsllm-studio\ntytuł: Nowy nagłówek OqlOS",

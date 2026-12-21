@@ -89,6 +89,32 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, read-only lookup of a B2B package by id within a page DSL profile.
+     *
+     * Returns the first package whose id matches $id exactly, or null when
+     * the id is blank or unknown, when the profile carries no packages, or
+     * when the packages member is not a list. The profile is never mutated
+     * and defined-but-disabled packages are still returned.
+     */
+    public static function findPackage(array $profile, string $id): ?array
+    {
+        $id = trim($id);
+        if ($id === '') {
+            return null;
+        }
+        $packages = $profile['packages'] ?? null;
+        if (!is_array($packages)) {
+            return null;
+        }
+        foreach ($packages as $package) {
+            if (is_array($package) && isset($package['id']) && is_scalar($package['id']) && (string)$package['id'] === $id) {
+                return $package;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Deterministic, side-effect-free diff between two page DSL profiles.
      *
      * Returns an array with:
