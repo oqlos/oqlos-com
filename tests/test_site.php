@@ -299,6 +299,39 @@ try {
         isset($openapiDoc['paths']['/?op=summary']['get']['responses']['200']['content']['text/plain']),
         'OpenAPI document describes /?op=summary response as text/plain'
     );
+    assertTrue(
+        isset($openapiDoc['paths']['/?op=sitemap'], $openapiDoc['paths']['/?op=sitemap']['get']),
+        'OpenAPI document includes /?op=sitemap path'
+    );
+
+    // GET /?op=sitemap endpoint: application/xml sitemap output with ETag/304 support
+    $sitemapResp = $invokeLocalPhp(
+        dirname(__DIR__) . '/app/public/index.php',
+        ['op' => 'sitemap'],
+        ['OQLOS_STORE_FILE' => $storeFile],
+        $sessDir
+    );
+    assertTrue($sitemapResp['status'] === 200, 'sitemap endpoint returns 200');
+    assertTrue(
+        str_contains($sitemapResp['body'], '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'),
+        'sitemap endpoint returns sitemap XML body'
+    );
+    assertTrue(
+        $sitemapResp['body'] === OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile)),
+        'sitemap endpoint body matches exportSitemapXml for the active profile'
+    );
+    $sitemapEtag = '"' . substr(hash('sha256', $sitemapResp['body']), 0, 24) . '"';
+    $sitemap304Resp = $invokeLocalPhp(
+        dirname(__DIR__) . '/app/public/index.php',
+        ['op' => 'sitemap'],
+        ['OQLOS_STORE_FILE' => $storeFile],
+        $sessDir,
+        ['HTTP_IF_NONE_MATCH' => $sitemapEtag]
+    );
+    assertTrue(
+        $sitemap304Resp['status'] === 304 && $sitemap304Resp['body'] === '',
+        'sitemap endpoint returns 304 and empty body on matching If-None-Match ETag'
+    );
 
     // 5a. exportSitemapXml: deterministic sitemap for homepage + legal documents
     $sitemapXml = OqlosPageDsl::exportSitemapXml($validated);

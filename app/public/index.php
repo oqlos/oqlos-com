@@ -92,6 +92,20 @@ try {
         echo $json;
         exit;
     }
+    if ($op === 'sitemap') {
+        $xml = OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile));
+        $etag = '"' . substr(hash('sha256', $xml), 0, 24) . '"';
+        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        header('Content-Type: application/xml; charset=utf-8');
+        header('Cache-Control: public, max-age=60, must-revalidate');
+        header('ETag: ' . $etag);
+        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+            http_response_code(304);
+            exit;
+        }
+        echo $xml;
+        exit;
+    }
     if ($op === 'openapi') {
         $json = json_encode(
             OqlosPageDsl::openapiDocument(OqlosPageDsl::current($storeFile)),

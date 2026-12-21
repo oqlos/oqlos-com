@@ -222,6 +222,24 @@ final class OqlosPageDsl
                 ],
             ],
         ];
+        $document['paths']['/?op=sitemap'] = [
+            'get' => [
+                'summary' => 'Sitemap XML',
+                'description' => 'Returns the deterministic sitemap.xml (homepage plus canonical legal documents) for the active oqlos.com page DSL profile.',
+                'operationId' => 'getSitemap',
+                'responses' => [
+                    '200' => [
+                        'description' => 'Sitemap as sitemaps.org 0.9 XML.',
+                        'content' => [
+                            'application/xml' => [
+                                'schema' => ['type' => 'string'],
+                            ],
+                        ],
+                    ],
+                    '304' => ['description' => 'Not modified (ETag match).'],
+                ],
+            ],
+        ];
         $document['paths']['/?op=legal'] = [
             'get' => [
                 'summary' => 'Legal documents',
