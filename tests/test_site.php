@@ -244,6 +244,52 @@ try {
     assertTrue($mixedProfile === $idsSnapshot, 'enabledPackageIds never mutates the profile');
     assertTrue(OqlosPageDsl::enabledPackageIds($validated) === $enabledIds, 'enabledPackageIds is deterministic across repeated calls');
 
+    // 1c-ter. renderMetaDescription: pure bounded plain-text meta description from brand tagline + hero lead
+    $metaDesc = OqlosRenderer::renderMetaDescription($validated);
+    assertTrue(is_string($metaDesc) && $metaDesc !== '', 'renderMetaDescription returns a non-empty string for the default profile');
+    assertTrue($metaDesc === trim($metaDesc), 'renderMetaDescription trims both ends of the description');
+    assertTrue(preg_match('/[ \t\n\r\v\f]{2}/', $metaDesc) === 0, 'renderMetaDescription collapses every whitespace run to a single space');
+    assertTrue(preg_match('/<[\/!]?[a-z]/i', $metaDesc) === 0, 'renderMetaDescription emits plain text without HTML tags');
+    preg_match_all('/./us', $metaDesc, $metaDescChars);
+    assertTrue(count($metaDescChars[0]) <= 160, 'renderMetaDescription bounds the description to 160 characters');
+    assertTrue(OqlosRenderer::renderMetaDescription($validated) === $metaDesc, 'renderMetaDescription is deterministic across repeated calls');
+    $metaSnapshot = $validated;
+    OqlosRenderer::renderMetaDescription($validated);
+    assertTrue($validated === $metaSnapshot, 'renderMetaDescription never mutates the profile');
+    $metaTagProfile = $validated;
+    $metaTagProfile['brand']['tagline'] = 'Prototypowanie i embedded Linux';
+    $metaTagProfile['hero']['lead'] = 'Serwery, stacje robocze i AI na OqlOS.';
+    $metaTagDesc = OqlosRenderer::renderMetaDescription($metaTagProfile);
+    assertTrue(str_starts_with($metaTagDesc, 'Prototypowanie i embedded Linux'), 'renderMetaDescription starts with the brand tagline');
+    assertTrue(str_contains($metaTagDesc, 'Serwery, stacje robocze i AI na OqlOS.'), 'renderMetaDescription extends the tagline with the hero lead');
+    $metaDupProfile = $validated;
+    $metaDupProfile['brand']['tagline'] = 'Ta sama tresc';
+    $metaDupProfile['hero']['lead'] = 'Ta sama tresc';
+    assertTrue(OqlosRenderer::renderMetaDescription($metaDupProfile) === 'Ta sama tresc', 'renderMetaDescription never duplicates an identical tagline and hero lead');
+    $metaHtmlProfile = $validated;
+    $metaHtmlProfile['brand']['tagline'] = '  <b>Prototypowanie</b>   urzadzenia  ';
+    $metaHtmlProfile['hero']['lead'] = '<em>Embedded</em>   AI & DSLLM';
+    assertTrue(
+        OqlosRenderer::renderMetaDescription($metaHtmlProfile) === 'Prototypowanie urzadzenia Embedded AI & DSLLM',
+        'renderMetaDescription strips HTML tags and collapses the whitespace they leave behind'
+    );
+    $metaLongProfile = $validated;
+    $metaLongProfile['brand']['tagline'] = str_repeat('a', 100);
+    $metaLongProfile['hero']['lead'] = str_repeat('b', 100);
+    assertTrue(
+        OqlosRenderer::renderMetaDescription($metaLongProfile) === str_repeat('a', 100) . ' ' . str_repeat('b', 59),
+        'renderMetaDescription truncates tagline plus hero lead cleanly at the 160-character bound'
+    );
+    $metaMbProfile = $validated;
+    $metaMbProfile['brand']['tagline'] = str_repeat('ł', 100);
+    $metaMbProfile['hero']['lead'] = str_repeat('ź', 100);
+    $metaMbDesc = OqlosRenderer::renderMetaDescription($metaMbProfile);
+    assertTrue(
+        $metaMbDesc === str_repeat('ł', 100) . ' ' . str_repeat('ź', 59),
+        'renderMetaDescription truncates multibyte text at 160 characters without splitting a character'
+    );
+    assertTrue(preg_match('//u', $metaMbDesc) === 1, 'renderMetaDescription keeps the truncated description valid UTF-8');
+
     // 1c.1. validateRevisionParam: strict positive decimal revision query parser
     assertTrue(OqlosPageDsl::validateRevisionParam(null) === null, 'validateRevisionParam returns null for a null input');
     assertTrue(OqlosPageDsl::validateRevisionParam('') === null, 'validateRevisionParam returns null for an empty string');
