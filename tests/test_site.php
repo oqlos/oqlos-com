@@ -178,6 +178,22 @@ try {
         && !in_array('oqlos-lab-start', array_column($pkCli['packages'], 'id'), true),
         'op=packages returns only enabled B2B packages (disabled package excluded)'
     );
+
+    // 5c. op=healthz includes revision and uptime_check fields
+    $hzStore = $tmpDir . '/healthz-store.json';
+    OqlosPageDsl::saveVersion($hzStore, $validated, 'tester', 'Healthz revision baseline', 1);
+    $hzResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'healthz'], ['OQLOS_STORE_FILE' => $hzStore], $sessDir);
+    $hzCli = json_decode((string)$hzResp['body'], true);
+    assertTrue(
+        $hzResp['status'] === 200
+        && is_array($hzCli)
+        && ($hzCli['ok'] ?? false) === true
+        && ($hzCli['service'] ?? '') === 'oqlos-com'
+        && ($hzCli['schema'] ?? '') === 'dsllm.oqlos-page/2'
+        && ($hzCli['revision'] ?? null) === 2
+        && ($hzCli['uptime_check'] ?? false) === true,
+        'op=healthz returns revision 2 and uptime_check true'
+    );
     $authCfg = OqlosAuth::config();
     assertTrue($authCfg['client_id'] === 'admin-oqlos-com', 'admin-oqlos-com client_id configured');
 

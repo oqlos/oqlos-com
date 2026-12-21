@@ -40,6 +40,8 @@ try {
             'ok' => true,
             'service' => 'oqlos-com',
             'schema' => OqlosPageDsl::SCHEMA,
+            'revision' => OqlosPageDsl::current($storeFile)['revision'],
+            'uptime_check' => true,
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         exit;
     }
