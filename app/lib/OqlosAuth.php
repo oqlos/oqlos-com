@@ -48,6 +48,25 @@ final class OqlosAuth
         return false;
     }
 
+    /**
+     * Pure display masking: keeps the first local-part character and replaces
+     * the rest of the local part with a fixed mask that never leaks its length,
+     * e.g. tom@sapletta.com -> t***@sapletta.com. Returns '' for empty or
+     * invalid addresses.
+     */
+    public static function maskEmail(string $email): string
+    {
+        $email = trim($email);
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return '';
+        }
+        $at = strrpos($email, '@');
+        if ($at === false || $at === 0) {
+            return '';
+        }
+        return $email[0] . '***' . substr($email, $at);
+    }
+
     public static function startSession(): void
     {
         if (session_status() === PHP_SESSION_ACTIVE) {

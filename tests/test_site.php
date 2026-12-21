@@ -225,6 +225,20 @@ try {
         'renderSecurityTxt cannot override the fixed Policy URL through newline injection'
     );
 
+    // 1f. maskEmail: pure display masking keeping only the first local-part character
+    assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail keeps the first local-part character and masks the rest');
+    assertTrue(OqlosAuth::maskEmail('info@prototypowanie.pl') === 'i***@prototypowanie.pl', 'maskEmail masks other allowlisted admin addresses');
+    assertTrue(OqlosAuth::maskEmail('TOM@Sapletta.com') === 'T***@Sapletta.com', 'maskEmail is pure and preserves the original casing');
+    assertTrue(OqlosAuth::maskEmail(' tom@sapletta.com ') === 't***@sapletta.com', 'maskEmail trims surrounding whitespace before masking');
+    assertTrue(OqlosAuth::maskEmail('') === '', 'maskEmail returns an empty string for an empty address');
+    assertTrue(OqlosAuth::maskEmail('   ') === '', 'maskEmail returns an empty string for whitespace-only input');
+    assertTrue(OqlosAuth::maskEmail('not-an-email') === '', 'maskEmail returns an empty string for an address without an @');
+    assertTrue(OqlosAuth::maskEmail('@sapletta.com') === '', 'maskEmail returns an empty string for a missing local part');
+    assertTrue(OqlosAuth::maskEmail('tom@') === '', 'maskEmail returns an empty string for a missing domain');
+    assertTrue(OqlosAuth::maskEmail('a b@sapletta.com') === '', 'maskEmail returns an empty string for an address containing spaces');
+    assertTrue(OqlosAuth::maskEmail('t@sapletta.com') === 't***@sapletta.com', 'maskEmail uses a fixed mask and never leaks the local-part length');
+    assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail is deterministic across repeated calls');
+
     // 2. Deterministic NL -> DSL propose (theme, section, price, featured, title)
     $proposed = OqlosPageDsl::propose(
         "motyw jasny\nukryj hardware\nzmień cenę oqlos-hardware-rig na 8 400 PLN\nwyróżnij oqlos-dsllm-studio\ntytuł: Nowy nagłówek OqlOS",
