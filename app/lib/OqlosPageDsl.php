@@ -152,6 +152,35 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, read-only listing of the enabled B2B packages of a page DSL profile.
+     *
+     * Returns a re-indexed (0-based) list of every well-formed package
+     * (array with a scalar id) whose "enabled" flag is truthy; the flag
+     * defaults to true when absent. Disabled, non-array and otherwise
+     * malformed entries are skipped, and a profile whose "packages" member
+     * is missing or not a list yields an empty list. The profile is never
+     * mutated and returned payloads are identical to their stored entries.
+     */
+    public static function enabledPackages(array $profile): array
+    {
+        $packages = $profile['packages'] ?? null;
+        if (!is_array($packages)) {
+            return [];
+        }
+        $enabled = [];
+        foreach ($packages as $package) {
+            if (!is_array($package) || !isset($package['id']) || !is_scalar($package['id'])) {
+                continue;
+            }
+            if (!(bool)($package['enabled'] ?? true)) {
+                continue;
+            }
+            $enabled[] = $package;
+        }
+        return $enabled;
+    }
+
+    /**
      * Deterministic, side-effect-free diff between two page DSL profiles.
      *
      * Returns an array with:

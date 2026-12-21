@@ -141,6 +141,42 @@ try {
         'exportCatalogJson of an empty profile yields revision 0, no packages and canonical metadata'
     );
 
+    // 1c. enabledPackages: pure re-indexed listing that drops disabled and malformed entries
+    $enabledPkgs = OqlosPageDsl::enabledPackages($validated);
+    assertTrue(
+        array_column($enabledPkgs, 'id') === ['oqlos-lab-start', 'oqlos-hardware-rig', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'],
+        'enabledPackages returns every default package in profile order'
+    );
+    assertTrue(array_keys($enabledPkgs) === [0, 1, 2, 3], 'enabledPackages returns a re-indexed 0-based list');
+    assertTrue($enabledPkgs[1] === $foundRig, 'enabledPackages returns package payloads identical to findPackage');
+    $mixedProfile = $validated;
+    $mixedProfile['packages'] = [
+        'lab' => $validated['packages'][0],
+        'not-an-array' => 'oqlos-hardware-rig',
+        5 => ['name' => 'No id package', 'enabled' => true],
+        'rig' => array_merge($validated['packages'][1], ['enabled' => false]),
+        'studio' => $validated['packages'][2],
+        'gxp-no-flag' => array_diff_key($validated['packages'][3], ['enabled' => true]),
+    ];
+    $mixedBefore = $mixedProfile;
+    $mixedEnabled = OqlosPageDsl::enabledPackages($mixedProfile);
+    assertTrue(
+        array_column($mixedEnabled, 'id') === ['oqlos-lab-start', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'],
+        'enabledPackages drops disabled and malformed entries while keeping flagless packages'
+    );
+    assertTrue(array_keys($mixedEnabled) === [0, 1, 2], 'enabledPackages re-indexes string-keyed and sparse package lists');
+    assertTrue($mixedProfile === $mixedBefore, 'enabledPackages never mutates the profile');
+    assertTrue(OqlosPageDsl::enabledPackages($mixedProfile) === $mixedEnabled, 'enabledPackages is deterministic across repeated calls');
+    assertTrue(OqlosPageDsl::enabledPackages([]) === [], 'enabledPackages of a profile without packages returns an empty list');
+    $notListProfile = $validated;
+    $notListProfile['packages'] = 'oqlos-hardware-rig';
+    assertTrue(OqlosPageDsl::enabledPackages($notListProfile) === [], 'enabledPackages of a non-list packages member returns an empty list');
+    $allDisabled = $validated;
+    foreach ($allDisabled['packages'] as $i => $pkg) {
+        $allDisabled['packages'][$i]['enabled'] = false;
+    }
+    assertTrue(OqlosPageDsl::enabledPackages($allDisabled) === [], 'enabledPackages returns an empty list when every package is disabled');
+
     // 2. Deterministic NL -> DSL propose (theme, section, price, featured, title)
     $proposed = OqlosPageDsl::propose(
         "motyw jasny\nukryj hardware\nzmień cenę oqlos-hardware-rig na 8 400 PLN\nwyróżnij oqlos-dsllm-studio\ntytuł: Nowy nagłówek OqlOS",
