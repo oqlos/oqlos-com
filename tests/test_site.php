@@ -1166,9 +1166,6 @@ try {
         assertTrue($cfgGateRes['status'] === 401, 'unauthenticated admin config returns 401 without loopback');
     }
 
-    $oa = json_decode($invokeLocalPhp($publicDir . '/index.php', ['op' => 'openapi'], $libEnv, $sessDir)['body'], true);
-    }
-
     // 8. Central live-prices.js + OqlosPageDsl::overlayLiveOffers() check
     $renderedLive = OqlosRenderer::render($validated);
     assertTrue(
