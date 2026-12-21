@@ -177,6 +177,27 @@ try {
     }
     assertTrue(OqlosPageDsl::enabledPackages($allDisabled) === [], 'enabledPackages returns an empty list when every package is disabled');
 
+    // 1d. legalDocumentNames: pure sorted allowlist matching exported site/legal documents
+    $legalNames = OqlosPageDsl::legalDocumentNames();
+    assertTrue(is_array($legalNames) && $legalNames === ['dpa', 'privacy', 'sla', 'terms'], 'legalDocumentNames returns the sorted legal document allowlist');
+    assertTrue(array_keys($legalNames) === [0, 1, 2, 3], 'legalDocumentNames returns a plain zero-indexed list');
+    $legalSorted = $legalNames;
+    sort($legalSorted, SORT_STRING);
+    assertTrue($legalSorted === $legalNames, 'legalDocumentNames is sorted ascending');
+    $exportedLegal = [];
+    foreach (glob(dirname(__DIR__) . '/site/legal/*.html') ?: [] as $exportedLegalFile) {
+        $exportedLegal[] = basename($exportedLegalFile, '.html');
+    }
+    sort($exportedLegal, SORT_STRING);
+    assertTrue($exportedLegal === $legalNames, 'legalDocumentNames matches exactly the exported site/legal documents');
+    foreach ($legalNames as $legalName) {
+        assertTrue(is_string($legalName) && $legalName !== '', 'legalDocumentNames entries are non-empty strings');
+    }
+    $legalMutated = OqlosPageDsl::legalDocumentNames();
+    $legalMutated[] = 'rogue-doc';
+    assertTrue(OqlosPageDsl::legalDocumentNames() === ['dpa', 'privacy', 'sla', 'terms'], 'legalDocumentNames returns a fresh array unaffected by caller mutation');
+    assertTrue(OqlosPageDsl::legalDocumentNames() === $legalNames, 'legalDocumentNames is deterministic across repeated calls');
+
     // 2. Deterministic NL -> DSL propose (theme, section, price, featured, title)
     $proposed = OqlosPageDsl::propose(
         "motyw jasny\nukryj hardware\nzmień cenę oqlos-hardware-rig na 8 400 PLN\nwyróżnij oqlos-dsllm-studio\ntytuł: Nowy nagłówek OqlOS",

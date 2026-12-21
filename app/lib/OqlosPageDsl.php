@@ -90,6 +90,19 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, sorted allowlist of legal document names exported by oqlos.com.
+     *
+     * Returns the canonical identifiers of the legal documents exported
+     * under site/legal/ (dpa.html, privacy.html, sla.html, terms.html),
+     * sorted ascending as strings. A fresh plain list is returned on every
+     * call; no profile or disk state is read or mutated.
+     */
+    public static function legalDocumentNames(): array
+    {
+        return ['dpa', 'privacy', 'sla', 'terms'];
+    }
+
+    /**
      * Pure, read-only lookup of a B2B package by id within a page DSL profile.
      *
      * Returns the first package whose id matches $id exactly, or null when
