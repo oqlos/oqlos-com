@@ -102,6 +102,26 @@ final class OqlosRenderer
             . "Sitemap: https://{$host}/sitemap.xml\n";
     }
 
+    /**
+     * Pure RFC 9116 security.txt for the given domain: fixed security
+     * contact and preferred languages plus a sanitized canonical URL and
+     * policy URL. The domain is sanitized down to a bare lowercase hostname
+     * (scheme, port, path, whitespace and any other characters are dropped)
+     * so untrusted input can never inject extra directives, newlines or
+     * control characters.
+     */
+    public static function renderSecurityTxt(string $domain): string
+    {
+        $host = strtolower(trim($domain));
+        $host = (string)preg_replace('#^[a-z][a-z0-9+.\-]*://#i', '', $host);
+        $host = (string)preg_replace('/[^a-z0-9.\-].*$/s', '', $host);
+
+        return "Contact: mailto:security@oqlos.com\n"
+            . "Preferred-Languages: pl, en\n"
+            . "Canonical: https://{$host}/.well-known/security.txt\n"
+            . "Policy: https://{$host}/legal/privacy.html\n";
+    }
+
     public static function render(array $profile): string
     {
         $p = OqlosPageDsl::validate($profile);

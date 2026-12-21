@@ -198,6 +198,33 @@ try {
     assertTrue(OqlosPageDsl::legalDocumentNames() === ['dpa', 'privacy', 'sla', 'terms'], 'legalDocumentNames returns a fresh array unaffected by caller mutation');
     assertTrue(OqlosPageDsl::legalDocumentNames() === $legalNames, 'legalDocumentNames is deterministic across repeated calls');
 
+    // 1e. renderSecurityTxt: pure RFC 9116 security.txt with sanitized Canonical/Policy URLs
+    $securityTxt = OqlosRenderer::renderSecurityTxt('oqlos.com');
+    assertTrue(
+        $securityTxt === "Contact: mailto:security@oqlos.com\n"
+            . "Preferred-Languages: pl, en\n"
+            . "Canonical: https://oqlos.com/.well-known/security.txt\n"
+            . "Policy: https://oqlos.com/legal/privacy.html\n",
+        'renderSecurityTxt emits the RFC 9116 Contact, Preferred-Languages, Canonical and Policy lines'
+    );
+    assertTrue(
+        substr_count($securityTxt, "\n") === 4 && strpos($securityTxt, "\r") === false,
+        'renderSecurityTxt emits exactly four LF-terminated lines without CR control characters'
+    );
+    assertTrue(OqlosRenderer::renderSecurityTxt('oqlos.com') === $securityTxt, 'renderSecurityTxt is deterministic across repeated calls');
+    assertTrue(
+        OqlosRenderer::renderSecurityTxt('HTTPS://OQLOS.COM:443/.well-known/security.txt?x=1') === $securityTxt,
+        'renderSecurityTxt strips scheme, casing, port, path and query down to the bare hostname'
+    );
+    assertTrue(
+        OqlosRenderer::renderSecurityTxt("oqlos.com\r\nExpires: 2030-01-01T00:00:00.000Z\r\nEvil: https://evil.example/") === $securityTxt,
+        'renderSecurityTxt cannot inject extra directives or newlines through the domain argument'
+    );
+    assertTrue(
+        OqlosRenderer::renderSecurityTxt("oqlos.com\nPolicy: https://evil.example/") === $securityTxt,
+        'renderSecurityTxt cannot override the fixed Policy URL through newline injection'
+    );
+
     // 2. Deterministic NL -> DSL propose (theme, section, price, featured, title)
     $proposed = OqlosPageDsl::propose(
         "motyw jasny\nukryj hardware\nzmień cenę oqlos-hardware-rig na 8 400 PLN\nwyróżnij oqlos-dsllm-studio\ntytuł: Nowy nagłówek OqlOS",
