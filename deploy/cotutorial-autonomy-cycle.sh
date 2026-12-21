@@ -107,13 +107,14 @@ if [ -x "${WILLMAN_PY}" ]; then
       --hub "${WILLMAN_HUB}" projects "/projects status ${CUR_CAMP_ID}" 2>&1)"
     set -e
     NEED_RENEW="$(printf '%s' "${CAMPAIGN_STATUS_JSON}" | python3 -c "
-import json, sys
+import json, sys, time
 raw = sys.stdin.read()
 try:
     d = json.loads(raw[raw.find('{'):]) if '{' in raw else {}
     c = d.get('campaign') if isinstance(d.get('campaign'), dict) else d
     st = str(c.get('state') or '').lower()
-    print('false' if st in ('running', 'paused') else 'true')
+    age = time.time() - float(c.get('created') or 0)
+    print('false' if (st in ('running', 'paused') or (st == 'attention' and age < 86400)) else 'true')
 except Exception:
     print('true')
 " 2>/dev/null || echo true)"

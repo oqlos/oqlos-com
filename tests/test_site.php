@@ -18,11 +18,47 @@ function assertTrue(bool $cond, string $msg): void
     }
 }
 
-$tmpDir = sys_get_temp_dir() . '/oqlos-com-test-' . bin2hex(random_bytes(4));
-if (!mkdir($tmpDir, 0700, true)) {
+$tmpDir = (getenv('TMPDIR') ?: sys_get_temp_dir()) . '/oqlos-com-test-' . bin2hex(random_bytes(4));
+$sessDir = $tmpDir . '/sess';
+if (!mkdir($sessDir, 0700, true)) {
     fwrite(STDERR, "FAIL: cannot create temp dir\n");
     exit(1);
 }
+
+$invokeLocalPhp = static function (string $script, array $query, array $env, string $sessionDir): array {
+    $runner = <<<'PHP'
+parse_str(getenv('TEST_QUERY') ?: '', $_GET);
+$_REQUEST = $_GET;
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REQUEST_URI'] = '/' . basename((string)getenv('TEST_SCRIPT')) . ((getenv('TEST_QUERY') ?: '') !== '' ? '?' . getenv('TEST_QUERY') : '');
+register_shutdown_function(static function (): void {
+    fwrite(STDERR, "\n__HTTP_CODE__=" . (int)(http_response_code() ?: 200) . "\n");
+});
+require (string)getenv('TEST_SCRIPT');
+PHP;
+    $proc = proc_open(
+        ['php', '-d', 'session.save_path=' . $sessionDir, '-r', $runner],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        dirname($script),
+        array_merge(getenv(), $env, [
+            'TEST_SCRIPT' => $script,
+            'TEST_QUERY' => http_build_query($query),
+        ])
+    );
+    assertTrue(is_resource($proc), "started php subprocess for {$script}");
+    fclose($pipes[0]);
+    $stdout = (string)stream_get_contents($pipes[1]);
+    $stderr = (string)stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $exitCode = proc_close($proc);
+    $status = 200;
+    if (preg_match('/__HTTP_CODE__=(\d+)/', $stderr, $m)) {
+        $status = (int)$m[1];
+    }
+    return ['exit' => $exitCode, 'status' => $status, 'body' => $stdout, 'stderr' => $stderr];
+};
 
 try {
     // 1. Default profile validation (v2 + B2B packages)
@@ -105,78 +141,122 @@ try {
     assertTrue(is_file(dirname(__DIR__) . '/app/public/robots.txt'), 'robots.txt present');
     assertTrue(is_file(dirname(__DIR__) . '/app/public/sitemap.xml'), 'sitemap.xml present');
 
-    // 7. HTTP smoke check against PHP built-in server (public + admin)
-    $port = 18991;
-    $adminPort = 18992;
+    // 7. HTTP smoke check against PHP built-in server (or seccomp CLI fallback when loopback sockets are blocked)
     $publicDir = dirname(__DIR__) . '/app/public';
     $adminDir = dirname(__DIR__) . '/app/admin';
-    $router = $publicDir . '/index.php';
-    $pid = (int)trim((string)shell_exec(sprintf('php -S 127.0.0.1:%d -t %s %s >/dev/null 2>&1 & echo $!', $port, escapeshellarg($publicDir), escapeshellarg($router))));
-    $adminPid = (int)trim((string)shell_exec(sprintf('OQLOS_LIB_DIR=%s php -S 127.0.0.1:%d -t %s >/dev/null 2>&1 & echo $!', escapeshellarg(dirname(__DIR__) . '/app/lib'), $adminPort, escapeshellarg($adminDir))));
-    assertTrue($pid > 0 && $adminPid > 0, 'built-in PHP servers started');
+    $probeErr = 0;
+    $probeErrStr = '';
+    $probeSock = @stream_socket_server('tcp://127.0.0.1:0', $probeErr, $probeErrStr);
+    $canBindLoopback = is_resource($probeSock);
+    if ($canBindLoopback) {
+        fclose($probeSock);
+    }
 
-    try {
-        $ready = false;
-        for ($i = 0; $i < 30; $i++) {
-            usleep(100000);
-            $health = @file_get_contents("http://127.0.0.1:{$port}/?op=healthz");
-            $adminHealth = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=healthz");
-            if (is_string($health) && str_contains($health, '"ok":true')
-                && is_string($adminHealth) && str_contains($adminHealth, '"oqlos-admin"')) {
-                $ready = true;
-                break;
+    if ($canBindLoopback) {
+        $port = 18991;
+        $adminPort = 18992;
+        $router = $publicDir . '/index.php';
+        $pid = (int)trim((string)shell_exec(sprintf('php -S 127.0.0.1:%d -t %s %s >/dev/null 2>&1 & echo $!', $port, escapeshellarg($publicDir), escapeshellarg($router))));
+        $adminPid = (int)trim((string)shell_exec(sprintf('OQLOS_LIB_DIR=%s php -S 127.0.0.1:%d -t %s >/dev/null 2>&1 & echo $!', escapeshellarg(dirname(__DIR__) . '/app/lib'), $adminPort, escapeshellarg($adminDir))));
+        assertTrue($pid > 0 && $adminPid > 0, 'built-in PHP servers started');
+
+        try {
+            $ready = false;
+            for ($i = 0; $i < 30; $i++) {
+                usleep(100000);
+                $health = @file_get_contents("http://127.0.0.1:{$port}/?op=healthz");
+                $adminHealth = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=healthz");
+                if (is_string($health) && str_contains($health, '"ok":true')
+                    && is_string($adminHealth) && str_contains($adminHealth, '"oqlos-admin"')) {
+                    $ready = true;
+                    break;
+                }
+            }
+            assertTrue($ready, 'public and admin healthz endpoints responded ok:true');
+
+            $home = @file_get_contents("http://127.0.0.1:{$port}/");
+            assertTrue(is_string($home) && str_contains($home, '<!-- oqlos-dsl schema=dsllm.oqlos-page/2'), 'home HTML renders oqlos-dsl v2 marker');
+            $pubHdrs = strtolower(implode("\n", $http_response_header ?? []));
+            assertTrue(str_contains($pubHdrs, 'content-security-policy:'), 'public home emits CSP header');
+            assertTrue(str_contains($pubHdrs, 'x-frame-options: deny'), 'public home emits X-Frame-Options: DENY');
+
+            $adminHome = @file_get_contents("http://127.0.0.1:{$adminPort}/", false, stream_context_create(['http' => ['ignore_errors' => true]]));
+            $adminHdrs = strtolower(implode("\n", $http_response_header ?? []));
+            assertTrue(is_string($adminHome) && str_contains($adminHome, 'OqlOS Admin'), 'admin home renders');
+            assertTrue(str_contains($adminHdrs, 'content-security-policy:'), 'admin home emits CSP header');
+            assertTrue(str_contains($adminHdrs, 'x-frame-options: deny'), 'admin home emits X-Frame-Options: DENY');
+
+            $cfgRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=config");
+            $cfg = is_string($cfgRaw) ? json_decode($cfgRaw, true) : null;
+            assertTrue(is_array($cfg) && ($cfg['schema'] ?? '') === 'dsllm.oqlos-page/2', 'op=config returns valid DSL JSON v2');
+
+            $oaRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=openapi");
+            $oa = is_string($oaRaw) ? json_decode($oaRaw, true) : null;
+            assertTrue(is_array($oa) && ($oa['openapi'] ?? '') === '3.1.0', 'op=openapi returns valid OpenAPI 3.1.0');
+
+            $privacy = @file_get_contents("http://127.0.0.1:{$port}/legal/privacy.html");
+            assertTrue(is_string($privacy) && str_contains($privacy, 'Polityka prywatności'), 'legal/privacy.html served cleanly');
+
+            $robots = @file_get_contents("http://127.0.0.1:{$port}/robots.txt");
+            assertTrue(is_string($robots) && str_contains($robots, 'Sitemap: https://oqlos.com/sitemap.xml'), 'robots.txt served cleanly');
+
+            $sitemap = @file_get_contents("http://127.0.0.1:{$port}/sitemap.xml");
+            assertTrue(is_string($sitemap) && str_contains($sitemap, '<loc>https://oqlos.com/</loc>'), 'sitemap.xml served cleanly');
+
+            $sessRaw = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=session");
+            $sess = is_string($sessRaw) ? json_decode($sessRaw, true) : null;
+            assertTrue(is_array($sess) && $sess['authenticated'] === false && !empty($sess['csrf']), 'admin session reports unauthenticated + csrf');
+
+            $ctx = stream_context_create(['http' => ['ignore_errors' => true]]);
+            $unauth = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=config", false, $ctx);
+            $statusLine = $http_response_header[0] ?? '';
+            assertTrue(str_contains($statusLine, '401'), 'unauthenticated admin config returns 401');
+        } finally {
+            if ($pid > 0) {
+                shell_exec("kill {$pid} 2>/dev/null || true");
+            }
+            if ($adminPid > 0) {
+                shell_exec("kill {$adminPid} 2>/dev/null || true");
             }
         }
-        assertTrue($ready, 'public and admin healthz endpoints responded ok:true');
+    } else {
+        $libEnv = [
+            'OQLOS_LIB_DIR' => dirname(__DIR__) . '/app/lib',
+            'OQLOS_STORE_FILE' => $tmpDir . '/sandbox-versions.json',
+        ];
+        $hzRes = $invokeLocalPhp($publicDir . '/index.php', ['op' => 'healthz'], $libEnv, $sessDir);
+        assertTrue($hzRes['status'] === 200 && str_contains($hzRes['body'], '"ok":true') && str_contains($hzRes['body'], '"oqlos-com"'), 'public healthz responded ok:true without loopback');
 
-        $home = @file_get_contents("http://127.0.0.1:{$port}/");
-        assertTrue(is_string($home) && str_contains($home, '<!-- oqlos-dsl schema=dsllm.oqlos-page/2'), 'home HTML renders oqlos-dsl v2 marker');
-        $pubHdrs = strtolower(implode("\n", $http_response_header ?? []));
-        assertTrue(str_contains($pubHdrs, 'content-security-policy:'), 'public home emits CSP header');
-        assertTrue(str_contains($pubHdrs, 'x-frame-options: deny'), 'public home emits X-Frame-Options: DENY');
+        $ahzRes = $invokeLocalPhp($adminDir . '/api.php', ['op' => 'healthz'], $libEnv, $sessDir);
+        assertTrue($ahzRes['status'] === 200 && str_contains($ahzRes['body'], '"oqlos-admin"'), 'admin healthz responded ok:true without loopback');
 
-        $adminHome = @file_get_contents("http://127.0.0.1:{$adminPort}/", false, stream_context_create(['http' => ['ignore_errors' => true]]));
-        $adminHdrs = strtolower(implode("\n", $http_response_header ?? []));
-        assertTrue(is_string($adminHome) && str_contains($adminHome, 'OqlOS Admin'), 'admin home renders');
-        assertTrue(str_contains($adminHdrs, 'content-security-policy:'), 'admin home emits CSP header');
-        assertTrue(str_contains($adminHdrs, 'x-frame-options: deny'), 'admin home emits X-Frame-Options: DENY');
+        $homeRes = $invokeLocalPhp($publicDir . '/index.php', [], $libEnv, $sessDir);
+        assertTrue($homeRes['status'] === 200 && str_contains($homeRes['body'], '<!-- oqlos-dsl schema=dsllm.oqlos-page/2'), 'home HTML renders oqlos-dsl v2 marker without loopback');
 
-        $cfgRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=config");
-        $cfg = is_string($cfgRaw) ? json_decode($cfgRaw, true) : null;
-        assertTrue(is_array($cfg) && ($cfg['schema'] ?? '') === 'dsllm.oqlos-page/2', 'op=config returns valid DSL JSON v2');
+        $adminHtmlRes = $invokeLocalPhp($adminDir . '/index.php', [], $libEnv, $sessDir);
+        assertTrue($adminHtmlRes['status'] === 200 && str_contains($adminHtmlRes['body'], 'OqlOS Admin'), 'admin home renders without loopback');
 
-        $oaRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=openapi");
-        $oa = is_string($oaRaw) ? json_decode($oaRaw, true) : null;
-        assertTrue(is_array($oa) && ($oa['openapi'] ?? '') === '3.1.0', 'op=openapi returns valid OpenAPI 3.1.0');
+        $cfg = json_decode($invokeLocalPhp($publicDir . '/index.php', ['op' => 'config'], $libEnv, $sessDir)['body'], true);
+        assertTrue(is_array($cfg) && ($cfg['schema'] ?? '') === 'dsllm.oqlos-page/2', 'op=config returns valid DSL JSON v2 without loopback');
 
-        $privacy = @file_get_contents("http://127.0.0.1:{$port}/legal/privacy.html");
-        assertTrue(is_string($privacy) && str_contains($privacy, 'Polityka prywatności'), 'legal/privacy.html served cleanly');
+        $oa = json_decode($invokeLocalPhp($publicDir . '/index.php', ['op' => 'openapi'], $libEnv, $sessDir)['body'], true);
+        assertTrue(is_array($oa) && ($oa['openapi'] ?? '') === '3.1.0', 'op=openapi returns valid OpenAPI 3.1.0 without loopback');
 
-        $robots = @file_get_contents("http://127.0.0.1:{$port}/robots.txt");
-        assertTrue(is_string($robots) && str_contains($robots, 'Sitemap: https://oqlos.com/sitemap.xml'), 'robots.txt served cleanly');
+        assertTrue(str_contains((string)file_get_contents(dirname(__DIR__) . '/site/legal/privacy.html'), 'Polityka prywatności'), 'legal/privacy.html content valid');
+        assertTrue(str_contains((string)file_get_contents($publicDir . '/robots.txt'), 'Sitemap: https://oqlos.com/sitemap.xml'), 'robots.txt content valid');
+        assertTrue(str_contains((string)file_get_contents($publicDir . '/sitemap.xml'), '<loc>https://oqlos.com/</loc>'), 'sitemap.xml content valid');
 
-        $sitemap = @file_get_contents("http://127.0.0.1:{$port}/sitemap.xml");
-        assertTrue(is_string($sitemap) && str_contains($sitemap, '<loc>https://oqlos.com/</loc>'), 'sitemap.xml served cleanly');
+        $sess = json_decode($invokeLocalPhp($adminDir . '/api.php', ['op' => 'session'], $libEnv, $sessDir)['body'], true);
+        assertTrue(is_array($sess) && $sess['authenticated'] === false && !empty($sess['csrf']), 'admin session reports unauthenticated + csrf without loopback');
 
-        $sessRaw = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=session");
-        $sess = is_string($sessRaw) ? json_decode($sessRaw, true) : null;
-        assertTrue(is_array($sess) && $sess['authenticated'] === false && !empty($sess['csrf']), 'admin session reports unauthenticated + csrf');
-
-        $ctx = stream_context_create(['http' => ['ignore_errors' => true]]);
-        $unauth = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=config", false, $ctx);
-        $statusLine = $http_response_header[0] ?? '';
-        assertTrue(str_contains($statusLine, '401'), 'unauthenticated admin config returns 401');
-    } finally {
-        if ($pid > 0) {
-            shell_exec("kill {$pid} 2>/dev/null || true");
-        }
-        if ($adminPid > 0) {
-            shell_exec("kill {$adminPid} 2>/dev/null || true");
-        }
+        $cfgGateRes = $invokeLocalPhp($adminDir . '/api.php', ['op' => 'config'], $libEnv, $sessDir);
+        assertTrue($cfgGateRes['status'] === 401, 'unauthenticated admin config returns 401 without loopback');
     }
 
     echo "PASS oqlos-com DSL v2, B2B offer, admin API, legal pages, and HTTP endpoints\n";
 } finally {
+    array_map('unlink', glob($sessDir . '/*') ?: []);
+    @rmdir($sessDir);
     array_map('unlink', glob($tmpDir . '/*') ?: []);
     @rmdir($tmpDir);
 }
