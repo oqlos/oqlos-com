@@ -301,6 +301,17 @@ try {
     assertTrue(is_file(dirname(__DIR__) . '/app/public/llms.txt'), 'llms.txt present');
     assertTrue(is_file(dirname(__DIR__) . '/app/public/.well-known/security.txt'), '.well-known/security.txt present');
 
+    // 6b. robots.txt references sitemap.xml; llms.txt references all four oqlos subdomains
+    $robotsTxt = (string)file_get_contents(dirname(__DIR__) . '/app/public/robots.txt');
+    assertTrue(
+        preg_match('/^sitemap:/mi', $robotsTxt) === 1 && str_contains($robotsTxt, 'sitemap.xml'),
+        'robots.txt references sitemap.xml'
+    );
+    $llmsTxt = (string)file_get_contents(dirname(__DIR__) . '/app/public/llms.txt');
+    foreach (['oqlos.com', 'admin.oqlos.com', 'user.oqlos.com', 'pay.oqlos.com'] as $oqlosHost) {
+        assertTrue(str_contains($llmsTxt, $oqlosHost), "llms.txt references {$oqlosHost}");
+    }
+
     // 7. HTTP smoke check against PHP built-in server (or seccomp CLI fallback when loopback sockets are blocked)
     $publicDir = dirname(__DIR__) . '/app/public';
     $adminDir = dirname(__DIR__) . '/app/admin';
@@ -347,6 +358,7 @@ try {
             assertTrue(is_string($adminHome) && str_contains($adminHome, 'OqlOS Admin'), 'admin home renders');
             assertTrue(str_contains($adminHdrs, 'content-security-policy:'), 'admin home emits CSP header');
             assertTrue(str_contains($adminHdrs, 'x-frame-options: deny'), 'admin home emits X-Frame-Options: DENY');
+            assertTrue(str_contains($adminHdrs, 'x-robots-tag: noindex, nofollow'), 'admin home emits X-Robots-Tag: noindex, nofollow');
 
             // Admin OpenAPI is public; auth-gated endpoints still enforce 401 without a session.
             $adminOaRaw = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=openapi", false, stream_context_create(['http' => ['ignore_errors' => true]]));
