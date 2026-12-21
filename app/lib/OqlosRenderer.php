@@ -30,6 +30,23 @@ final class OqlosRenderer
     }
 
     /**
+     * Pure title normalizer: collapses every ASCII whitespace run
+     * (space, tab, CR, LF, VT, FF) to a single space, trims both ends and
+     * truncates the result cleanly to at most $maxLen characters without
+     * ever splitting a multi-byte UTF-8 character, re-trimming any trailing
+     * space left by the cut. A negative $maxLen is clamped to 0.
+     */
+    public static function normalizeTitle(string $title, int $maxLen = 120): string
+    {
+        $title = trim((string)preg_replace('/[ \t\n\r\v\f]+/', ' ', $title));
+        $maxLen = max(0, $maxLen);
+        if (strlen($title) > $maxLen && preg_match('/^.{0,' . $maxLen . '}/us', $title, $m)) {
+            $title = $m[0];
+        }
+        return rtrim($title, ' ');
+    }
+
+    /**
      * Plain UTF-8 text summary without HTML tags: brand domain, tagline,
      * and every enabled B2B package with its price.
      */

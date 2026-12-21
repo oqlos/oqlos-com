@@ -211,6 +211,32 @@ try {
     assertTrue($mixedProfile === $mixedBefore, 'countEnabledPackages never mutates the profile');
     assertTrue(OqlosPageDsl::countEnabledPackages($validated) === OqlosPageDsl::countEnabledPackages($validated), 'countEnabledPackages is deterministic across repeated calls');
 
+    // 1c-bis. normalizeTitle: pure ASCII whitespace collapse + clean UTF-8 truncation
+    assertTrue(OqlosRenderer::normalizeTitle('  Foo   bar ') === 'Foo bar', 'normalizeTitle collapses whitespace runs and trims both ends');
+    assertTrue(OqlosRenderer::normalizeTitle(" Foo\t\tbar\n\r baz \v\f ") === 'Foo bar baz', 'normalizeTitle collapses every ASCII whitespace character to a single space');
+    assertTrue(OqlosRenderer::normalizeTitle('') === '', 'normalizeTitle of an empty title returns an empty string');
+    assertTrue(OqlosRenderer::normalizeTitle(" \t\n\r\v\f ") === '', 'normalizeTitle of a whitespace-only title returns an empty string');
+    assertTrue(OqlosRenderer::normalizeTitle('OqlOS Studio') === 'OqlOS Studio', 'normalizeTitle keeps short titles unchanged');
+    assertTrue(OqlosRenderer::normalizeTitle(str_repeat('x', 120)) === str_repeat('x', 120), 'normalizeTitle keeps a title of exactly the default length');
+    $longTitle = str_repeat('a', 118) . ' bcd';
+    assertTrue(OqlosRenderer::normalizeTitle($longTitle) === str_repeat('a', 118) . ' b', 'normalizeTitle truncates long titles to 120 characters by default');
+    assertTrue(OqlosRenderer::normalizeTitle($longTitle) === OqlosRenderer::normalizeTitle($longTitle, 120), 'normalizeTitle defaults $maxLen to 120');
+    assertTrue(OqlosRenderer::normalizeTitle($longTitle, 125) === $longTitle, 'normalizeTitle keeps titles shorter than $maxLen intact');
+    assertTrue(OqlosRenderer::normalizeTitle('abc def ghi', 7) === 'abc def', 'normalizeTitle truncates to an explicit $maxLen');
+    assertTrue(OqlosRenderer::normalizeTitle('abc def', 4) === 'abc', 'normalizeTitle re-trims the dangling space left by a clean cut');
+    assertTrue(OqlosRenderer::normalizeTitle(str_repeat('a', 119) . ' bcdef') === str_repeat('a', 119), 'normalizeTitle drops a trailing space at the default cut point');
+    assertTrue(OqlosRenderer::normalizeTitle('abc def', 0) === '', 'normalizeTitle with $maxLen 0 returns an empty string');
+    assertTrue(OqlosRenderer::normalizeTitle('abc def', -3) === '', 'normalizeTitle clamps a negative $maxLen to 0');
+    assertTrue(OqlosRenderer::normalizeTitle('  OqlOS żłób  ') === 'OqlOS żłób', 'normalizeTitle preserves multi-byte UTF-8 letters while trimming');
+    assertTrue(OqlosRenderer::normalizeTitle(str_repeat('ż', 10), 5) === str_repeat('ż', 5), 'normalizeTitle truncates by characters, never splitting a UTF-8 sequence');
+    assertTrue(strlen(OqlosRenderer::normalizeTitle(str_repeat('ż', 10), 5)) === 10, 'normalizeTitle counts characters, not bytes, when truncating');
+    assertTrue(OqlosRenderer::normalizeTitle("Zielona \t Góra — dev", 13) === 'Zielona Góra', 'normalizeTitle truncates multi-byte titles at a character boundary and re-trims');
+    assertTrue(OqlosRenderer::normalizeTitle("  OqlOS\tStudio \n Review ", 11) === 'OqlOS Studi', 'normalizeTitle collapses whitespace before truncating');
+    assertTrue(OqlosRenderer::normalizeTitle($longTitle) === OqlosRenderer::normalizeTitle($longTitle), 'normalizeTitle is deterministic across repeated calls');
+    $origTitle = '  spaced   out  ';
+    OqlosRenderer::normalizeTitle($origTitle);
+    assertTrue($origTitle === '  spaced   out  ', 'normalizeTitle never mutates its input');
+
     // 1d. legalDocumentNames: pure sorted allowlist matching exported site/legal documents
     $legalNames = OqlosPageDsl::legalDocumentNames();
     assertTrue(is_array($legalNames) && $legalNames === ['dpa', 'privacy', 'sla', 'terms'], 'legalDocumentNames returns the sorted legal document allowlist');
