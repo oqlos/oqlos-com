@@ -7,14 +7,17 @@ $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/
     : dirname(__DIR__) . '/lib');
 
 require_once $libDir . '/OqlosPageDsl.php';
+require_once $libDir . '/OqlosConfigDsl.php';
 require_once $libDir . '/OqlosAuth.php';
 require_once $libDir . '/OqlosRenderer.php';
 
 use Oqlos\Site\OqlosAuth;
+use Oqlos\Site\OqlosConfigDsl;
 use Oqlos\Site\OqlosPageDsl;
 use Oqlos\Site\OqlosRenderer;
 
 $storeFile = getenv('OQLOS_STORE_FILE') ?: '/var/www/vhosts/oqlos.com/oqlos-dsl-private/versions.json';
+$configStoreDir = getenv('OQLOS_CONFIG_STORE_DIR') ?: (dirname($storeFile) . '/configs');
 
 $sendJson = static function (int $status, array $payload): never {
     http_response_code($status);
@@ -191,6 +194,21 @@ try {
     if ($op === 'revisions' && $method === 'GET') {
         $sendJson(200, ['items' => OqlosPageDsl::listRevisions($storeFile)]);
     }
+    if ($op === 'configs' && $method === 'GET') {
+        $sendJson(200, ['ok' => true, 'schema' => OqlosConfigDsl::SCHEMA, 'items' => OqlosConfigDsl::listConfigs($configStoreDir)]);
+    }
+    if ($op === 'config/get' && $method === 'GET') {
+        $ns = (string)($_GET['namespace'] ?? '');
+        $key = (string)($_GET['key'] ?? '');
+        $verParam = $_GET['version'] ?? null;
+        $ver = (is_string($verParam) && preg_match('/^[1-9]\d{0,6}$/', $verParam) === 1) ? (int)$verParam : null;
+        $sendJson(200, ['ok' => true] + OqlosConfigDsl::getConfig($configStoreDir, $ns, $key, $ver));
+    }
+    if ($op === 'config/history' && $method === 'GET') {
+        $ns = (string)($_GET['namespace'] ?? '');
+        $key = (string)($_GET['key'] ?? '');
+        $sendJson(200, ['ok' => true, 'items' => OqlosConfigDsl::history($configStoreDir, $ns, $key)]);
+    }
 
     if ($method !== 'POST') {
         $sendJson(405, ['ok' => false, 'error' => 'Metoda niedozwolona.']);
@@ -237,6 +255,50 @@ try {
         $target = (int)($body['target'] ?? 0);
         $saved = OqlosPageDsl::rollback($storeFile, $target, 'admin:' . $actor['email']);
         $sendJson(200, ['ok' => true, 'profile' => $saved]);
+    }
+
+    if ($op === 'config/save') {
+        $ns = (string)($body['namespace'] ?? '');
+        $key = (string)($body['key'] ?? '');
+        $dslText = isset($body['dsl']) && is_string($body['dsl']) ? $body['dsl'] : null;
+        $data = isset($body['data']) && is_array($body['data']) ? $body['data'] : null;
+        $note = trim((string)($body['note'] ?? 'Zmiana konfiguracji DSL przez Admin Studio'));
+        $expectedVer = isset($body['expected_version']) && is_int($body['expected_version']) ? $body['expected_version'] : null;
+        $ifMatch = isset($body['if_match']) && is_string($body['if_match']) ? $body['if_match'] : null;
+        $saved = OqlosConfigDsl::saveConfig($configStoreDir, $ns, $key, $dslText, $data, 'admin:' . $actor['email'], $note, $expectedVer, $ifMatch);
+        $sendJson(200, ['ok' => true, 'config' => $saved]);
+    }
+
+    if ($op === 'config/render') {
+        $ns = OqlosConfigDsl::validateSlug((string)($body['namespace'] ?? 'preview'), 'namespace');
+        $key = OqlosConfigDsl::validateSlug((string)($body['key'] ?? 'draft'), 'key');
+        $dslText = isset($body['dsl']) && is_string($body['dsl']) ? $body['dsl'] : null;
+        $data = isset($body['data']) && is_array($body['data']) ? $body['data'] : null;
+        $liveData = isset($body['live_data']) && is_array($body['live_data']) ? $body['live_data'] : [];
+        $parsed = $dslText !== null ? OqlosConfigDsl::parseDslText($dslText) : ($data ?? []);
+        $canonical = OqlosConfigDsl::formatDslText($parsed);
+        $rec = [
+            'namespace' => $ns,
+            'key' => $key,
+            'version' => (int)($body['version'] ?? 0),
+            'sha256' => hash('sha256', $canonical),
+            'updated_at' => gmdate('Y-m-d\TH:i:s\Z'),
+            'actor' => 'admin:' . $actor['email'],
+            'dsl_text' => $canonical,
+            'data' => $parsed,
+        ];
+        $sendJson(200, ['ok' => true, 'html' => OqlosConfigDsl::renderHtmlView($rec, $liveData)]);
+    }
+
+    if ($op === 'config/rollback') {
+        $ns = (string)($body['namespace'] ?? '');
+        $key = (string)($body['key'] ?? '');
+        $target = (int)($body['target_version'] ?? $body['target'] ?? 0);
+        if ($target < 1) {
+            $sendJson(422, ['ok' => false, 'error' => 'Wymagany numer target_version >= 1.']);
+        }
+        $saved = OqlosConfigDsl::rollbackConfig($configStoreDir, $ns, $key, $target, 'admin:' . $actor['email']);
+        $sendJson(200, ['ok' => true, 'config' => $saved]);
     }
 
     $sendJson(404, ['ok' => false, 'error' => 'Nieznana operacja API.']);
