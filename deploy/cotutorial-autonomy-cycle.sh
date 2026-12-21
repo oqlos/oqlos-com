@@ -92,7 +92,88 @@ if [ -x "${WILLMAN_PY}" ]; then
   fi
 fi
 
-echo "=== 6. Daily guarded browser run on https://user.oqlos.com/ ==="
+echo "=== 6. Keep alive 24h Willman+Subactor governed campaign for oqlos/* ==="
+CAMPAIGN_FILE="${RECOVERY_DIR}/willman-oqlos-campaign.id"
+CAMPAIGN_STATUS_JSON="{}"
+CAMPAIGN_ACTION="none"
+if [ -x "${WILLMAN_PY}" ]; then
+  CUR_CAMP_ID="$(cat "${CAMPAIGN_FILE}" 2>/dev/null | tr -d '[:space:]' || true)"
+  NEED_RENEW="false"
+  if [ -z "${CUR_CAMP_ID}" ]; then
+    NEED_RENEW="true"
+  else
+    set +e
+    CAMPAIGN_STATUS_JSON="$(PYTHONPATH=/home/tom/github/heyasa/willman "${WILLMAN_PY}" -m willman.cli \
+      --hub "${WILLMAN_HUB}" projects "/projects status ${CUR_CAMP_ID}" 2>&1)"
+    set -e
+    NEED_RENEW="$(printf '%s' "${CAMPAIGN_STATUS_JSON}" | python3 -c "
+import json, sys
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw[raw.find('{'):]) if '{' in raw else {}
+    c = d.get('campaign') if isinstance(d.get('campaign'), dict) else d
+    st = str(c.get('state') or '').lower()
+    print('false' if st in ('running', 'paused') else 'true')
+except Exception:
+    print('true')
+" 2>/dev/null || echo true)"
+  fi
+  if [ "${NEED_RENEW}" = "true" ]; then
+    set +e
+    NEW_CAMP_JSON="$(PYTHONPATH=/home/tom/github/heyasa/willman "${WILLMAN_PY}" -m willman.cli \
+      --hub "${WILLMAN_HUB}" projects "/projects start /home/tom/github/oqlos/* --workers 2 --max-tickets 100 --minutes 1440 --publication merge" 2>&1)"
+    set -e
+    NEW_CAMP_ID="$(printf '%s' "${NEW_CAMP_JSON}" | python3 -c "
+import json, sys
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw[raw.find('{'):]) if '{' in raw else {}
+    c = d.get('campaign') if isinstance(d.get('campaign'), dict) else d
+    print(c.get('id') or c.get('campaign_id') or '')
+except Exception:
+    print('')
+" 2>/dev/null || true)"
+    if [ -n "${NEW_CAMP_ID}" ]; then
+      printf '%s\n' "${NEW_CAMP_ID}" > "${CAMPAIGN_FILE}"
+      CAMPAIGN_STATUS_JSON="${NEW_CAMP_JSON}"
+      CAMPAIGN_ACTION="renewed"
+    else
+      CAMPAIGN_ACTION="renew_failed"
+      CAMPAIGN_STATUS_JSON="${NEW_CAMP_JSON}"
+    fi
+  else
+    CAMPAIGN_ACTION="kept_active"
+  fi
+fi
+
+echo "=== 7. Snapshot 4-engine readiness (Cotutorial, Subactor, Willman, Koru) ==="
+KORU_INSPECT_JSON="{}"
+if [ -x "${WILLMAN_PY}" ]; then
+  KORU_INSPECT_JSON="$(PYTHONPATH=/home/tom/github/heyasa/willman "${WILLMAN_PY}" -m willman.cli \
+    --hub "${WILLMAN_HUB}" submit \
+    --uri "willman://operation/koru.inspect_tasks/v1" \
+    --input '{"base_dir":"/home/tom/github/oqlos","max_projects":30}' 2>&1 || echo '{}')"
+fi
+UNITS_STATE_JSON="$(python3 -c "
+import json, subprocess
+units = [
+    'cotutorial-queue-loop.service',
+    'cotutorial-oqlos-watch.timer',
+    'cotutorial-oqlos-autonomy.timer',
+    'willman-hub.service',
+    'willman-oqlos-stimulate.timer',
+    'koru-lane-oqlos-web.service',
+    'subactor-coding-agent.timer',
+    'heyasa.service',
+]
+out = {}
+for u in units:
+    res = subprocess.run(['systemctl', '--user', 'is-active', u], capture_output=True, text=True)
+    out[u] = res.stdout.strip() or res.stderr.strip() or f'rc={res.returncode}'
+print(json.dumps(out))
+" 2>/dev/null || echo '{}')"
+
+echo "=== 8. Daily guarded browser run on https://user.oqlos.com/ ==="
 BROWSER_STATUS="skipped_already_ran_today"
 BROWSER_OUT=""
 LAST_BROWSER_DATE="$(cat "${BROWSER_STAMP_FILE}" 2>/dev/null || true)"
@@ -109,15 +190,16 @@ if [ "${LAST_BROWSER_DATE}" != "${TODAY_UTC}" ] && [ -x "${COTUTORIAL_BIN}" ]; t
   fi
 fi
 
-echo "=== 7. Read live:oqlos queue summary & persist status receipt ==="
+echo "=== 9. Read live:oqlos queue summary & persist status receipt ==="
 QUEUE_STATUS_JSON="$(PYTHONPATH="${COTUTORIAL_ROOT}/src" "${COTUTORIAL_PY}" -m cotutorial.queue_cli \
   --db "${QUEUE_DB}" --json status 2>&1 || echo '{}')"
 
-python3 - "${STATUS_FILE}" "${NOW_UTC}" "${WATCH_TICK_JSON}" "${MCP_JSON}" "${WILLMAN_TASK_ID}" "${WILLMAN_USER_TASK_ID}" "${WILLMAN_SUBMIT_OUT}" "${BROWSER_STATUS}" "${BROWSER_OUT}" "${QUEUE_STATUS_JSON}" <<'PYEOF'
+python3 - "${STATUS_FILE}" "${NOW_UTC}" "${WATCH_TICK_JSON}" "${MCP_JSON}" "${WILLMAN_TASK_ID}" "${WILLMAN_USER_TASK_ID}" "${WILLMAN_SUBMIT_OUT}" "${CAMPAIGN_ACTION}" "${CAMPAIGN_STATUS_JSON}" "${KORU_INSPECT_JSON}" "${UNITS_STATE_JSON}" "${BROWSER_STATUS}" "${BROWSER_OUT}" "${QUEUE_STATUS_JSON}" <<'PYEOF'
 import json
 import sys
 
-status_file, now_utc, watch_raw, mcp_raw, willman_id, willman_user_id, willman_out, browser_status, browser_out, queue_raw = sys.argv[1:11]
+(status_file, now_utc, watch_raw, mcp_raw, willman_id, willman_user_id, willman_out,
+ camp_action, camp_raw, koru_raw, units_raw, browser_status, browser_out, queue_raw) = sys.argv[1:15]
 
 def parse_json_safe(raw):
     try:
@@ -128,6 +210,11 @@ def parse_json_safe(raw):
 
 watch = parse_json_safe(watch_raw)
 mcp = parse_json_safe(mcp_raw)
+camp_all = parse_json_safe(camp_raw)
+camp_obj = camp_all.get("campaign") if isinstance(camp_all.get("campaign"), dict) else camp_all
+koru_all = parse_json_safe(koru_raw)
+koru_out = ((koru_all.get("result") or {}).get("output") or koru_all) if isinstance(koru_all, dict) else {}
+units_state = parse_json_safe(units_raw)
 queue_all = parse_json_safe(queue_raw)
 live_oqlos_queue = next(
     (q for q in (queue_all.get("queues") or []) if isinstance(q, dict) and q.get("queue_name") == "live:oqlos"),
@@ -157,6 +244,20 @@ payload = {
         "user_task_id": willman_user_id or None,
         "output": willman_out[:400],
     },
+    "willman_campaign": {
+        "action": camp_action,
+        "campaign_id": camp_obj.get("id") or camp_obj.get("campaign_id"),
+        "state": camp_obj.get("state"),
+        "workers": camp_obj.get("workers"),
+        "projects_count": len(camp_obj.get("projects") or []),
+    },
+    "koru_backlog": {
+        "projects_scanned": koru_out.get("projects_scanned"),
+        "runnable_count": koru_out.get("runnable_count"),
+        "blocked_count": koru_out.get("blocked_count"),
+        "blocker_counts": koru_out.get("blocker_counts"),
+    },
+    "engines_systemd": units_state,
     "browser_run": {
         "status": browser_status,
         "output": browser_out[:400] if browser_out else "",

@@ -1,6 +1,8 @@
 /.worktrees/
 .subactor/recovery/
 .subactor/cache/
+.planfile/
+.koru/
 .env
 *.key
 var/

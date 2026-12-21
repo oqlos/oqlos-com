@@ -94,5 +94,19 @@ Aktywna produkcyjna brama API (`cotutorial 0.9.0`, OpenAPI 3.1.0):
     --hub http://127.0.0.1:8780 submit "Zweryfikuj user.oqlos.com i pay.oqlos.com" --enqueue-only
   ```
 - **Zapis do autonomicznej floty ticketów (`heyasa.service` / `subactor-coding-agent.timer`):**
-  Obecnie lista `HEYASA_AUTONOMY_GITHUB_REPOS` w `/home/tom/.config/subactor/heyasa-autonomy-fleet.env` obejmuje `oqlos/oqlos` i `oqlos/connect-scenario`. Aby włączyć autonomiczne tickety GitHub/Planfile również dla portali webowych, należy (za zgodą operatora) dopisać:
-  `oqlos/oqlos-com,oqlos/user,oqlos/pay,oqlos/dsllm,prototypowanie/api-prototypowanie-pl`.
+  Lista `HEYASA_AUTONOMY_GITHUB_REPOS` w `/home/tom/.config/subactor/heyasa-autonomy-fleet.env` obejmuje teraz pełny stos OqlOS i Prototypowanie (`oqlos/oqlos`, `oqlos/connect-scenario`, `oqlos/oqlos-com`, `oqlos/user`, `oqlos/pay-oqlos-com`, `oqlos/dsllm`, `oqlos/oql-scenario`, `oqlos/backend-shared-py`, `oqlos/ts-utils`, `prototypowanie/api-prototypowanie-pl`).
+
+---
+
+## 5. Długofalowa pętla 4-silnikowa (`Cotutorial` + `Subactor` + `Willman` + `Koru`)
+
+Dla wielogodzinnej realizacji zaległych i przyszłych zadań bez udziału człowieka działają cztery zsynchronizowane warstwy (z zachowaniem limitów hostguard i odizolowanego scalania przez niezależnego Validatora):
+
+1. **Cotutorial (`cotutorial-queue-loop.service`, `cotutorial-oqlos-watch.timer` 15 min, `cotutorial-oqlos-autonomy.timer` 60 min):**
+   - Weryfikacja 10 sensorów HTTP/TLS (`api.cotutorial.com/v1/watch/tick`), kolejka `live:oqlos`, sonda MCP (`api.cotutorial.com/mcp`), dzienny test przeglądarkowy CDP na `user.oqlos.com` oraz **auto-odnawianie 24-godzinnej kampanii Willman+Subactor** (`willman-oqlos-campaign.id`) przy wygaśnięciu okna.
+2. **Subactor + Heyasa (`heyasa.service`, `subactor-coding-agent.timer`, `subactor-repository-admission.service`):**
+   - Stała kampania `/projects start /home/tom/github/oqlos/* --workers 2 --max-tickets 100 --minutes 1440 --publication merge` realizująca zaległe zgłoszenia GitHub/Planfile (w tym oznaczone etykietą `subactor:autonomy`, m.in. `oqlos/ts-utils#1`, `oqlos/oqlos`, `oqlos/connect-scenario`, `oqlos/oql-scenario`, `oqlos/backend-shared-py`) oraz nowe tickety z lokalnych kolejek.
+3. **Koru (`koru-lane-oqlos-web.service`):**
+   - Dedykowana, dławiona zasobowo (`CPUQuota=35%`, `Nice=15`, `IOWeight=10`) linia wykonawcza na przypiętym runtime Koru i SubLLM, przetwarzająca lokalne tickety `.planfile/` w izolowanych gałęziach/worktree z weryfikacją `make test`.
+4. **Willman (`willman-hub.service` + `willman-oqlos-stimulate.timer` co 45 min):**
+   - Skrypt [`deploy/willman-oqlos-stimulate.sh`](../deploy/willman-oqlos-stimulate.sh) wykonuje `willman stimulate` na `/home/tom/github/oqlos` (`--max-tickets 2`) i `/home/tom/github/prototypowanie` (`--max-tickets 1`), automatycznie wzbogacając starsze tickety (np. `oqlos/backend-shared-py` `PLF-002`) i zlecając gotowe zadania przez `willman://operation/koru.develop_ticket/v1`, zapisując pokwitowanie w `.subactor/recovery/willman-stimulate-last.json`.
