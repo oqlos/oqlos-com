@@ -222,6 +222,53 @@ final class OqlosPageDsl
                 ],
             ],
         ];
+        $document['paths']['/?op=legal'] = [
+            'get' => [
+                'summary' => 'Legal documents',
+                'description' => 'Returns an allowlisted legal document (privacy, terms, sla, dpa) as safe static HTML, or document metadata (path, byte size, SHA-256) when format=json. Unknown doc names return 404.',
+                'operationId' => 'getLegal',
+                'parameters' => [
+                    [
+                        'name' => 'doc',
+                        'in' => 'query',
+                        'required' => true,
+                        'schema' => ['type' => 'string', 'enum' => ['privacy', 'terms', 'sla', 'dpa']],
+                        'description' => 'Allowlisted legal document name.',
+                    ],
+                    [
+                        'name' => 'format',
+                        'in' => 'query',
+                        'required' => false,
+                        'schema' => ['type' => 'string', 'enum' => ['html', 'json']],
+                        'description' => 'Response format: html (default) or json metadata.',
+                    ],
+                ],
+                'responses' => [
+                    '200' => [
+                        'description' => 'Legal document as text/html or document metadata as JSON.',
+                        'content' => [
+                            'text/html' => [
+                                'schema' => ['type' => 'string'],
+                            ],
+                            'application/json' => [
+                                'schema' => [
+                                    'type' => 'object',
+                                    'required' => ['doc', 'path', 'bytes', 'sha256'],
+                                    'properties' => [
+                                        'doc' => ['type' => 'string'],
+                                        'path' => ['type' => 'string'],
+                                        'bytes' => ['type' => 'integer'],
+                                        'sha256' => ['type' => 'string'],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                    '304' => ['description' => 'Not modified (ETag match, JSON format only).'],
+                    '404' => ['description' => 'Unknown legal document name.'],
+                ],
+            ],
+        ];
         return $document;
     }
 

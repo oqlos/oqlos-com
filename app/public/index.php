@@ -138,6 +138,62 @@ try {
         readfile($secFile);
         exit;
     }
+    if ($op === 'legal') {
+        $doc = (string)($_GET['doc'] ?? '');
+        $format = (string)($_GET['format'] ?? 'html');
+        if (preg_match('/^(privacy|terms|sla|dpa)$/', $doc) !== 1) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            header('Cache-Control: no-store');
+            echo "Unknown legal document.\n";
+            exit;
+        }
+        if (preg_match('/^(html|json)$/', $format) !== 1) {
+            http_response_code(400);
+            header('Content-Type: text/plain; charset=utf-8');
+            header('Cache-Control: no-store');
+            echo "Unsupported legal format.\n";
+            exit;
+        }
+        $legalFile = dirname(__DIR__, 2) . '/site/legal/' . $doc . '.html';
+        if (!is_file($legalFile)) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            header('Cache-Control: no-store');
+            echo "Legal document not found.\n";
+            exit;
+        }
+        if ($format === 'json') {
+            $raw = (string)file_get_contents($legalFile);
+            $json = json_encode([
+                'doc' => $doc,
+                'path' => '/legal/' . $doc . '.html',
+                'bytes' => strlen($raw),
+                'sha256' => hash('sha256', $raw),
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            if (!is_string($json)) {
+                throw new \RuntimeException('Failed to encode legal metadata JSON.', 500);
+            }
+            $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
+            $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+            header('Content-Type: application/json; charset=utf-8');
+            header('Cache-Control: public, max-age=60, must-revalidate');
+            header('ETag: ' . $etag);
+            if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+                http_response_code(304);
+                exit;
+            }
+            echo $json;
+            exit;
+        }
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: public, max-age=60, must-revalidate');
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: no-referrer');
+        header('X-Frame-Options: DENY');
+        readfile($legalFile);
+        exit;
+    }
     header('Content-Type: text/html; charset=utf-8');
     header('Cache-Control: no-cache');
     header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'");

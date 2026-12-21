@@ -267,6 +267,42 @@ try {
         && ($hzCli['uptime_check'] ?? false) === true,
         'op=healthz returns revision 2 and uptime_check true'
     );
+    // 5c-2. op=legal serves allowlisted legal docs, JSON metadata, and 404 for unknown docs
+    $lgHtmlResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'legal', 'doc' => 'privacy'], ['OQLOS_STORE_FILE' => $hzStore], $sessDir);
+    assertTrue(
+        $lgHtmlResp['status'] === 200 && strlen($lgHtmlResp['body']) > 0,
+        'op=legal&doc=privacy returns 200 with non-empty HTML body'
+    );
+    $lgJsonResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'legal', 'doc' => 'privacy', 'format' => 'json'], ['OQLOS_STORE_FILE' => $hzStore], $sessDir);
+    $lgJson = json_decode((string)$lgJsonResp['body'], true);
+    assertTrue(
+        $lgJsonResp['status'] === 200
+            && is_array($lgJson)
+            && ($lgJson['doc'] ?? '') === 'privacy'
+            && ($lgJson['path'] ?? '') === '/legal/privacy.html'
+            && ($lgJson['bytes'] ?? -1) === strlen($lgHtmlResp['body'])
+            && ($lgJson['bytes'] ?? 0) > 0
+            && preg_match('/^[0-9a-f]{64}$/', (string)($lgJson['sha256'] ?? '')) === 1,
+        'op=legal&format=json returns doc metadata with byte size matching the HTML body'
+    );
+    foreach (['terms', 'sla', 'dpa'] as $lgDoc) {
+        $lgDocResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'legal', 'doc' => $lgDoc], ['OQLOS_STORE_FILE' => $hzStore], $sessDir);
+        assertTrue(
+            $lgDocResp['status'] === 200 && strlen($lgDocResp['body']) > 0,
+            "op=legal&doc={$lgDoc} returns 200 with non-empty body"
+        );
+    }
+    $lg404Resp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'legal', 'doc' => '../secret'], ['OQLOS_STORE_FILE' => $hzStore], $sessDir);
+    assertTrue($lg404Resp['status'] === 404, 'op=legal rejects non-allowlisted doc names with 404');
+    $lgNoDocResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'legal'], ['OQLOS_STORE_FILE' => $hzStore], $sessDir);
+    assertTrue($lgNoDocResp['status'] === 404, 'op=legal without doc param returns 404');
+    assertTrue(
+        isset($openapiDoc['paths']['/?op=legal'])
+            && in_array('privacy', $openapiDoc['paths']['/?op=legal']['get']['parameters'][0]['schema']['enum'] ?? [], true)
+            && in_array('dpa', $openapiDoc['paths']['/?op=legal']['get']['parameters'][0]['schema']['enum'] ?? [], true),
+        'OpenAPI document lists /?op=legal with allowlisted doc names'
+    );
+
 
     // 5d. Admin Studio OpenAPI is public and documents auth-gated operations (401 gates intact)
     $oaResp = $invokeLocalPhp(
