@@ -235,6 +235,21 @@ try {
     assertTrue(is_int(OqlosPageDsl::validateRevisionParam('15')) && OqlosPageDsl::validateRevisionParam('15') === 15, 'validateRevisionParam returns an int for a valid revision');
     assertTrue(OqlosPageDsl::validateRevisionParam('9999999') === OqlosPageDsl::validateRevisionParam('9999999'), 'validateRevisionParam is deterministic across repeated calls');
 
+    // 1c-ter. buildPkceChallenge: pure RFC 7636 S256 code challenge (unpadded base64url sha256)
+    $pkceVerifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    $pkceChallenge = OqlosAuth::buildPkceChallenge($pkceVerifier);
+    assertTrue($pkceChallenge === 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', 'buildPkceChallenge reproduces the RFC 7636 Appendix B S256 test vector');
+    assertTrue(
+        $pkceChallenge === rtrim(strtr(base64_encode(hash('sha256', $pkceVerifier, true)), '+/', '-_'), '='),
+        'buildPkceChallenge equals inline base64url(sha256($verifier, true)) without padding'
+    );
+    assertTrue(preg_match('/^[A-Za-z0-9\-_]{43}$/D', $pkceChallenge) === 1, 'buildPkceChallenge emits exactly 43 unpadded base64url characters');
+    assertTrue(!str_contains($pkceChallenge, '=') && !str_contains($pkceChallenge, '+') && !str_contains($pkceChallenge, '/'), 'buildPkceChallenge never emits =, + or /');
+    assertTrue(OqlosAuth::buildPkceChallenge('') === '47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU', 'buildPkceChallenge of an empty verifier is the unpadded base64url sha256 of the empty string');
+    assertTrue(OqlosAuth::buildPkceChallenge($pkceVerifier) === $pkceChallenge, 'buildPkceChallenge is deterministic across repeated calls');
+    assertTrue(OqlosAuth::buildPkceChallenge('a') !== OqlosAuth::buildPkceChallenge('b'), 'buildPkceChallenge distinguishes different verifiers');
+    assertTrue(strlen(OqlosAuth::buildPkceChallenge(str_repeat('v', 128))) === 43, 'buildPkceChallenge always yields a fixed 43-character challenge for any verifier length');
+
     // 1c-bis. normalizeTitle: pure ASCII whitespace collapse + clean UTF-8 truncation
     assertTrue(OqlosRenderer::normalizeTitle('  Foo   bar ') === 'Foo bar', 'normalizeTitle collapses whitespace runs and trims both ends');
     assertTrue(OqlosRenderer::normalizeTitle(" Foo\t\tbar\n\r baz \v\f ") === 'Foo bar baz', 'normalizeTitle collapses every ASCII whitespace character to a single space');
