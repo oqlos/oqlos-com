@@ -237,6 +237,190 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 5,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-008",
+          "priority": "high",
+          "title": "Enrich /?op=healthz with active revision and uptime_check marker on oqlos.com",
+          "description": "Update ?op=healthz in app/public/index.php to also include revision (from OqlosPageDsl::current($storeFile)['revision']) and uptime_check: true alongside ok, service, and schema, and assert both fields in tests/test_site.php.",
+          "acceptance_criteria": [
+            "GET /?op=healthz returns JSON with ok: true, uptime_check: true, and integer revision.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/index.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-009",
+          "priority": "normal",
+          "title": "Add GET /api.php?op=openapi discovery schema in Admin Studio (app/admin/api.php)",
+          "description": "Expose public GET /api.php?op=openapi in app/admin/api.php (alongside healthz and session, before auth guard) returning OpenAPI 3.1.0 schema documenting Admin Studio operations (healthz, session, config, save) without weakening 401 auth gates, and assert in tests/test_site.php.",
+          "acceptance_criteria": [
+            "Admin Studio api.php?op=openapi returns HTTP 200 OpenAPI 3.1.0 JSON.",
+            "Unauthenticated admin api.php?op=config continues returning HTTP 401 and make test passes."
+          ],
+          "files": [
+            "app/admin/api.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 6,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-010",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::diffRevisions() helper and unit assertions on oqlos.com",
+          "description": "Add a pure OqlosPageDsl::diffRevisions(array $prev, array $next): array helper in app/lib/OqlosPageDsl.php reporting changed top-level keys, theme delta, and enabled package changes, with full unit assertions in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::diffRevisions() detects changed theme and package enable/disable deltas accurately.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-011",
+          "priority": "normal",
+          "title": "Emit X-Robots-Tag: noindex, nofollow on Admin Studio and test sitemap/llms consistency",
+          "description": "Add X-Robots-Tag: noindex, nofollow header on app/admin/index.php responses and add unit checks in tests/test_site.php verifying robots.txt references sitemap.xml and llms.txt references all four oqlos subdomains.",
+          "acceptance_criteria": [
+            "Admin Studio emits X-Robots-Tag: noindex, nofollow.",
+            "robots.txt, sitemap.xml, and llms.txt consistency assertions pass in make test."
+          ],
+          "files": [
+            "app/admin/index.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 5,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-008",
+          "priority": "normal",
+          "title": "Add deterministic ETag and 304 caching on GET /api.php?op=catalog in user.oqlos.com",
+          "description": "Emit deterministic SHA-256 ETag and Cache-Control headers on ?op=catalog in app/public/api.php and honor HTTP_IF_NONE_MATCH with HTTP 304 Not Modified, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "GET /api.php?op=catalog emits ETag header and handles If-None-Match 304.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-009",
+          "priority": "normal",
+          "title": "Harden orders/proforma/view with X-Robots-Tag and Cache-Control: no-store on user.oqlos.com",
+          "description": "Emit X-Robots-Tag: noindex, nofollow and Cache-Control: no-store headers in app/public/api.php for op=orders/proforma/view and verify authenticated/unauthenticated guards in tests/test_user.php.",
+          "acceptance_criteria": [
+            "Proforma view sets X-Robots-Tag and Cache-Control: no-store alongside CSP and X-Frame-Options.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 6,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-010",
+          "priority": "normal",
+          "title": "Add NipLookup::normalizeVat() helper and EU VAT format unit coverage in user.oqlos.com",
+          "description": "Add a pure NipLookup::normalizeVat(string $raw, string $country): array helper normalizing whitespace/dashes/country prefix for PL NIP and EU VAT-IDs with unit assertions in tests/test_user.php.",
+          "acceptance_criteria": [
+            "NipLookup::normalizeVat() strips separators and normalizes PL and EU VAT identifiers accurately.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/NipLookup.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 5,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-007",
+          "priority": "normal",
+          "title": "Add ETag / 304 caching on public ?op=healthz and ?op=openapi in pay.oqlos.com",
+          "description": "Emit deterministic SHA-256 ETag and honor HTTP_IF_NONE_MATCH (HTTP 304) on GET /api.php?op=openapi in app/public/api.php without affecting auth-gated endpoints, and verify in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "GET /api.php?op=openapi emits ETag header.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-008",
+          "priority": "normal",
+          "title": "Add full EU-27 reverse-charge and UK/CH export coverage in test_channel.php",
+          "description": "Extend tests/test_channel.php assertions on ChannelRouterClient::localGeoFallback() to verify all EU-27 reverse-charge VAT-UE 0% routes vs PL 23% and non-EU exports (GB, CH, US) with zero regressions.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::localGeoFallback() EU-27 and export assertions pass in make test."
+          ],
+          "files": [
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 6,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-009",
+          "priority": "normal",
+          "title": "Add ChannelStore::listByCustomer() limit support and deterministic ordering tests",
+          "description": "Extend ChannelStore::listByCustomer(string $email, int $limit = 100): array with bounded LIMIT in app/lib/ChannelStore.php and assert ordering and limit bounds in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::listByCustomer() enforces bounded LIMIT and deterministic ordering.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }

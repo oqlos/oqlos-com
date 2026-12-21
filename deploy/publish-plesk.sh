@@ -70,12 +70,15 @@ OQL_HDRS="$(curl -4 --max-time 10 -sfI https://oqlos.com/ | tr -d '\r')"
 printf '%s\n' "${OQL_HDRS}" | sed -n '1,8p'
 printf '%s\n' "${OQL_HDRS}" | grep -qi '^content-security-policy:'
 printf '%s\n' "${OQL_HDRS}" | grep -qi '^strict-transport-security:'
-echo "CSP + HSTS verified on https://oqlos.com/"
+printf '%s\n' "${OQL_HDRS}" | grep -qi '^link:.*rel="service-desc"'
+printf '%s\n' "${OQL_HDRS}" | grep -qi '^link:.*rel="alternate"'
+echo "CSP + HSTS + discovery Link headers verified on https://oqlos.com/"
 curl -4 --max-time 10 -sf https://oqlos.com/ | grep -o "<!-- oqlos-dsl [^>]*-->"
 curl -4 --max-time 10 -sf https://oqlos.com/?op=healthz
 echo ""
+curl -4 --max-time 10 -sf https://oqlos.com/?op=packages | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema']=='dsllm.oqlos-page/2' and len(d['packages'])>=4; print('packages enabled:', [p['id'] for p in d['packages']])"
 curl -4 --max-time 10 -sf https://oqlos.com/?op=config | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema'] in ('dsllm.oqlos-page/1','dsllm.oqlos-page/2'); print('config rev:', d['revision'], d['schema'])"
-curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0'; assert '/llms.txt' in d.get('paths',{}); assert 'x-oqlos-services' in d; print('openapi:', d['openapi'], 'services:', len(d['x-oqlos-services']))"
+curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0'; assert '/llms.txt' in d.get('paths',{}) and '/?op=packages' in d.get('paths',{}); assert 'x-oqlos-services' in d; print('openapi:', d['openapi'], 'services:', len(d['x-oqlos-services']))"
 for legal in privacy terms sla dpa; do
   code="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' "https://oqlos.com/legal/${legal}.html")"
   test "${code}" = "200"

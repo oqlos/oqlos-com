@@ -17,13 +17,25 @@ OQLOS_OUT="$(PYTHONPATH=/home/tom/github/heyasa/willman "${WILLMAN_PY}" -m willm
   --max-tickets 1 2>&1 || true)"
 
 HOST_LOAD_5M="$(python3 -c 'import os; print(round(os.getloadavg()[1], 2))' 2>/dev/null || echo 999.0)"
-SELECTED_REPO="$(python3 - <<'PY' 2>/dev/null || true
-import os, subprocess, yaml
+RR_STATE_FILE="${RECOVERY_DIR}/willman-stimulate-rr.txt"
+SELECTED_REPO="$(python3 - "${RR_STATE_FILE}" <<'PY' 2>/dev/null || true
+import os, subprocess, sys, yaml
+
+rr_file = sys.argv[1]
+last = ""
+if os.path.isfile(rr_file):
+    try:
+        last = open(rr_file, encoding="utf-8").read().strip()
+    except Exception:
+        last = ""
 
 candidates = [
     "/home/tom/github/oqlos/user",
     "/home/tom/github/oqlos/pay-oqlos-com",
 ]
+if last == candidates[0]:
+    candidates = [candidates[1], candidates[0]]
+
 for repo in candidates:
     if not os.path.isdir(repo):
         continue
@@ -45,6 +57,8 @@ for repo in candidates:
         for t in tickets.values()
     )
     if has_runnable:
+        with open(rr_file, "w", encoding="utf-8") as fh:
+            fh.write(repo + "\n")
         print(repo)
         break
 PY
@@ -53,7 +67,7 @@ PY
 KORU_STEP_STATUS="skipped_no_clean_runnable_repo"
 KORU_STEP_RC=0
 KORU_STEP_OUT=""
-UNDER_LOAD="$(python3 -c "import sys; print('true' if float(sys.argv[1]) < 40.0 else 'false')" "${HOST_LOAD_5M}" 2>/dev/null || echo false)"
+UNDER_LOAD="$(python3 -c "import sys; print('true' if float(sys.argv[1]) < 55.0 else 'false')" "${HOST_LOAD_5M}" 2>/dev/null || echo false)"
 
 if [ "${UNDER_LOAD}" != "true" ]; then
   KORU_STEP_STATUS="deferred_high_host_load_${HOST_LOAD_5M}"

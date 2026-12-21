@@ -143,7 +143,7 @@ try {
     header('Referrer-Policy: no-referrer');
     header('X-Frame-Options: DENY');
     header('Link: </?op=openapi>; rel="service-desc"');
-    header('Link: </llms.txt>; rel="alternate"; type="text/plain"');
+    header('Link: </llms.txt>; rel="alternate"; type="text/plain"', false);
     echo OqlosRenderer::render(OqlosPageDsl::current($storeFile));
 } catch (\Throwable $e) {
     $code = $e->getCode();

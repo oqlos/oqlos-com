@@ -102,11 +102,11 @@ PYEOF
 )"
 
 echo "=== 3. Enqueue hourly Cotutorial live:oqlos verification checks ==="
-WEB_PAYLOAD="$(python3 -c 'import json; print(json.dumps({"command":"curl -4 --max-time 10 -sf https://oqlos.com/llms.txt | grep -q user.oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/.well-known/security.txt | grep -q security@oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | grep -q x-oqlos-services && curl -4 --max-time 10 -sf https://pay.oqlos.com/api.php?op=openapi | grep -q orders/export.csv && make -C /home/tom/github/oqlos/oqlos-com test && make -C /home/tom/github/oqlos/user test && make -C /home/tom/github/oqlos/pay-oqlos-com test","timeout":90}))')"
+WEB_PAYLOAD="$(python3 -c 'import json; print(json.dumps({"command":"curl -4 --max-time 10 -sf https://oqlos.com/llms.txt | grep -q user.oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/.well-known/security.txt | grep -q security@oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/?op=packages | grep -q oqlos-hardware-rig && curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | grep -q x-oqlos-services && curl -4 --max-time 10 -sf https://pay.oqlos.com/api.php?op=openapi | grep -q orders/export.csv && make -C /home/tom/github/oqlos/oqlos-com test && make -C /home/tom/github/oqlos/user test && make -C /home/tom/github/oqlos/pay-oqlos-com test","timeout":90}))')"
 PYTHONPATH="${COTUTORIAL_ROOT}/src" "${COTUTORIAL_PY}" -m cotutorial.queue_cli \
   --db "${QUEUE_DB}" --json enqueue \
   --queue "live:oqlos" \
-  --title "Verify oqlos-com, user, and pay-oqlos-com tests + /llms.txt + OpenAPI services" \
+  --title "Verify oqlos-com, user, and pay-oqlos-com tests + /llms.txt + ?op=packages + OpenAPI services" \
   --kind "shell" \
   --priority 25 \
   --max-attempts 3 \
@@ -117,12 +117,37 @@ echo "=== 4. Persist backlog-feeder-status.json ==="
 python3 - "${STATUS_FILE}" "${NOW_UTC}" "${SEED_OUT}" <<'PYEOF'
 import json
 import os
+import subprocess
 import sys
 
 status_file, now_utc, seed_raw = sys.argv[1:4]
+promoted = {}
+for repo in [
+    "/home/tom/github/oqlos/oqlos-com",
+    "/home/tom/github/oqlos/user",
+    "/home/tom/github/oqlos/pay-oqlos-com",
+]:
+    res = subprocess.run(["git", "-C", repo, "worktree", "list", "--porcelain"], capture_output=True, text=True)
+    wts = []
+    if res.returncode == 0:
+        cur_wt = {}
+        for line in res.stdout.splitlines():
+            if line.startswith("worktree "):
+                if cur_wt:
+                    wts.append(cur_wt)
+                cur_wt = {"path": line[9:].strip()}
+            elif line.startswith("HEAD "):
+                cur_wt["head"] = line[5:].strip()[:12]
+            elif line.startswith("branch "):
+                cur_wt["branch"] = line[7:].strip().removeprefix("refs/heads/")
+        if cur_wt:
+            wts.append(cur_wt)
+    promoted[repo] = [w for w in wts if "/.worktrees/" in w.get("path", "")]
+
 payload = {
     "ran_at_utc": now_utc,
     "seed_wave": json.loads(seed_raw),
+    "promoted_worktrees": promoted,
     "live_oqlos_enqueued": True,
 }
 tmp = f"{status_file}.tmp.{os.getpid()}"
