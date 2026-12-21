@@ -1543,7 +1543,7 @@
           "verify_command": "make test"
         },
         {
-          "id": "PLF-027",
+          "id": "PLF-031",
           "priority": "normal",
           "title": "Add NipLookup::maskVatId(string $vatId) privacy-safe audit helper and unit tests",
           "description": "Add pure NipLookup::maskVatId(string $vatId): string in app/lib/NipLookup.php masking middle characters of normalized tax/VAT identifiers while preserving country/prefix and last 2 characters, returning '' on empty inputs, verified in tests/test_user.php.",
@@ -1698,6 +1698,150 @@
           "files": [
             "app/lib/ChannelRenderer.php",
             "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 27,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-050",
+          "priority": "normal",
+          "title": "Add OqlosAuth::maskEmail(string $email) privacy-safe audit helper and unit tests",
+          "description": "Add pure OqlosAuth::maskEmail(string $email): string in app/lib/OqlosAuth.php keeping the first local-part character followed by fixed '***' without leaking local-part length, lowercasing domain, and returning '' for empty/invalid emails, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::maskEmail() masks valid emails deterministically and returns '' on empty/invalid inputs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-051",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::normalizeDomain(string $domain) helper and unit tests",
+          "description": "Add pure OqlosPageDsl::normalizeDomain(string $domain): string in app/lib/OqlosPageDsl.php trimming, lowercasing, stripping scheme/trailing dot/slash, and returning '' when host is invalid, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::normalizeDomain() normalizes valid domain names deterministically and rejects invalid inputs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 27,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-032",
+          "priority": "normal",
+          "title": "Add PayClient::isValidIntentId(string $intentId) strict validator and unit tests",
+          "description": "Add pure PayClient::isValidIntentId(string $intentId): bool in app/lib/PayClient.php matching strict rpay_ / pay_ identifier format without mutating state, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "PayClient::isValidIntentId() accepts valid gateway intent identifiers and rejects empty/traversal inputs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/PayClient.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-033",
+          "priority": "normal",
+          "title": "Add UserRenderer::escapeHtml(string $value) XSS helper and unit tests",
+          "description": "Add pure UserRenderer::escapeHtml(string $value): string in app/lib/UserRenderer.php escaping HTML special characters with ENT_QUOTES | ENT_SUBSTITUTE UTF-8 encoding, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserRenderer::escapeHtml() neutralizes HTML tags and quotes safely.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserRenderer.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 27,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-029",
+          "priority": "normal",
+          "title": "Add ChannelRouterClient::isEuCountry(string $countryCode) helper and unit tests",
+          "description": "Add pure ChannelRouterClient::isEuCountry(string $countryCode): bool in app/lib/ChannelRouterClient.php delegating cleanly to in_array(strtoupper(trim($countryCode)), self::supportedEuCountries(), true), verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::isEuCountry() returns true strictly for EU-27 ISO-2 codes.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelRouterClient.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-030",
+          "priority": "normal",
+          "title": "Add ChannelStore::countCustomerOrders(string $email) read-only helper and unit tests",
+          "description": "Add read-only ChannelStore::countCustomerOrders(string $email): int in app/lib/ChannelStore.php counting persisted channel_orders rows case-insensitively by customer_email without mutating SQLite rows, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::countCustomerOrders() returns exact per-customer order count and 0 when empty/absent.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 28,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-052",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::escapeHtml(string $value) public XSS helper and unit tests",
+          "description": "Add pure public OqlosRenderer::escapeHtml(string $value): string in app/lib/OqlosRenderer.php delegating to self::h($value) with ENT_QUOTES | ENT_SUBSTITUTE UTF-8 escaping, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::escapeHtml() escapes HTML tags and quotes identically to self::h().",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-053",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::findRevision(array $revisions, int $revision) lookup helper and unit tests",
+          "description": "Add pure OqlosPageDsl::findRevision(array $revisions, int $revision): ?array in app/lib/OqlosPageDsl.php scanning revision history rows cleanly and returning null when absent or non-positive, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::findRevision() locates matching revision entries without mutating input arrays.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
           ],
           "verify_command": "make test"
         }

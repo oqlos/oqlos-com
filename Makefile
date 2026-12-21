@@ -2,6 +2,7 @@
 
 test:
 	php tests/test_site.php
+	php tests/test_config_dsl.php
 	php tests/test_language_registry.php
 
 validate:
@@ -14,9 +15,11 @@ validate:
 		python3 /home/tom/github/wellmanifest/plesk/tools/check_projects.py --offline --projects infra/deploy; \
 	fi
 	php -l app/lib/OqlosPageDsl.php
+	php -l app/lib/OqlosConfigDsl.php
 	php -l app/lib/OqlosRenderer.php
 	php -l app/lib/OqlosAuth.php
 	php -l app/public/index.php
+	php -l app/api/index.php
 	php -l app/admin/index.php
 	php -l app/admin/api.php
 	php -l app/admin/auth-callback.php

@@ -1,0 +1,177 @@
+<?php
+// SPDX-License-Identifier: Apache-2.0
+declare(strict_types=1);
+
+/**
+ * REST API front controller for api.oqlos.com — multi-namespace DSL Config Store & HTML View Renderer.
+ *
+ * Endpoints:
+ *   GET  /healthz
+ *   GET  /v1/configs
+ *   GET  /v1/configs/{namespace}/{key}
+ *   GET  /v1/configs/{namespace}/{key}/view
+ *   GET  /v1/configs/{namespace}/{key}/history
+ *   PUT  /v1/configs/{namespace}/{key}
+ *   POST /v1/configs/{namespace}/{key}/rollback
+ */
+
+$libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/lib')
+    ? dirname(__DIR__) . '/oqlos-dsl-app/lib'
+    : dirname(__DIR__) . '/lib');
+
+require_once $libDir . '/OqlosConfigDsl.php';
+require_once $libDir . '/OqlosAuth.php';
+
+use Oqlos\Site\OqlosAuth;
+use Oqlos\Site\OqlosConfigDsl;
+
+$configStoreDir = getenv('OQLOS_CONFIG_STORE_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-private')
+    ? dirname(__DIR__) . '/oqlos-dsl-private/configs'
+    : sys_get_temp_dir() . '/oqlos-dsl-configs');
+
+$sendJson = static function (int $status, array $payload, array $extraHeaders = []): never {
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    foreach ($extraHeaders as $hName => $hVal) {
+        header($hName . ': ' . $hVal);
+    }
+    echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    exit;
+};
+
+$authenticateApi = static function () use ($sendJson): string {
+    $expectedToken = trim((string)(getenv('OQLOS_API_TOKEN') ?: ''));
+    $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    if ($expectedToken !== '' && str_starts_with($authHeader, 'Bearer ')) {
+        $given = trim(substr($authHeader, 7));
+        if ($given !== '' && hash_equals($expectedToken, $given)) {
+            return 'api-token';
+        }
+    }
+    $actor = OqlosAuth::actor();
+    if ($actor !== null && !empty($actor['email'])) {
+        return 'admin:' . (string)$actor['email'];
+    }
+    $sendJson(401, ['ok' => false, 'error' => 'Wymagana autoryzacja (Bearer token lub sesja PersonAuth).']);
+};
+
+try {
+    $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    $path = parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
+    $path = rtrim($path, '/') ?: '/';
+
+    if ($method === 'GET' && ($path === '/healthz' || $path === '/')) {
+        $sendJson(200, [
+            'ok' => true,
+            'service' => 'api.oqlos.com',
+            'schema' => OqlosConfigDsl::SCHEMA,
+            'configs_count' => count(OqlosConfigDsl::listConfigs($configStoreDir)),
+        ]);
+    }
+
+    $actor = $authenticateApi();
+
+    if ($method === 'GET' && $path === '/v1/configs') {
+        $sendJson(200, [
+            'ok' => true,
+            'schema' => OqlosConfigDsl::SCHEMA,
+            'items' => OqlosConfigDsl::listConfigs($configStoreDir),
+        ]);
+    }
+
+    if (preg_match('#^/v1/configs/([^/]+)/([^/]+)(?:/(view|history|rollback))?$#', $path, $m) === 1) {
+        $ns = rawurldecode($m[1]);
+        $key = rawurldecode($m[2]);
+        $sub = $m[3] ?? '';
+
+        if ($method === 'GET' && $sub === '') {
+            $verParam = $_GET['version'] ?? null;
+            $ver = (is_string($verParam) && preg_match('/^[1-9]\d{0,6}$/', $verParam) === 1) ? (int)$verParam : null;
+            $rec = OqlosConfigDsl::getConfig($configStoreDir, $ns, $key, $ver);
+            $sendJson(200, ['ok' => true] + $rec, ['ETag' => '"sha256:' . $rec['sha256'] . '"']);
+        }
+
+        if ($method === 'GET' && $sub === 'view') {
+            $rec = OqlosConfigDsl::getConfig($configStoreDir, $ns, $key);
+            $liveData = [];
+            if (isset($_GET['data']) && is_string($_GET['data']) && strlen($_GET['data']) <= 16384) {
+                $decoded = json_decode($_GET['data'], true);
+                if (is_array($decoded)) {
+                    $liveData = $decoded;
+                }
+            }
+            http_response_code(200);
+            header('Content-Type: text/html; charset=utf-8');
+            header('Cache-Control: no-store');
+            echo OqlosConfigDsl::renderHtmlView($rec, $liveData);
+            exit;
+        }
+
+        if ($method === 'GET' && $sub === 'history') {
+            $sendJson(200, [
+                'ok' => true,
+                'namespace' => OqlosConfigDsl::validateSlug($ns, 'namespace'),
+                'key' => OqlosConfigDsl::validateSlug($key, 'key'),
+                'items' => OqlosConfigDsl::history($configStoreDir, $ns, $key),
+            ]);
+        }
+
+        if (($method === 'PUT' || $method === 'POST') && $sub === '') {
+            $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+            $raw = (string)file_get_contents('php://input', false, null, 0, 262144);
+            $ifMatch = (string)($_SERVER['HTTP_IF_MATCH'] ?? '');
+            $dslText = null;
+            $data = null;
+            $note = 'Aktualizacja przez api.oqlos.com';
+            $expectedVer = null;
+
+            if (str_contains($contentType, 'application/json')) {
+                $body = json_decode($raw, true);
+                if (!is_array($body)) {
+                    $sendJson(400, ['ok' => false, 'error' => 'Wymagane poprawne ciało JSON.']);
+                }
+                $dslText = isset($body['dsl']) && is_string($body['dsl']) ? $body['dsl'] : null;
+                $data = isset($body['data']) && is_array($body['data']) ? $body['data'] : null;
+                if (isset($body['note']) && is_string($body['note'])) {
+                    $note = $body['note'];
+                }
+                if (isset($body['expected_version']) && is_int($body['expected_version'])) {
+                    $expectedVer = $body['expected_version'];
+                }
+            } else {
+                $dslText = $raw;
+            }
+
+            $saved = OqlosConfigDsl::saveConfig(
+                $configStoreDir,
+                $ns,
+                $key,
+                $dslText,
+                $data,
+                $actor,
+                $note,
+                $expectedVer,
+                $ifMatch !== '' ? $ifMatch : null
+            );
+            $sendJson(200, ['ok' => true] + $saved, ['ETag' => '"sha256:' . $saved['sha256'] . '"']);
+        }
+
+        if ($method === 'POST' && $sub === 'rollback') {
+            $raw = (string)file_get_contents('php://input', false, null, 0, 16384);
+            $body = json_decode($raw, true);
+            $target = is_array($body) ? (int)($body['target_version'] ?? $body['version'] ?? 0) : 0;
+            if ($target < 1) {
+                $sendJson(422, ['ok' => false, 'error' => 'Wymagany numer target_version >= 1.']);
+            }
+            $saved = OqlosConfigDsl::rollbackConfig($configStoreDir, $ns, $key, $target, $actor);
+            $sendJson(200, ['ok' => true] + $saved, ['ETag' => '"sha256:' . $saved['sha256'] . '"']);
+        }
+    }
+
+    $sendJson(404, ['ok' => false, 'error' => 'Nieznany endpoint api.oqlos.com.']);
+} catch (\Throwable $e) {
+    $code = $e->getCode();
+    $status = (is_int($code) && $code >= 400 && $code < 600) ? $code : 500;
+    $sendJson($status, ['ok' => false, 'error' => $e->getMessage()]);
+}

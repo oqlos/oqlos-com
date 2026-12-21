@@ -223,6 +223,25 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, read-only listing of the string ids of the enabled B2B packages
+     * of a page DSL profile.
+     *
+     * Delegates to enabledPackages() and projects every enabled package
+     * onto its scalar id cast to string, preserving the catalog (profile)
+     * order. Disabled and malformed entries contribute no id, so a profile
+     * without a usable packages member yields an empty list. The profile
+     * is never mutated.
+     */
+    public static function enabledPackageIds(array $profile): array
+    {
+        $ids = [];
+        foreach (self::enabledPackages($profile) as $package) {
+            $ids[] = (string)$package['id'];
+        }
+        return $ids;
+    }
+
+    /**
      * Pure, side-effect-free parser for revision query parameters.
      *
      * Accepts only the canonical decimal form of a positive revision in
@@ -237,6 +256,19 @@ final class OqlosPageDsl
             return null;
         }
         return (int)$raw;
+    }
+
+    /**
+     * Pure, side-effect-free check of a theme identifier.
+     *
+     * Returns true exactly when $theme is the literal string 'dark' or
+     * 'light'. No trimming or case folding is applied, so 'Dark',
+     * ' dark', 'compact' and '' all yield false. No state is read or
+     * mutated.
+     */
+    public static function isValidTheme(string $theme): bool
+    {
+        return $theme === 'dark' || $theme === 'light';
     }
 
     /**

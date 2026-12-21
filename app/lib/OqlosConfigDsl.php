@@ -1,0 +1,508 @@
+<?php
+// SPDX-License-Identifier: Apache-2.0
+declare(strict_types=1);
+
+namespace Oqlos\Site;
+
+use RuntimeException;
+
+/**
+ * Multi-namespace DSL configuration store & data-driven HTML view renderer for oqlos.com / api.oqlos.com.
+ *
+ * Stores arbitrary operational configurations (e.g. oqllm/routing, hostguard/linux-host,
+ * twinerd/workspaces, tellmesh/shares) in canonical DSL + structured JSON with SHA-256
+ * digests, atomic versioning, optimistic locking (409), rollback, and secret-free validation.
+ */
+final class OqlosConfigDsl
+{
+    public const SCHEMA = 'dsllm.oqlos-config/1';
+    private const SLUG_RE = '/^[a-z0-9][a-z0-9._-]{0,63}$/';
+    private const MAX_DSL_BYTES = 131072; // 128 KiB
+    private const SECRET_VALUE_RE = '/(-----BEGIN [A-Z ]+PRIVATE KEY-----|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})/';
+
+    public static function validateSlug(string $value, string $field): string
+    {
+        $slug = strtolower(trim($value));
+        if ($slug === '' || preg_match(self::SLUG_RE, $slug) !== 1 || str_contains($slug, '..')) {
+            throw new RuntimeException("Nieprawidłowy identyfikator {$field}.", 422);
+        }
+        return $slug;
+    }
+
+    /**
+     * Parse canonical OqlOS DSL text (or JSON) into a structured associative array.
+     *
+     * Supported DSL syntax:
+     *   # comment
+     *   [section]
+     *   key = value
+     *   dotted.key = value
+     * Values may be booleans (true/false), numbers, JSON arrays/objects, or quoted/bare strings.
+     */
+    public static function parseDslText(string $dsl): array
+    {
+        if (strlen($dsl) > self::MAX_DSL_BYTES) {
+            throw new RuntimeException('Dokument DSL przekracza limit 128 KiB.', 422);
+        }
+        $trimmed = trim($dsl);
+        if ($trimmed === '') {
+            throw new RuntimeException('Dokument DSL nie może być pusty.', 422);
+        }
+        if ($trimmed[0] === '{') {
+            $decoded = json_decode($trimmed, true);
+            if (!is_array($decoded) || array_is_list($decoded)) {
+                throw new RuntimeException('Nieprawidłowy JSON konfiguracji DSL.', 422);
+            }
+            self::assertNoRawSecrets($decoded);
+            return $decoded;
+        }
+
+        $result = [];
+        $section = null;
+        $lines = preg_split('/\r?\n/', $dsl) ?: [];
+        foreach ($lines as $idx => $rawLine) {
+            $line = trim($rawLine);
+            if ($line === '' || str_starts_with($line, '#') || str_starts_with($line, '//')) {
+                continue;
+            }
+            if (preg_match('/^\[([a-zA-Z0-9._-]{1,64})\]$/', $line, $m) === 1) {
+                $section = $m[1];
+                if (!isset($result[$section]) || !is_array($result[$section])) {
+                    $result[$section] = [];
+                }
+                continue;
+            }
+            $eqPos = strpos($line, '=');
+            if ($eqPos === false) {
+                $lineNo = $idx + 1;
+                throw new RuntimeException("Błąd składni DSL w linii {$lineNo}: oczekiwano 'klucz = wartość'.", 422);
+            }
+            $rawKey = trim(substr($line, 0, $eqPos));
+            $rawVal = trim(substr($line, $eqPos + 1));
+            if ($rawKey === '' || preg_match('/^[a-zA-Z0-9._-]{1,96}$/', $rawKey) !== 1) {
+                $lineNo = $idx + 1;
+                throw new RuntimeException("Nieprawidłowy klucz DSL w linii {$lineNo}.", 422);
+            }
+            $val = self::parseScalarOrJson($rawVal);
+            $fullPath = ($section !== null && !str_contains($rawKey, '.')) ? ($section . '.' . $rawKey) : $rawKey;
+            self::setNested($result, explode('.', $fullPath), $val);
+        }
+
+        if ($result === []) {
+            throw new RuntimeException('Dokument DSL nie zawiera żadnych ustawień.', 422);
+        }
+        self::assertNoRawSecrets($result);
+        return $result;
+    }
+
+    /**
+     * Format a structured config array into deterministic canonical DSL text.
+     */
+    public static function formatDslText(array $data): string
+    {
+        self::assertNoRawSecrets($data);
+        $lines = ['# schema = ' . self::SCHEMA];
+        $scalars = [];
+        $sections = [];
+        foreach ($data as $k => $v) {
+            if (is_array($v) && !array_is_list($v)) {
+                $sections[(string)$k] = $v;
+            } else {
+                $scalars[(string)$k] = $v;
+            }
+        }
+        ksort($scalars);
+        foreach ($scalars as $k => $v) {
+            $lines[] = $k . ' = ' . self::formatValue($v);
+        }
+        ksort($sections);
+        foreach ($sections as $sec => $entries) {
+            $lines[] = '';
+            $lines[] = '[' . $sec . ']';
+            foreach (self::flattenSection($entries) as $k => $v) {
+                $lines[] = $k . ' = ' . self::formatValue($v);
+            }
+        }
+        return implode("\n", $lines) . "\n";
+    }
+
+    public static function listConfigs(string $storeDir): array
+    {
+        if (!is_dir($storeDir)) {
+            return [];
+        }
+        $items = [];
+        foreach (glob(rtrim($storeDir, '/') . '/*.json') ?: [] as $file) {
+            $doc = self::readStoreFile($file);
+            if ($doc === null || empty($doc['versions']) || !is_array($doc['versions'])) {
+                continue;
+            }
+            $latest = end($doc['versions']);
+            if (!is_array($latest)) {
+                continue;
+            }
+            $items[] = [
+                'namespace' => (string)$doc['namespace'],
+                'key' => (string)$doc['key'],
+                'schema' => self::SCHEMA,
+                'version' => (int)$latest['version'],
+                'sha256' => (string)$latest['sha256'],
+                'updated_at' => (string)$latest['updated_at'],
+                'actor' => (string)$latest['actor'],
+                'note' => (string)$latest['note'],
+            ];
+        }
+        usort($items, static fn(array $a, array $b): int => strcmp($a['namespace'] . '/' . $a['key'], $b['namespace'] . '/' . $b['key']));
+        return $items;
+    }
+
+    public static function getConfig(string $storeDir, string $namespace, string $key, ?int $version = null): array
+    {
+        $ns = self::validateSlug($namespace, 'namespace');
+        $k = self::validateSlug($key, 'key');
+        $file = self::storePath($storeDir, $ns, $k);
+        $doc = self::readStoreFile($file);
+        if ($doc === null || empty($doc['versions'])) {
+            throw new RuntimeException("Konfiguracja {$ns}/{$k} nie istnieje.", 404);
+        }
+        if ($version === null) {
+            $entry = end($doc['versions']);
+        } else {
+            $entry = null;
+            foreach ($doc['versions'] as $v) {
+                if ((int)($v['version'] ?? 0) === $version) {
+                    $entry = $v;
+                    break;
+                }
+            }
+            if ($entry === null) {
+                throw new RuntimeException("Wersja {$version} konfiguracji {$ns}/{$k} nie istnieje.", 404);
+            }
+        }
+        return [
+            'schema' => self::SCHEMA,
+            'namespace' => $ns,
+            'key' => $k,
+            'version' => (int)$entry['version'],
+            'sha256' => (string)$entry['sha256'],
+            'updated_at' => (string)$entry['updated_at'],
+            'actor' => (string)$entry['actor'],
+            'note' => (string)$entry['note'],
+            'dsl_text' => (string)$entry['dsl_text'],
+            'data' => $entry['data'],
+        ];
+    }
+
+    public static function history(string $storeDir, string $namespace, string $key): array
+    {
+        $ns = self::validateSlug($namespace, 'namespace');
+        $k = self::validateSlug($key, 'key');
+        $doc = self::readStoreFile(self::storePath($storeDir, $ns, $k));
+        if ($doc === null || empty($doc['versions'])) {
+            throw new RuntimeException("Konfiguracja {$ns}/{$k} nie istnieje.", 404);
+        }
+        $out = [];
+        foreach (array_reverse($doc['versions']) as $v) {
+            $out[] = [
+                'version' => (int)$v['version'],
+                'sha256' => (string)$v['sha256'],
+                'updated_at' => (string)$v['updated_at'],
+                'actor' => (string)$v['actor'],
+                'note' => (string)$v['note'],
+            ];
+        }
+        return $out;
+    }
+
+    public static function saveConfig(
+        string $storeDir,
+        string $namespace,
+        string $key,
+        ?string $dslText,
+        ?array $data,
+        string $actor,
+        string $note = 'Aktualizacja konfiguracji DSL',
+        ?int $expectedVersion = null,
+        ?string $ifMatchSha256 = null
+    ): array {
+        $ns = self::validateSlug($namespace, 'namespace');
+        $k = self::validateSlug($key, 'key');
+        if ($dslText !== null && trim($dslText) !== '') {
+            $parsed = self::parseDslText($dslText);
+        } elseif ($data !== null) {
+            if ($data === [] || array_is_list($data)) {
+                throw new RuntimeException('Wymagany niepusty obiekt konfiguracji data.', 422);
+            }
+            self::assertNoRawSecrets($data);
+            $parsed = $data;
+        } else {
+            throw new RuntimeException('Podaj pole dsl lub data.', 422);
+        }
+
+        $canonicalDsl = self::formatDslText($parsed);
+        $digest = hash('sha256', $canonicalDsl);
+
+        if (!is_dir($storeDir) && !mkdir($storeDir, 0750, true) && !is_dir($storeDir)) {
+            throw new RuntimeException('Nie można utworzyć katalogu konfiguracji DSL.', 500);
+        }
+        $file = self::storePath($storeDir, $ns, $k);
+        $existing = self::readStoreFile($file);
+        $versions = is_array($existing['versions'] ?? null) ? $existing['versions'] : [];
+        $current = $versions !== [] ? end($versions) : null;
+        $currentVersion = is_array($current) ? (int)$current['version'] : 0;
+        $currentSha = is_array($current) ? (string)$current['sha256'] : '';
+
+        if ($expectedVersion !== null && $expectedVersion !== $currentVersion) {
+            throw new RuntimeException(
+                "Konflikt wersji (oczekiwano {$expectedVersion}, aktualna {$currentVersion}). Odśwież konfigurację.",
+                409
+            );
+        }
+        if ($ifMatchSha256 !== null && $ifMatchSha256 !== '') {
+            $cleanMatch = trim(str_replace(['"', 'sha256:'], '', $ifMatchSha256));
+            if ($currentSha === '' || !hash_equals($currentSha, $cleanMatch)) {
+                throw new RuntimeException('Konflikt ETag/SHA-256 (If-Match nie pasuje do aktualnej wersji).', 409);
+            }
+        }
+
+        $nextVersion = $currentVersion + 1;
+        $entry = [
+            'version' => $nextVersion,
+            'sha256' => $digest,
+            'updated_at' => gmdate('Y-m-d\TH:i:s\Z'),
+            'actor' => trim($actor) !== '' ? trim($actor) : 'system',
+            'note' => trim($note) !== '' ? mb_substr(trim($note), 0, 240, 'UTF-8') : 'Aktualizacja konfiguracji DSL',
+            'dsl_text' => $canonicalDsl,
+            'data' => $parsed,
+        ];
+        $versions[] = $entry;
+        if (count($versions) > 100) {
+            $versions = array_slice($versions, -100);
+        }
+        $payload = [
+            'schema' => self::SCHEMA,
+            'namespace' => $ns,
+            'key' => $k,
+            'versions' => $versions,
+        ];
+        self::writeStoreFileAtomic($file, $payload);
+
+        return [
+            'schema' => self::SCHEMA,
+            'namespace' => $ns,
+            'key' => $k,
+        ] + $entry;
+    }
+
+    public static function rollbackConfig(
+        string $storeDir,
+        string $namespace,
+        string $key,
+        int $targetVersion,
+        string $actor
+    ): array {
+        $target = self::getConfig($storeDir, $namespace, $key, $targetVersion);
+        return self::saveConfig(
+            $storeDir,
+            $namespace,
+            $key,
+            $target['dsl_text'],
+            null,
+            $actor,
+            "Rollback do wersji {$targetVersion}"
+        );
+    }
+
+    /**
+     * Render a clean, XSS-safe HTML5 configuration & live-data view directly from a DSL record.
+     */
+    public static function renderHtmlView(array $record, array $liveData = []): string
+    {
+        $e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $ns = $e($record['namespace'] ?? '');
+        $key = $e($record['key'] ?? '');
+        $ver = (int)($record['version'] ?? 0);
+        $sha = $e(substr((string)($record['sha256'] ?? ''), 0, 16));
+        $updated = $e($record['updated_at'] ?? '');
+        $actor = $e($record['actor'] ?? '');
+        $dslText = $e($record['dsl_text'] ?? '');
+        $data = is_array($record['data'] ?? null) ? $record['data'] : [];
+
+        $cardsHtml = '';
+        $topScalars = [];
+        foreach ($data as $k => $v) {
+            if (is_array($v) && !array_is_list($v)) {
+                $rows = '';
+                foreach (self::flattenSection($v) as $sk => $sv) {
+                    $rows .= '<tr><th>' . $e($sk) . '</th><td><code>' . $e(self::formatValue($sv)) . '</code></td></tr>';
+                }
+                $cardsHtml .= '<section class="card"><h2>[' . $e($k) . ']</h2><table><tbody>' . $rows . '</tbody></table></section>';
+            } else {
+                $topScalars[(string)$k] = $v;
+            }
+        }
+        if ($topScalars !== []) {
+            $rows = '';
+            foreach ($topScalars as $sk => $sv) {
+                $rows .= '<tr><th>' . $e($sk) . '</th><td><code>' . $e(self::formatValue($sv)) . '</code></td></tr>';
+            }
+            $cardsHtml = '<section class="card"><h2>Ustawienia główne</h2><table><tbody>' . $rows . '</tbody></table></section>' . $cardsHtml;
+        }
+
+        $liveHtml = '';
+        if ($liveData !== []) {
+            $rows = '';
+            foreach (self::flattenSection($liveData) as $lk => $lv) {
+                $rows .= '<tr><th>' . $e($lk) . '</th><td><code>' . $e(self::formatValue($lv)) . '</code></td></tr>';
+            }
+            $liveHtml = '<section class="card live"><h2>Dane na żywo</h2><table><tbody>' . $rows . '</tbody></table></section>';
+        }
+
+        return '<!doctype html><html lang="pl"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>OqlOS DSL · ' . $ns . '/' . $key . '</title>'
+            . '<style>'
+            . 'body{margin:0;padding:20px;background:#0d1117;color:#e6edf3;font:14px/1.5 system-ui,sans-serif}'
+            . 'header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;border-bottom:1px solid #30363d;padding-bottom:12px;margin-bottom:16px}'
+            . 'h1{margin:0;font-size:20px}h2{margin:0 0 8px;font-size:15px;color:#58a6ff}'
+            . '.meta{font-size:12px;color:#8b949e}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}'
+            . '.card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:14px}'
+            . '.card.live{border-color:#238636}'
+            . 'table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 6px;border-bottom:1px solid #21262d;font-size:13px}'
+            . 'th{color:#8b949e;width:45%}code{color:#79c0ff;word-break:break-word}'
+            . 'pre{background:#010409;border:1px solid #30363d;border-radius:10px;padding:12px;overflow:auto;font-size:12px;margin-top:16px}'
+            . '</style></head><body>'
+            . '<header><div><h1>OqlOS DSL · ' . $ns . '/' . $key . '</h1>'
+            . '<div class="meta">v' . $ver . ' · sha256:' . $sha . ' · ' . $updated . ' · ' . $actor . '</div></div></header>'
+            . '<div class="grid">' . $cardsHtml . $liveHtml . '</div>'
+            . '<section class="card" style="margin-top:14px"><h2>Kanoniczny DSL</h2><pre>' . $dslText . '</pre></section>'
+            . '</body></html>';
+    }
+
+    private static function storePath(string $storeDir, string $ns, string $key): string
+    {
+        return rtrim($storeDir, '/') . '/' . $ns . '--' . $key . '.json';
+    }
+
+    private static function readStoreFile(string $file): ?array
+    {
+        if (!is_file($file)) {
+            return null;
+        }
+        $raw = file_get_contents($file);
+        if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+        $decoded = json_decode($raw, true);
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private static function writeStoreFileAtomic(string $file, array $payload): void
+    {
+        $tmp = $file . '.tmp.' . bin2hex(random_bytes(6));
+        $encoded = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if (!is_string($encoded) || file_put_contents($tmp, $encoded . "\n", LOCK_EX) === false) {
+            throw new RuntimeException('Nie udało się zapisać pliku konfiguracji DSL.', 500);
+        }
+        if (!rename($tmp, $file)) {
+            @unlink($tmp);
+            throw new RuntimeException('Nie udało się atomowo podmienić pliku konfiguracji DSL.', 500);
+        }
+    }
+
+    private static function parseScalarOrJson(string $raw): mixed
+    {
+        if ($raw === 'true') {
+            return true;
+        }
+        if ($raw === 'false') {
+            return false;
+        }
+        if ($raw === 'null') {
+            return null;
+        }
+        if (preg_match('/^-?\d+$/', $raw) === 1) {
+            return (int)$raw;
+        }
+        if (preg_match('/^-?\d+\.\d+$/', $raw) === 1) {
+            return (float)$raw;
+        }
+        if (($raw !== '' && ($raw[0] === '"' || $raw[0] === '[' || $raw[0] === '{'))) {
+            $decoded = json_decode($raw, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                return $decoded;
+            }
+        }
+        return $raw;
+    }
+
+    private static function formatValue(mixed $val): string
+    {
+        if (is_bool($val)) {
+            return $val ? 'true' : 'false';
+        }
+        if ($val === null) {
+            return 'null';
+        }
+        if (is_int($val) || is_float($val)) {
+            return (string)$val;
+        }
+        if (is_array($val)) {
+            return (string)json_encode($val, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        }
+        $s = (string)$val;
+        if ($s === '' || preg_match('/[\s#="\'\[\]{}]/', $s) === 1 || in_array($s, ['true', 'false', 'null'], true)) {
+            return (string)json_encode($s, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        }
+        return $s;
+    }
+
+    private static function setNested(array &$target, array $parts, mixed $value): void
+    {
+        $cur = &$target;
+        $last = count($parts) - 1;
+        foreach ($parts as $i => $part) {
+            if ($i === $last) {
+                $cur[$part] = $value;
+            } else {
+                if (!isset($cur[$part]) || !is_array($cur[$part])) {
+                    $cur[$part] = [];
+                }
+                $cur = &$cur[$part];
+            }
+        }
+    }
+
+    private static function flattenSection(array $arr, string $prefix = ''): array
+    {
+        $out = [];
+        ksort($arr);
+        foreach ($arr as $k => $v) {
+            $full = $prefix === '' ? (string)$k : ($prefix . '.' . (string)$k);
+            if (is_array($v) && !array_is_list($v)) {
+                $out += self::flattenSection($v, $full);
+            } else {
+                $out[$full] = $v;
+            }
+        }
+        return $out;
+    }
+
+    private static function assertNoRawSecrets(mixed $value): void
+    {
+        if (is_string($value)) {
+            if (preg_match(self::SECRET_VALUE_RE, $value) === 1) {
+                throw new RuntimeException(
+                    'Wykryto surowy sekret w konfiguracji DSL. Użyj referencji lockerless:// zamiast klucza/hasła.',
+                    422
+                );
+            }
+            return;
+        }
+        if (is_array($value)) {
+            foreach ($value as $v) {
+                self::assertNoRawSecrets($v);
+            }
+        }
+    }
+}

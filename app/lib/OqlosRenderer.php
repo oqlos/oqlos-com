@@ -47,6 +47,28 @@ final class OqlosRenderer
     }
 
     /**
+     * Pure plain-text meta description (max 160 characters) assembled from
+     * the profile brand tagline extended with the hero lead: HTML tags are
+     * stripped, every whitespace run collapses to a single space, both ends
+     * are trimmed and the result is truncated cleanly to at most 160
+     * characters without ever splitting a multi-byte UTF-8 character.
+     */
+    public static function renderMetaDescription(array $profile): string
+    {
+        $p = OqlosPageDsl::validate($profile);
+
+        $tagline = self::t((string)($p['brand']['tagline'] ?? ''));
+        $lead = self::t((string)($p['hero']['lead'] ?? ''));
+
+        $description = $tagline;
+        if ($lead !== '' && $lead !== $tagline) {
+            $description = $description === '' ? $lead : $description . ' ' . $lead;
+        }
+
+        return self::normalizeTitle($description, 160);
+    }
+
+    /**
      * Plain UTF-8 text summary without HTML tags: brand domain, tagline,
      * and every enabled B2B package with its price.
      */

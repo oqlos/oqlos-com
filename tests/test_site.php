@@ -121,6 +121,21 @@ try {
     assertTrue($validated === $hasSnapshot, 'hasPackage never mutates the profile');
     assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig'), 'hasPackage is deterministic across repeated calls');
 
+    // 1a-ter. isValidTheme: pure strict 'dark'/'light' theme check without trimming or case folding
+    assertTrue(is_bool(OqlosPageDsl::isValidTheme('dark')), 'isValidTheme returns a bool');
+    assertTrue(OqlosPageDsl::isValidTheme('dark') === true, 'isValidTheme accepts the exact string dark');
+    assertTrue(OqlosPageDsl::isValidTheme('light') === true, 'isValidTheme accepts the exact string light');
+    assertTrue(OqlosPageDsl::isValidTheme('compact') === false, 'isValidTheme rejects compact even though THEMES lists it');
+    assertTrue(OqlosPageDsl::isValidTheme('Dark') === false, 'isValidTheme rejects a capitalized Dark');
+    assertTrue(OqlosPageDsl::isValidTheme('LIGHT') === false, 'isValidTheme rejects an uppercase LIGHT');
+    assertTrue(OqlosPageDsl::isValidTheme('dARK') === false, 'isValidTheme rejects mixed-case dARK');
+    assertTrue(OqlosPageDsl::isValidTheme(' dark') === false, 'isValidTheme rejects a leading space');
+    assertTrue(OqlosPageDsl::isValidTheme('light ') === false, 'isValidTheme rejects a trailing space');
+    assertTrue(OqlosPageDsl::isValidTheme('dark light') === false, 'isValidTheme rejects combined theme names');
+    assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects an empty string');
+    assertTrue(OqlosPageDsl::isValidTheme('0') === false, 'isValidTheme rejects a numeric string');
+    assertTrue(OqlosPageDsl::isValidTheme('dark') === OqlosPageDsl::isValidTheme('dark'), 'isValidTheme is deterministic across repeated calls');
+
     // 1b. exportCatalogJson: canonical oqlos.catalog/v1 export of enabled B2B packages
     $catalog = OqlosPageDsl::exportCatalogJson($validated);
     assertTrue(
@@ -210,6 +225,85 @@ try {
     OqlosPageDsl::countEnabledPackages($mixedProfile);
     assertTrue($mixedProfile === $mixedBefore, 'countEnabledPackages never mutates the profile');
     assertTrue(OqlosPageDsl::countEnabledPackages($validated) === OqlosPageDsl::countEnabledPackages($validated), 'countEnabledPackages is deterministic across repeated calls');
+
+    // 1c-bis. enabledPackageIds: pure string-id projection of enabledPackages preserving catalog order
+    $enabledIds = OqlosPageDsl::enabledPackageIds($validated);
+    assertTrue(
+        $enabledIds === ['oqlos-lab-start', 'oqlos-hardware-rig', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'],
+        'enabledPackageIds returns the default package ids in catalog order'
+    );
+    assertTrue(array_keys($enabledIds) === [0, 1, 2, 3], 'enabledPackageIds returns a re-indexed 0-based list');
+    assertTrue(
+        array_filter($enabledIds, 'is_string') === $enabledIds,
+        'enabledPackageIds returns only string ids'
+    );
+    assertTrue(
+        OqlosPageDsl::enabledPackageIds($mixedProfile) === ['oqlos-lab-start', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'],
+        'enabledPackageIds mirrors the enabledPackages filtering of disabled and malformed entries'
+    );
+    assertTrue(
+        OqlosPageDsl::enabledPackageIds($mixedProfile) === array_column(OqlosPageDsl::enabledPackages($mixedProfile), 'id'),
+        'enabledPackageIds is the id projection of enabledPackages in catalog order'
+    );
+    assertTrue(OqlosPageDsl::enabledPackageIds([]) === [], 'enabledPackageIds of a profile without packages returns an empty list');
+    assertTrue(OqlosPageDsl::enabledPackageIds($notListProfile) === [], 'enabledPackageIds of a non-list packages member returns an empty list');
+    assertTrue(OqlosPageDsl::enabledPackageIds($allDisabled) === [], 'enabledPackageIds returns an empty list when every package is disabled');
+    assertTrue(
+        count(OqlosPageDsl::enabledPackageIds($validated)) === OqlosPageDsl::countEnabledPackages($validated),
+        'enabledPackageIds yields exactly countEnabledPackages ids'
+    );
+    $intIdProfile = ['packages' => [['id' => 7, 'name' => 'Int id package', 'enabled' => true]]];
+    assertTrue(OqlosPageDsl::enabledPackageIds($intIdProfile) === ['7'], 'enabledPackageIds casts scalar package ids to strings');
+    $idsSnapshot = $mixedProfile;
+    OqlosPageDsl::enabledPackageIds($mixedProfile);
+    assertTrue($mixedProfile === $idsSnapshot, 'enabledPackageIds never mutates the profile');
+    assertTrue(OqlosPageDsl::enabledPackageIds($validated) === $enabledIds, 'enabledPackageIds is deterministic across repeated calls');
+
+    // 1c-ter. renderMetaDescription: pure bounded plain-text meta description from brand tagline + hero lead
+    $metaDesc = OqlosRenderer::renderMetaDescription($validated);
+    assertTrue(is_string($metaDesc) && $metaDesc !== '', 'renderMetaDescription returns a non-empty string for the default profile');
+    assertTrue($metaDesc === trim($metaDesc), 'renderMetaDescription trims both ends of the description');
+    assertTrue(preg_match('/[ \t\n\r\v\f]{2}/', $metaDesc) === 0, 'renderMetaDescription collapses every whitespace run to a single space');
+    assertTrue(preg_match('/<[\/!]?[a-z]/i', $metaDesc) === 0, 'renderMetaDescription emits plain text without HTML tags');
+    preg_match_all('/./us', $metaDesc, $metaDescChars);
+    assertTrue(count($metaDescChars[0]) <= 160, 'renderMetaDescription bounds the description to 160 characters');
+    assertTrue(OqlosRenderer::renderMetaDescription($validated) === $metaDesc, 'renderMetaDescription is deterministic across repeated calls');
+    $metaSnapshot = $validated;
+    OqlosRenderer::renderMetaDescription($validated);
+    assertTrue($validated === $metaSnapshot, 'renderMetaDescription never mutates the profile');
+    $metaTagProfile = $validated;
+    $metaTagProfile['brand']['tagline'] = 'Prototypowanie i embedded Linux';
+    $metaTagProfile['hero']['lead'] = 'Serwery, stacje robocze i AI na OqlOS.';
+    $metaTagDesc = OqlosRenderer::renderMetaDescription($metaTagProfile);
+    assertTrue(str_starts_with($metaTagDesc, 'Prototypowanie i embedded Linux'), 'renderMetaDescription starts with the brand tagline');
+    assertTrue(str_contains($metaTagDesc, 'Serwery, stacje robocze i AI na OqlOS.'), 'renderMetaDescription extends the tagline with the hero lead');
+    $metaDupProfile = $validated;
+    $metaDupProfile['brand']['tagline'] = 'Ta sama tresc';
+    $metaDupProfile['hero']['lead'] = 'Ta sama tresc';
+    assertTrue(OqlosRenderer::renderMetaDescription($metaDupProfile) === 'Ta sama tresc', 'renderMetaDescription never duplicates an identical tagline and hero lead');
+    $metaHtmlProfile = $validated;
+    $metaHtmlProfile['brand']['tagline'] = '  <b>Prototypowanie</b>   urzadzenia  ';
+    $metaHtmlProfile['hero']['lead'] = '<em>Embedded</em>   AI & DSLLM';
+    assertTrue(
+        OqlosRenderer::renderMetaDescription($metaHtmlProfile) === 'Prototypowanie urzadzenia Embedded AI & DSLLM',
+        'renderMetaDescription strips HTML tags and collapses the whitespace they leave behind'
+    );
+    $metaLongProfile = $validated;
+    $metaLongProfile['brand']['tagline'] = str_repeat('a', 100);
+    $metaLongProfile['hero']['lead'] = str_repeat('b', 100);
+    assertTrue(
+        OqlosRenderer::renderMetaDescription($metaLongProfile) === str_repeat('a', 100) . ' ' . str_repeat('b', 59),
+        'renderMetaDescription truncates tagline plus hero lead cleanly at the 160-character bound'
+    );
+    $metaMbProfile = $validated;
+    $metaMbProfile['brand']['tagline'] = str_repeat('ł', 100);
+    $metaMbProfile['hero']['lead'] = str_repeat('ź', 100);
+    $metaMbDesc = OqlosRenderer::renderMetaDescription($metaMbProfile);
+    assertTrue(
+        $metaMbDesc === str_repeat('ł', 100) . ' ' . str_repeat('ź', 59),
+        'renderMetaDescription truncates multibyte text at 160 characters without splitting a character'
+    );
+    assertTrue(preg_match('//u', $metaMbDesc) === 1, 'renderMetaDescription keeps the truncated description valid UTF-8');
 
     // 1c.1. validateRevisionParam: strict positive decimal revision query parser
     assertTrue(OqlosPageDsl::validateRevisionParam(null) === null, 'validateRevisionParam returns null for a null input');
