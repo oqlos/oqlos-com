@@ -328,6 +328,19 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, read-only count of the revisions stored in a version store.
+     *
+     * Delegates to listRevisions() and returns the integer number of
+     * stored revision rows. Missing, empty, unreadable or malformed
+     * store paths yield 0 and no file is ever created, touched or
+     * rewritten while counting.
+     */
+    public static function countRevisions(?string $storeFile): int
+    {
+        return count(self::listRevisions($storeFile));
+    }
+
+    /**
      * Pure, read-only listing of revision summaries from a version store.
      *
      * Returns one row per stored revision, ordered newest-first, each shaped

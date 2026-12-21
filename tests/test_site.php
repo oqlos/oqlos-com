@@ -216,6 +216,38 @@ try {
     assertTrue(OqlosPageDsl::legalDocumentNames() === ['dpa', 'privacy', 'sla', 'terms'], 'legalDocumentNames returns a fresh array unaffected by caller mutation');
     assertTrue(OqlosPageDsl::legalDocumentNames() === $legalNames, 'legalDocumentNames is deterministic across repeated calls');
 
+    // 1d-bis. countRevisions: pure count of stored revision rows delegating to listRevisions
+    $countStoreFile = $tmpDir . '/count-revisions-store.json';
+    assertTrue(is_int(OqlosPageDsl::countRevisions($countStoreFile)), 'countRevisions returns an int');
+    assertTrue(OqlosPageDsl::countRevisions(null) === 0, 'countRevisions of a null store path returns 0');
+    assertTrue(OqlosPageDsl::countRevisions('') === 0, 'countRevisions of an empty store path returns 0');
+    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 0, 'countRevisions of a missing store file returns 0');
+    assertTrue(!file_exists($countStoreFile), 'countRevisions never creates a missing store file');
+    file_put_contents($countStoreFile, '');
+    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 0, 'countRevisions of an empty store file returns 0');
+    file_put_contents($countStoreFile, 'not-json');
+    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 0, 'countRevisions of a malformed store file returns 0');
+    file_put_contents($countStoreFile, json_encode(['versions' => []]) ?: '{}');
+    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 0, 'countRevisions of a store without versions returns 0');
+    $countVersions = [
+        ['profile' => ['schema' => OqlosPageDsl::SCHEMA, 'theme' => 'dark', 'revision' => 1], 'updated_at' => '2026-01-01T00:00:00Z', 'actor' => 'admin', 'note' => 'initial'],
+        ['profile' => ['schema' => OqlosPageDsl::SCHEMA, 'theme' => 'light', 'revision' => 2], 'updated_at' => '2026-01-02T00:00:00Z', 'actor' => 'admin', 'note' => 'retheme'],
+        'not-an-array',
+    ];
+    file_put_contents($countStoreFile, json_encode(['versions' => $countVersions]) ?: '{}');
+    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 2, 'countRevisions counts every well-formed stored revision and skips malformed entries');
+    assertTrue(
+        OqlosPageDsl::countRevisions($countStoreFile) === count(OqlosPageDsl::listRevisions($countStoreFile)),
+        'countRevisions always equals the count of listRevisions'
+    );
+    $countStoreBefore = (string)file_get_contents($countStoreFile);
+    OqlosPageDsl::countRevisions($countStoreFile);
+    assertTrue((string)file_get_contents($countStoreFile) === $countStoreBefore, 'countRevisions never mutates the store file');
+    assertTrue(
+        OqlosPageDsl::countRevisions($countStoreFile) === OqlosPageDsl::countRevisions($countStoreFile),
+        'countRevisions is deterministic across repeated calls'
+    );
+
     // 1e. renderSecurityTxt: pure RFC 9116 security.txt with sanitized Canonical/Policy URLs
     $securityTxt = OqlosRenderer::renderSecurityTxt('oqlos.com');
     assertTrue(
