@@ -176,6 +176,16 @@ try {
         $allDisabled['packages'][$i]['enabled'] = false;
     }
     assertTrue(OqlosPageDsl::enabledPackages($allDisabled) === [], 'enabledPackages returns an empty list when every package is disabled');
+    assertTrue(is_int(OqlosPageDsl::countEnabledPackages($validated)), 'countEnabledPackages returns an int');
+    assertTrue(OqlosPageDsl::countEnabledPackages($validated) === 4, 'countEnabledPackages counts every enabled default package');
+    assertTrue(OqlosPageDsl::countEnabledPackages($mixedProfile) === 3, 'countEnabledPackages skips disabled and malformed entries exactly like enabledPackages');
+    assertTrue(OqlosPageDsl::countEnabledPackages($mixedProfile) === count(OqlosPageDsl::enabledPackages($mixedProfile)), 'countEnabledPackages always equals the count of enabledPackages');
+    assertTrue(OqlosPageDsl::countEnabledPackages([]) === 0, 'countEnabledPackages of a profile without packages returns 0');
+    assertTrue(OqlosPageDsl::countEnabledPackages($notListProfile) === 0, 'countEnabledPackages of a non-list packages member returns 0');
+    assertTrue(OqlosPageDsl::countEnabledPackages($allDisabled) === 0, 'countEnabledPackages returns 0 when every package is disabled');
+    OqlosPageDsl::countEnabledPackages($mixedProfile);
+    assertTrue($mixedProfile === $mixedBefore, 'countEnabledPackages never mutates the profile');
+    assertTrue(OqlosPageDsl::countEnabledPackages($validated) === OqlosPageDsl::countEnabledPackages($validated), 'countEnabledPackages is deterministic across repeated calls');
 
     // 1d. legalDocumentNames: pure sorted allowlist matching exported site/legal documents
     $legalNames = OqlosPageDsl::legalDocumentNames();

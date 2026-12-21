@@ -194,6 +194,20 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, read-only count of the enabled B2B packages of a page DSL profile.
+     *
+     * Delegates to enabledPackages() and returns the integer number of
+     * well-formed packages whose "enabled" flag is truthy. Disabled,
+     * malformed and missing entries contribute nothing, so a profile
+     * without a usable packages member yields 0. The profile is never
+     * mutated.
+     */
+    public static function countEnabledPackages(array $profile): int
+    {
+        return count(self::enabledPackages($profile));
+    }
+
+    /**
      * Deterministic, side-effect-free diff between two page DSL profiles.
      *
      * Returns an array with:
