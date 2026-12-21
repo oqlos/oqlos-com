@@ -155,6 +155,29 @@ try {
         && ($svcUrls['security_txt'] ?? '') === 'https://oqlos.com/.well-known/security.txt',
         'OpenAPI x-oqlos-services includes commercial health, router, and security.txt links'
     );
+    $openapiDoc = OqlosPageDsl::openapiDocument($validated);
+    assertTrue(
+        isset($openapiDoc['paths']['/?op=packages'], $openapiDoc['paths']['/?op=healthz'], $openapiDoc['paths']['/llms.txt']),
+        'OpenAPI document includes /?op=packages path'
+    );
+
+    // 5b. op=packages endpoint returns only enabled B2B packages
+    $pkStore = $tmpDir . '/packages-store.json';
+    $pkDraft = $validated;
+    $pkDraft['packages'][0]['enabled'] = false;
+    $pkSaved = OqlosPageDsl::saveVersion($pkStore, $pkDraft, 'tester', 'Disable oqlos-lab-start package', 1);
+    assertTrue($pkSaved['revision'] === 2, 'profile with disabled package saved as revision 2');
+    $pkResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'packages'], ['OQLOS_STORE_FILE' => $pkStore], $sessDir);
+    $pkCli = json_decode((string)$pkResp['body'], true);
+    assertTrue(
+        $pkResp['status'] === 200
+        && is_array($pkCli)
+        && ($pkCli['schema'] ?? '') === 'dsllm.oqlos-page/2'
+        && is_array($pkCli['packages'] ?? null)
+        && count($pkCli['packages']) === 3
+        && !in_array('oqlos-lab-start', array_column($pkCli['packages'], 'id'), true),
+        'op=packages returns only enabled B2B packages (disabled package excluded)'
+    );
     $authCfg = OqlosAuth::config();
     assertTrue($authCfg['client_id'] === 'admin-oqlos-com', 'admin-oqlos-com client_id configured');
 
@@ -239,6 +262,16 @@ try {
                 && isset($oa['paths']['/llms.txt'], $oa['paths']['/.well-known/security.txt'])
                 && ($oa['x-oqlos-services']['pay_healthz'] ?? '') === 'https://pay.oqlos.com/api.php?op=healthz',
                 'op=openapi returns valid OpenAPI 3.1.0 with x-oqlos-services'
+            );
+            assertTrue(isset($oa['paths']['/?op=packages']), 'op=openapi includes /?op=packages path over HTTP');
+
+            $pkHttpRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=packages");
+            $pkHttp = is_string($pkHttpRaw) ? json_decode($pkHttpRaw, true) : null;
+            assertTrue(
+                is_array($pkHttp) && ($pkHttp['schema'] ?? '') === 'dsllm.oqlos-page/2'
+                && array_column(is_array($pkHttp['packages'] ?? null) ? $pkHttp['packages'] : [], 'id')
+                    === ['oqlos-lab-start', 'oqlos-hardware-rig', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'],
+                'op=packages returns all enabled default B2B packages over HTTP'
             );
 
             $privacy = @file_get_contents("http://127.0.0.1:{$port}/legal/privacy.html");

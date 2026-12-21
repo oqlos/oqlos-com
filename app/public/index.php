@@ -65,9 +65,34 @@ try {
         echo $json;
         exit;
     }
+    if ($op === 'packages') {
+        $profile = OqlosPageDsl::current($storeFile);
+        $packages = array_values(array_filter(
+            is_array($profile['packages'] ?? null) ? $profile['packages'] : [],
+            static fn (array $pkg): bool => ($pkg['enabled'] ?? false) === true
+        ));
+        $json = json_encode(
+            ['schema' => OqlosPageDsl::SCHEMA, 'packages' => $packages],
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+        );
+        if (!is_string($json)) {
+            throw new \RuntimeException('Failed to encode packages JSON.', 500);
+        }
+        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
+        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: public, max-age=60, must-revalidate');
+        header('ETag: ' . $etag);
+        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+            http_response_code(304);
+            exit;
+        }
+        echo $json;
+        exit;
+    }
     if ($op === 'openapi') {
         $json = json_encode(
-            OqlosPageDsl::openapi(OqlosPageDsl::current($storeFile)),
+            OqlosPageDsl::openapiDocument(OqlosPageDsl::current($storeFile)),
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         );
         if (!is_string($json)) {

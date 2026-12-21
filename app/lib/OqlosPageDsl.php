@@ -88,6 +88,40 @@ final class OqlosPageDsl
         ];
     }
 
+    public static function openapiDocument(array $profile): array
+    {
+        $document = self::openapi($profile);
+        $document['paths']['/?op=packages'] = [
+            'get' => [
+                'summary' => 'Enabled B2B packages',
+                'description' => 'Returns only enabled B2B packages from the active oqlos.com page DSL profile.',
+                'operationId' => 'getPackages',
+                'responses' => [
+                    '200' => [
+                        'description' => 'Enabled B2B packages as JSON.',
+                        'content' => [
+                            'application/json' => [
+                                'schema' => [
+                                    'type' => 'object',
+                                    'required' => ['schema', 'packages'],
+                                    'properties' => [
+                                        'schema' => ['type' => 'string'],
+                                        'packages' => [
+                                            'type' => 'array',
+                                            'items' => ['type' => 'object'],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                    '304' => ['description' => 'Not modified (ETag match).'],
+                ],
+            ],
+        ];
+        return $document;
+    }
+
     public static function defaultProfile(): array
     {
         return [
