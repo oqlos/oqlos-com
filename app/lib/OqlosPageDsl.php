@@ -272,6 +272,35 @@ final class OqlosPageDsl
         return $document;
     }
 
+    /**
+     * Deterministic sitemap.xml payload for the public site: the homepage
+     * plus the canonical legal documents, rooted at the profile brand domain.
+     *
+     * Output is byte-stable for identical profiles (no timestamps), uses the
+     * sitemaps.org 0.9 namespace, and emits the homepage first followed by
+     * the legal documents in sorted order.
+     */
+    public static function exportSitemapXml(array $profile): string
+    {
+        $domain = htmlspecialchars((string)($profile['brand']['domain'] ?? 'oqlos.com'), ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $documents = ['dpa.html', 'privacy.html', 'sla.html', 'terms.html'];
+        sort($documents, SORT_STRING);
+        $lines = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+            '  <url>',
+            '    <loc>https://' . $domain . '/</loc>',
+            '  </url>',
+        ];
+        foreach ($documents as $document) {
+            $lines[] = '  <url>';
+            $lines[] = '    <loc>https://' . $domain . '/legal/' . $document . '</loc>';
+            $lines[] = '  </url>';
+        }
+        $lines[] = '</urlset>';
+        return implode("\n", $lines) . "\n";
+    }
+
     public static function defaultProfile(): array
     {
         return [

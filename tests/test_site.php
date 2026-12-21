@@ -234,6 +234,46 @@ try {
         'OpenAPI document includes /?op=packages path'
     );
 
+    // 5a. exportSitemapXml: deterministic sitemap for homepage + legal documents
+    $sitemapXml = OqlosPageDsl::exportSitemapXml($validated);
+    assertTrue(
+        OqlosPageDsl::exportSitemapXml($validated) === $sitemapXml,
+        'exportSitemapXml output is deterministic across calls'
+    );
+    assertTrue(str_starts_with($sitemapXml, '<?xml version="1.0" encoding="UTF-8"?>'), 'sitemap starts with XML declaration');
+    assertTrue(
+        str_contains($sitemapXml, '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'),
+        'sitemap declares sitemaps.org 0.9 urlset namespace'
+    );
+    assertTrue(substr_count($sitemapXml, '<url>') === 5, 'sitemap contains exactly five <url> entries');
+    $expectedSitemap = implode("\n", [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        '  <url>',
+        '    <loc>https://oqlos.com/</loc>',
+        '  </url>',
+        '  <url>',
+        '    <loc>https://oqlos.com/legal/dpa.html</loc>',
+        '  </url>',
+        '  <url>',
+        '    <loc>https://oqlos.com/legal/privacy.html</loc>',
+        '  </url>',
+        '  <url>',
+        '    <loc>https://oqlos.com/legal/sla.html</loc>',
+        '  </url>',
+        '  <url>',
+        '    <loc>https://oqlos.com/legal/terms.html</loc>',
+        '  </url>',
+        '</urlset>',
+    ]) . "\n";
+    assertTrue($sitemapXml === $expectedSitemap, 'sitemap matches the byte-exact expected document for the default profile');
+    $stagingProfile = $validated;
+    $stagingProfile['brand']['domain'] = 'staging.oqlos.com';
+    assertTrue(
+        str_contains(OqlosPageDsl::exportSitemapXml($stagingProfile), '<loc>https://staging.oqlos.com/legal/terms.html</loc>'),
+        'sitemap URLs follow the profile brand domain'
+    );
+
     // 5b. op=packages endpoint returns only enabled B2B packages
     $pkStore = $tmpDir . '/packages-store.json';
     $pkDraft = $validated;
