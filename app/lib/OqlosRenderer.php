@@ -14,6 +14,35 @@ final class OqlosRenderer
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    private static function t(string $value): string
+    {
+        return trim((string)preg_replace('/\s+/u', ' ', strip_tags($value)));
+    }
+
+    /**
+     * Plain UTF-8 text summary without HTML tags: brand domain, tagline,
+     * and every enabled B2B package with its price.
+     */
+    public static function renderTextSummary(array $profile): string
+    {
+        $p = OqlosPageDsl::validate($profile);
+        $brand = $p['brand'];
+
+        $lines = [
+            self::t((string)$brand['name']) . ' — ' . self::t((string)$brand['domain']),
+            self::t((string)$brand['tagline']),
+            'Pakiety B2B:',
+        ];
+        foreach ($p['packages'] as $pkg) {
+            if (empty($pkg['enabled'])) {
+                continue;
+            }
+            $lines[] = '- ' . self::t((string)$pkg['name']) . ': ' . self::t((string)$pkg['price']);
+        }
+
+        return implode("\n", $lines) . "\n";
+    }
+
     public static function render(array $profile): string
     {
         $p = OqlosPageDsl::validate($profile);

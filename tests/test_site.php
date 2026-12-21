@@ -216,6 +216,42 @@ try {
         'JSON-LD parses as valid schema.org Organization + OfferCatalog'
     );
 
+    // 4b. Plain-text summary renderer: brand domain, tagline, enabled packages with PLN prices, no HTML tags
+    $txtSummary = OqlosRenderer::renderTextSummary($validated);
+    assertTrue(is_string($txtSummary) && $txtSummary !== '', 'renderTextSummary returns non-empty plain text');
+    assertTrue(preg_match('//u', $txtSummary) === 1, 'renderTextSummary returns valid UTF-8 text');
+    assertTrue(str_contains($txtSummary, $validated['brand']['domain']), 'text summary includes brand domain');
+    assertTrue(str_contains($txtSummary, $validated['brand']['tagline']), 'text summary includes brand tagline');
+    $txtEnabled = 0;
+    foreach ($validated['packages'] as $pkg) {
+        if (empty($pkg['enabled'])) {
+            continue;
+        }
+        $txtEnabled++;
+        assertTrue(
+            str_contains($txtSummary, $pkg['name']) && str_contains($txtSummary, $pkg['price']),
+            'text summary lists enabled package ' . $pkg['id'] . ' with its price'
+        );
+    }
+    assertTrue(
+        $txtEnabled === 4 && substr_count($txtSummary, "\n- ") === $txtEnabled,
+        'text summary lists exactly the four enabled packages'
+    );
+    assertTrue(str_contains($txtSummary, '7 900 PLN') && str_contains($txtSummary, '12 900 PLN'), 'text summary includes PLN prices');
+    assertTrue(!str_contains($txtSummary, '<') && !str_contains($txtSummary, '>'), 'text summary contains no HTML tags');
+
+    $txtDraft = $validated;
+    $txtDraft['packages'][0]['enabled'] = false;
+    $txtDraft['brand']['tagline'] = '<b>Deterministyczny</b> DSL dla systemów OqlOS';
+    $txtSummary2 = OqlosRenderer::renderTextSummary($txtDraft);
+    assertTrue(!str_contains($txtSummary2, $validated['packages'][0]['name']), 'text summary omits disabled packages');
+    assertTrue(substr_count($txtSummary2, "\n- ") === 3, 'text summary lists only remaining enabled packages');
+    assertTrue(
+        str_contains($txtSummary2, 'Deterministyczny DSL dla systemów OqlOS') && !str_contains($txtSummary2, '<b>'),
+        'text summary strips HTML tags from profile fields'
+    );
+    assertTrue(!str_contains($txtSummary2, '<') && !str_contains($txtSummary2, '>'), 'text summary stays plain text for HTML-tagged input');
+
     // 5. OpenAPI schema & OqlosAuth config defaults
     $openapi = OqlosPageDsl::openapi($validated);
     assertTrue($openapi['openapi'] === '3.1.0', 'OpenAPI version 3.1.0');
