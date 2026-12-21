@@ -1306,6 +1306,78 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 17,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-029",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::normalizeTheme(string $raw) theme validator helper and unit tests",
+          "description": "Add pure OqlosPageDsl::normalizeTheme(string $raw): string in app/lib/OqlosPageDsl.php normalizing whitespace/case and accepting only 'dark' or 'light' (defaulting any other input to 'dark'), verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::normalizeTheme() returns 'dark' or 'light' deterministically.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-030",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::renderSecurityTxt(string $domain) RFC 9116 helper and unit tests",
+          "description": "Add pure OqlosRenderer::renderSecurityTxt(string $domain): string in app/lib/OqlosRenderer.php emitting RFC 9116 security.txt lines with Contact: mailto:security@oqlos.com, Preferred-Languages: pl, en, sanitized Canonical URL, and Policy URL without injecting newlines, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::renderSecurityTxt() emits valid RFC 9116 security.txt directives and neutralizes CRLF injection.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 18,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-031",
+          "priority": "normal",
+          "title": "Add OqlosAuth::maskEmail(string $email) privacy-safe audit log helper and unit tests",
+          "description": "Add pure OqlosAuth::maskEmail(string $email): string in app/lib/OqlosAuth.php masking local-part characters beyond the first character (e.g. 'tom@sapletta.com' -> 't***@sapletta.com') and returning '' on empty/invalid addresses, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::maskEmail() masks valid addresses deterministically and hides raw local parts.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-032",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::countEnabledPackages(array $profile) helper and unit assertions",
+          "description": "Add pure OqlosPageDsl::countEnabledPackages(array $profile): int in app/lib/OqlosPageDsl.php delegating to count(self::enabledPackages($profile)), verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::countEnabledPackages() counts only valid enabled packages without mutating input.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }
