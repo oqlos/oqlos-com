@@ -3,12 +3,14 @@
 test:
 	php tests/test_site.php
 	php tests/test_config_dsl.php
+	php tests/test_language_registry.php
 
 validate:
 	PYTHONPATH=/home/tom/github/wellmanifest/project-ssot/src python3 -m project_ssot validate ssot/project.ssot.json
 	python3 -m json.tool ssot/legal-policy.json >/dev/null
 	python3 -m json.tool ssot/product-catalog.json >/dev/null
 	python3 -m json.tool ssot/saas-offer.json >/dev/null
+	python3 -m json.tool ssot/language-registry.json >/dev/null
 	@if [ -f /home/tom/github/wellmanifest/plesk/tools/check_projects.py ]; then \
 		python3 /home/tom/github/wellmanifest/plesk/tools/check_projects.py --offline --projects infra/deploy; \
 	fi

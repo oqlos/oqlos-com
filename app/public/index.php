@@ -69,6 +69,32 @@ try {
         echo $json;
         exit;
     }
+    if ($op === 'languages') {
+        $langFile = dirname(__DIR__, 2) . '/ssot/language-registry.json';
+        if (!is_file($langFile)) {
+            $langFile = dirname(__DIR__) . '/oqlos-dsl-app/ssot/language-registry.json';
+        }
+        $raw = is_file($langFile) ? (string)file_get_contents($langFile) : '';
+        $decoded = $raw !== '' ? json_decode($raw, true) : null;
+        if (!is_array($decoded)) {
+            throw new \RuntimeException('Language registry unavailable.', 503);
+        }
+        $json = json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if (!is_string($json)) {
+            throw new \RuntimeException('Failed to encode languages JSON.', 500);
+        }
+        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
+        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: public, max-age=60, must-revalidate');
+        header('ETag: ' . $etag);
+        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+            http_response_code(304);
+            exit;
+        }
+        echo $json;
+        exit;
+    }
     if ($op === 'packages') {
         $profile = OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile));
         $packages = OqlosPageDsl::enabledPackages($profile);

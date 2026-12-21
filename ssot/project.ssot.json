@@ -78,6 +78,13 @@
       "role": "authority"
     },
     {
+      "id": "language-registry",
+      "kind": "ssot-decision",
+      "path": "ssot/language-registry.json",
+      "precedence": 60,
+      "role": "authority"
+    },
+    {
       "id": "governance",
       "kind": "governance-manifest",
       "path": ".governance/manifest.json",
