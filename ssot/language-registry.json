@@ -1,0 +1,153 @@
+{
+  "schema": "oqlos.language-registry/v1",
+  "registryId": "oqlos-languages-v1",
+  "version": "1.0.0",
+  "ownerRepository": "github:oqlos/oqlos-com",
+  "updatedAt": "2026-12-21T22:10:00Z",
+  "languages": [
+    {
+      "id": "dsllm",
+      "name": "DSLLM",
+      "repository": "github:oqlos/dsllm",
+      "version": "34.0.0",
+      "maturity": "stable",
+      "category": "nl-to-dsl-ui",
+      "summary": "Restricted NL -> DSL deployment specifications, SVGDoc Studio, and data-driven HTML view runtime."
+    },
+    {
+      "id": "oql",
+      "name": "OQL",
+      "repository": "github:autogrammar/oql",
+      "version": "0.1.2",
+      "maturity": "core-runtime",
+      "category": "operation-query",
+      "summary": "Operation Query Language for declarative automation, hardware, and browser scenarios (also TypeScript runtime in autogrammar/oqlts)."
+    },
+    {
+      "id": "testql",
+      "name": "TestQL",
+      "repository": "github:autogrammar/testql",
+      "version": "1.2.67",
+      "maturity": "stable",
+      "category": "verification-dsl",
+      "summary": "Declarative scenario testing and CLI/API verification DSL with 100+ test suites."
+    },
+    {
+      "id": "redsl",
+      "name": "ReDSL",
+      "repository": "github:autogrammar/redsl",
+      "version": "1.2.64",
+      "maturity": "stable",
+      "category": "transformation-dsl",
+      "summary": "Rule-driven DSL rewriting, refactoring, and transformation engine."
+    },
+    {
+      "id": "nlp2cmd",
+      "name": "NLP2CMD",
+      "repository": "github:autogrammar/nlp2cmd",
+      "version": "1.1.31",
+      "maturity": "stable",
+      "category": "nl-to-command",
+      "summary": "Deterministic and LLM-assisted natural language to shell/operational command compiler."
+    },
+    {
+      "id": "doql",
+      "name": "DOQL",
+      "repository": "github:autogrammar/doql",
+      "version": "1.0.44",
+      "maturity": "stable",
+      "category": "projection-dsl",
+      "summary": "Declarative Operational Query Language for read-only projections and structured system views."
+    },
+    {
+      "id": "curllm",
+      "name": "CurLLM",
+      "repository": "github:autogrammar/curllm",
+      "version": "1.0.43",
+      "maturity": "stable",
+      "category": "browser-network-dsl",
+      "summary": "Browser and HTTP automation/inspection DSL for web flows and diagnostics."
+    },
+    {
+      "id": "toonic",
+      "name": "Toonic",
+      "repository": "github:autogrammar/toonic",
+      "version": "1.0.19",
+      "maturity": "stable",
+      "category": "serialization-dsl",
+      "summary": "Compact TOON structured serialization format and DSL optimized for LLM context efficiency."
+    },
+    {
+      "id": "imgl",
+      "name": "IMGL",
+      "repository": "github:autogrammar/imgl",
+      "version": "0.7.17",
+      "maturity": "mature",
+      "category": "visual-dsl",
+      "summary": "Declarative image, diagram, and visual composition DSL."
+    },
+    {
+      "id": "eql",
+      "name": "EQL",
+      "repository": "github:autogrammar/eql",
+      "version": "0.6.0",
+      "maturity": "mature",
+      "category": "event-query",
+      "summary": "Event Query Language runtime for processing operational experience, signals, and telemetry streams."
+    },
+    {
+      "id": "nexu",
+      "name": "Nexu",
+      "repository": "github:autogrammar/nexu",
+      "version": "0.5.47",
+      "maturity": "mature",
+      "category": "project-graph-dsl",
+      "summary": "Declarative project, dependency, and multi-repo orchestration DSL."
+    },
+    {
+      "id": "intract",
+      "name": "Intract",
+      "repository": "github:autogrammar/intract",
+      "version": "0.5.14",
+      "maturity": "mature",
+      "category": "interaction-dsl",
+      "summary": "Interactive UI/TUI contract and step-execution DSL."
+    },
+    {
+      "id": "nlp2uri",
+      "name": "NLP2URI",
+      "repository": "github:autogrammar/nlp2uri",
+      "version": "0.4.19",
+      "maturity": "mature",
+      "category": "uri-routing-dsl",
+      "summary": "Deterministic natural language to canonical procedure URI routing DSL."
+    },
+    {
+      "id": "edialog",
+      "name": "EDialog",
+      "repository": "github:autogrammar/edialog",
+      "version": "0.4.5",
+      "maturity": "mature",
+      "category": "dialog-dsl",
+      "summary": "Structured dialog and conversational state-machine DSL."
+    },
+    {
+      "id": "sumd",
+      "name": "SumD",
+      "repository": "github:autogrammar/sumd",
+      "version": "0.3.60",
+      "maturity": "mature",
+      "category": "summary-dsl",
+      "summary": "Declarative markdown summary and evidence-report generation DSL."
+    },
+    {
+      "id": "nlp2dsl",
+      "name": "NLP2DSL",
+      "repository": "github:autogrammar/nlp2dsl",
+      "version": "0.0.48",
+      "maturity": "mature",
+      "category": "nl-to-dsl-compiler",
+      "summary": "General-purpose grammar-constrained NL -> DSL compiler with 30 test suites."
+    }
+  ]
+}
