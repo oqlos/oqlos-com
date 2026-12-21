@@ -287,7 +287,6 @@ try {
         && isset($oaCli['paths']['/api.php?op=apply']['post']['responses']['401']),
         'admin op=openapi is public and returns OpenAPI 3.1.0 documenting healthz/session/config/apply with 401 auth gates'
     );
-    );
     $authCfg = OqlosAuth::config();
     assertTrue($authCfg['client_id'] === 'admin-oqlos-com', 'admin-oqlos-com client_id configured');
 
