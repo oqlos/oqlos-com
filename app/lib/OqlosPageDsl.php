@@ -269,6 +269,23 @@ final class OqlosPageDsl
                 ],
             ],
         ];
+        $document['paths']['/?op=summary'] = [
+            'get' => [
+                'summary' => 'Plain-text site summary',
+                'description' => 'Returns the deterministic plain-text summary (brand domain, tagline, enabled B2B packages with prices) of the active oqlos.com page DSL profile. Sent as text/plain; charset=utf-8 with Cache-Control: public, max-age=60.',
+                'operationId' => 'getSummary',
+                'responses' => [
+                    '200' => [
+                        'description' => 'Plain-text summary of the active page DSL profile.',
+                        'content' => [
+                            'text/plain' => [
+                                'schema' => ['type' => 'string'],
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ];
         return $document;
     }
 

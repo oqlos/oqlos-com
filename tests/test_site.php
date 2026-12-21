@@ -252,6 +252,27 @@ try {
     );
     assertTrue(!str_contains($txtSummary2, '<') && !str_contains($txtSummary2, '>'), 'text summary stays plain text for HTML-tagged input');
 
+    // 4c. op=summary endpoint: plain-text summary via renderTextSummary with public caching
+    $summaryResp = $invokeLocalPhp(
+        dirname(__DIR__) . '/app/public/index.php',
+        ['op' => 'summary'],
+        ['OQLOS_STORE_FILE' => $storeFile],
+        $sessDir
+    );
+    assertTrue($summaryResp['status'] === 200, 'op=summary returns HTTP 200');
+    assertTrue(
+        $summaryResp['body'] === OqlosRenderer::renderTextSummary(OqlosPageDsl::current($storeFile)),
+        'op=summary body equals renderTextSummary of the current stored profile'
+    );
+    assertTrue(
+        str_contains($summaryResp['body'], 'oqlos.com') && str_contains($summaryResp['body'], '3 900 PLN'),
+        'op=summary body includes brand domain and enabled package prices'
+    );
+    assertTrue(
+        !str_contains($summaryResp['body'], '<') && !str_contains($summaryResp['body'], '>'),
+        'op=summary emits plain text without HTML tags'
+    );
+
     // 5. OpenAPI schema & OqlosAuth config defaults
     $openapi = OqlosPageDsl::openapi($validated);
     assertTrue($openapi['openapi'] === '3.1.0', 'OpenAPI version 3.1.0');
@@ -268,6 +289,15 @@ try {
     assertTrue(
         isset($openapiDoc['paths']['/?op=packages'], $openapiDoc['paths']['/?op=healthz'], $openapiDoc['paths']['/llms.txt']),
         'OpenAPI document includes /?op=packages path'
+    );
+    assertTrue(
+        isset($openapiDoc['paths']['/?op=summary']['get']['operationId'])
+            && $openapiDoc['paths']['/?op=summary']['get']['operationId'] === 'getSummary',
+        'OpenAPI document lists /?op=summary with operationId getSummary'
+    );
+    assertTrue(
+        isset($openapiDoc['paths']['/?op=summary']['get']['responses']['200']['content']['text/plain']),
+        'OpenAPI document describes /?op=summary response as text/plain'
     );
 
     // 5a. exportSitemapXml: deterministic sitemap for homepage + legal documents

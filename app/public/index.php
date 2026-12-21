@@ -112,6 +112,12 @@ try {
         echo $json;
         exit;
     }
+    if ($op === 'summary') {
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: public, max-age=60');
+        echo OqlosRenderer::renderTextSummary(OqlosPageDsl::current($storeFile));
+        exit;
+    }
     if ($op === 'llms') {
         $llmsFile = __DIR__ . '/llms.txt';
         if (!is_file($llmsFile)) {
