@@ -119,11 +119,33 @@ except Exception:
 " 2>/dev/null || echo true)"
   fi
   if [ "${NEED_RENEW}" = "true" ]; then
-    set +e
-    NEW_CAMP_JSON="$(PYTHONPATH=/home/tom/github/heyasa/willman "${WILLMAN_PY}" -m willman.cli \
-      --hub "${WILLMAN_HUB}" projects "/projects start /home/tom/github/oqlos/* --workers 2 --max-tickets 100 --minutes 1440 --publication merge" 2>&1)"
-    set -e
-    NEW_CAMP_ID="$(printf '%s' "${NEW_CAMP_JSON}" | python3 -c "
+    FREE_SLOTS="$(python3 -B - <<'PY' 2>/dev/null || echo 0
+import json, urllib.request
+req = urllib.request.Request(
+    "http://127.0.0.1:8780/v1/projects/chat",
+    data=json.dumps({"instruction": "/projects doctor"}).encode(),
+    headers={"Content-Type": "application/json"},
+)
+with urllib.request.urlopen(req, timeout=15) as r:
+    d = json.loads(r.read().decode())
+print(int((d.get("diagnostics") or {}).get("reservations", {}).get("available") or 0))
+PY
+)"
+    if [ "${FREE_SLOTS:-0}" -ge 2 ]; then
+      REQ_WORKERS=2
+    elif [ "${FREE_SLOTS:-0}" -eq 1 ]; then
+      REQ_WORKERS=1
+    else
+      REQ_WORKERS=0
+    fi
+    if [ "${REQ_WORKERS}" -eq 0 ]; then
+      CAMPAIGN_ACTION="deferred_low_slots_0"
+    else
+      set +e
+      NEW_CAMP_JSON="$(PYTHONPATH=/home/tom/github/heyasa/willman "${WILLMAN_PY}" -m willman.cli \
+        --hub "${WILLMAN_HUB}" projects "/projects start /home/tom/github/oqlos/* --workers ${REQ_WORKERS} --max-tickets 100 --minutes 1440 --publication merge" 2>&1)"
+      set -e
+      NEW_CAMP_ID="$(printf '%s' "${NEW_CAMP_JSON}" | python3 -c "
 import json, sys
 raw = sys.stdin.read()
 try:
@@ -133,13 +155,14 @@ try:
 except Exception:
     print('')
 " 2>/dev/null || true)"
-    if [ -n "${NEW_CAMP_ID}" ]; then
-      printf '%s\n' "${NEW_CAMP_ID}" > "${CAMPAIGN_FILE}"
-      CAMPAIGN_STATUS_JSON="${NEW_CAMP_JSON}"
-      CAMPAIGN_ACTION="renewed"
-    else
-      CAMPAIGN_ACTION="renew_failed"
-      CAMPAIGN_STATUS_JSON="${NEW_CAMP_JSON}"
+      if [ -n "${NEW_CAMP_ID}" ]; then
+        printf '%s\n' "${NEW_CAMP_ID}" > "${CAMPAIGN_FILE}"
+        CAMPAIGN_STATUS_JSON="${NEW_CAMP_JSON}"
+        CAMPAIGN_ACTION="renewed_w${REQ_WORKERS}"
+      else
+        CAMPAIGN_ACTION="renew_failed"
+        CAMPAIGN_STATUS_JSON="${NEW_CAMP_JSON}"
+      fi
     fi
   else
     CAMPAIGN_ACTION="kept_active"
@@ -154,6 +177,7 @@ if [ -x "${WILLMAN_PY}" ]; then
     --uri "willman://operation/koru.inspect_tasks/v1" \
     --input '{"base_dir":"/home/tom/github/oqlos","max_projects":30}' 2>&1 || echo '{}')"
 fi
+SUBACTOR_HEALTH_JSON="$(subactor health 2>/dev/null || echo '{"ok":false}')"
 UNITS_STATE_JSON="$(python3 -c "
 import json, subprocess
 units = [
@@ -162,8 +186,11 @@ units = [
     'cotutorial-oqlos-autonomy.timer',
     'willman-hub.service',
     'willman-oqlos-stimulate.timer',
+    'willman-observation-autonomy.timer',
     'koru-lane-oqlos-web.service',
     'subactor-coding-agent.timer',
+    'validator-local-reconcile-sweep.timer',
+    'validator-local-reconcile-hosted.timer',
     'heyasa.service',
 ]
 out = {}
@@ -194,12 +221,14 @@ echo "=== 9. Read live:oqlos queue summary & persist status receipt ==="
 QUEUE_STATUS_JSON="$(PYTHONPATH="${COTUTORIAL_ROOT}/src" "${COTUTORIAL_PY}" -m cotutorial.queue_cli \
   --db "${QUEUE_DB}" --json status 2>&1 || echo '{}')"
 
-python3 - "${STATUS_FILE}" "${NOW_UTC}" "${WATCH_TICK_JSON}" "${MCP_JSON}" "${WILLMAN_TASK_ID}" "${WILLMAN_USER_TASK_ID}" "${WILLMAN_SUBMIT_OUT}" "${CAMPAIGN_ACTION}" "${CAMPAIGN_STATUS_JSON}" "${KORU_INSPECT_JSON}" "${UNITS_STATE_JSON}" "${BROWSER_STATUS}" "${BROWSER_OUT}" "${QUEUE_STATUS_JSON}" <<'PYEOF'
+python3 - "${STATUS_FILE}" "${NOW_UTC}" "${WATCH_TICK_JSON}" "${MCP_JSON}" "${WILLMAN_TASK_ID}" "${WILLMAN_USER_TASK_ID}" "${WILLMAN_SUBMIT_OUT}" "${CAMPAIGN_ACTION}" "${CAMPAIGN_STATUS_JSON}" "${KORU_INSPECT_JSON}" "${UNITS_STATE_JSON}" "${SUBACTOR_HEALTH_JSON}" "${BROWSER_STATUS}" "${BROWSER_OUT}" "${QUEUE_STATUS_JSON}" <<'PYEOF'
 import json
+import os
+import pathlib
 import sys
 
 (status_file, now_utc, watch_raw, mcp_raw, willman_id, willman_user_id, willman_out,
- camp_action, camp_raw, koru_raw, units_raw, browser_status, browser_out, queue_raw) = sys.argv[1:15]
+ camp_action, camp_raw, koru_raw, units_raw, subactor_raw, browser_status, browser_out, queue_raw) = sys.argv[1:16]
 
 def parse_json_safe(raw):
     try:
@@ -215,6 +244,7 @@ camp_obj = camp_all.get("campaign") if isinstance(camp_all.get("campaign"), dict
 koru_all = parse_json_safe(koru_raw)
 koru_out = ((koru_all.get("result") or {}).get("output") or koru_all) if isinstance(koru_all, dict) else {}
 units_state = parse_json_safe(units_raw)
+subactor_obj = parse_json_safe(subactor_raw)
 queue_all = parse_json_safe(queue_raw)
 live_oqlos_queue = next(
     (q for q in (queue_all.get("queues") or []) if isinstance(q, dict) and q.get("queue_name") == "live:oqlos"),
@@ -258,6 +288,7 @@ payload = {
         "blocker_counts": koru_out.get("blocker_counts"),
     },
     "engines_systemd": units_state,
+    "subactor": subactor_obj,
     "browser_run": {
         "status": browser_status,
         "output": browser_out[:400] if browser_out else "",
@@ -265,7 +296,9 @@ payload = {
     "queue_live_oqlos": live_oqlos_queue,
 }
 
-with open(status_file, "w", encoding="utf-8") as fh:
-    json.dump(payload, fh, indent=2, ensure_ascii=False)
+dst = pathlib.Path(status_file)
+tmp = dst.with_suffix(".json.tmp")
+tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+os.replace(tmp, dst)
 print(json.dumps(payload, indent=2, ensure_ascii=False))
 PYEOF
