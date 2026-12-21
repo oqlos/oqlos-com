@@ -84,6 +84,29 @@ try {
     assertTrue($validated['revision'] === 1, 'initial revision is 1');
     assertTrue(count($validated['packages']) === 4, 'four B2B packages present');
 
+    // 1-pre. canonicalUrl: pure https URL built from a sanitized host and a leading-slash path
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com') === 'https://oqlos.com/', 'canonicalUrl defaults the path to the site root');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/') === 'https://oqlos.com/', 'canonicalUrl keeps an explicit root path');
+    assertTrue(OqlosRenderer::canonicalUrl('OQLOS.COM') === 'https://oqlos.com/', 'canonicalUrl lowercases the host');
+    assertTrue(OqlosRenderer::canonicalUrl('  oqlos.com  ') === 'https://oqlos.com/', 'canonicalUrl trims whitespace around the host');
+    assertTrue(OqlosRenderer::canonicalUrl('https://oqlos.com') === 'https://oqlos.com/', 'canonicalUrl strips an https scheme prefix');
+    assertTrue(OqlosRenderer::canonicalUrl('http://oqlos.com') === 'https://oqlos.com/', 'canonicalUrl normalizes an http scheme prefix to https');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com:8443') === 'https://oqlos.com/', 'canonicalUrl drops the port from the host');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com/extra') === 'https://oqlos.com/', 'canonicalUrl drops path fragments glued to the host');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', 'legal/privacy.html') === 'https://oqlos.com/legal/privacy.html', 'canonicalUrl prepends the missing leading slash');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/legal/privacy.html') === 'https://oqlos.com/legal/privacy.html', 'canonicalUrl keeps an already rooted path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '///legal/privacy.html') === 'https://oqlos.com/legal/privacy.html', 'canonicalUrl collapses repeated leading slashes');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/?op=config') === 'https://oqlos.com/?op=config', 'canonicalUrl preserves a query string on the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/../admin') === 'https://oqlos.com/', 'canonicalUrl rejects a leading dot-dot traversal segment');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/legal/../../admin') === 'https://oqlos.com/', 'canonicalUrl rejects embedded dot-dot traversal segments');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/legal/..') === 'https://oqlos.com/', 'canonicalUrl rejects a trailing dot-dot segment');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/a..b/privacy.html') === 'https://oqlos.com/a..b/privacy.html', 'canonicalUrl keeps dot-dot inside a segment name that is not traversal');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/legal/privacy.html\nX-Injected: 1") === 'https://oqlos.com/', 'canonicalUrl rejects newline control characters');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/legal/\tprivacy.html") === 'https://oqlos.com/', 'canonicalUrl rejects tab control characters');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/legal/\x00privacy.html") === 'https://oqlos.com/', 'canonicalUrl rejects NUL bytes');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/legal/\x7fprivacy.html") === 'https://oqlos.com/', 'canonicalUrl rejects DEL bytes');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/legal/privacy.html') === OqlosRenderer::canonicalUrl('oqlos.com', '/legal/privacy.html'), 'canonicalUrl is deterministic across repeated calls');
+
     // 1a. findPackage: pure lookup of a defined package by id, null on unknown/blank id
     $foundRig = OqlosPageDsl::findPackage($validated, 'oqlos-hardware-rig');
     assertTrue(is_array($foundRig) && ($foundRig['id'] ?? '') === 'oqlos-hardware-rig', 'findPackage returns the package matching a known id');

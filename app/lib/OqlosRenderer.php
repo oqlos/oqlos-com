@@ -161,6 +161,31 @@ final class OqlosRenderer
             . "Policy: https://{$host}/legal/privacy.html\n";
     }
 
+    /**
+     * Pure canonical https:// URL for the given domain and path: the
+     * domain is sanitized down to a bare lowercase hostname (scheme,
+     * port, path, whitespace and any other characters are dropped)
+     * exactly like renderRobotsTxt, while the path is normalized to
+     * exactly one leading slash. Paths carrying control characters
+     * (0x00-0x1F, 0x7F) or dot-dot traversal segments are rejected by
+     * falling back to the root path, so untrusted input can never
+     * smuggle another origin, header breaks or directory traversal
+     * into the canonical URL.
+     */
+    public static function canonicalUrl(string $domain, string $path = '/'): string
+    {
+        $host = strtolower(trim($domain));
+        $host = (string)preg_replace('#^[a-z][a-z0-9+.\-]*://#i', '', $host);
+        $host = (string)preg_replace('/[^a-z0-9.\-].*$/s', '', $host);
+
+        $path = '/' . ltrim($path, '/');
+        if (preg_match('/[\x00-\x1f\x7f]/', $path) || preg_match('#(?:^|/)\.\.(?:/|$)#', $path)) {
+            $path = '/';
+        }
+
+        return 'https://' . $host . $path;
+    }
+
     public static function render(array $profile): string
     {
         $p = OqlosPageDsl::validate($profile);
