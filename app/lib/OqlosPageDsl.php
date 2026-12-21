@@ -129,6 +129,21 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free existence check for a B2B package id within
+     * a page DSL profile.
+     *
+     * Delegates to findPackage() and returns true exactly when a defined
+     * package with the given id exists; blank and unknown ids as well as
+     * profiles without a usable packages member yield false. Disabled
+     * but defined packages still count as present and the profile is
+     * never mutated.
+     */
+    public static function hasPackage(array $profile, string $id): bool
+    {
+        return self::findPackage($profile, $id) !== null;
+    }
+
+    /**
      * Canonical, side-effect-free export of a page DSL profile as
      * oqlos.catalog/v1 metadata.
      *

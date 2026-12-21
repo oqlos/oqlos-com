@@ -105,6 +105,22 @@ try {
     assertTrue($findDisabledProfile === $findBefore, 'findPackage never mutates the profile');
     assertTrue(OqlosPageDsl::findPackage($validated, 'oqlos-hardware-rig') === $foundRig, 'findPackage is deterministic across repeated calls');
 
+    // 1a-bis. hasPackage: pure existence check delegating to findPackage
+    assertTrue(is_bool(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig')), 'hasPackage returns a bool');
+    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === true, 'hasPackage returns true for a defined package id');
+    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-lab-start') === true, 'hasPackage returns true for the first default package id');
+    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-enterprise-gxp') === true, 'hasPackage returns true for the quote-only enterprise package');
+    assertTrue(OqlosPageDsl::hasPackage($validated, 'unknown-package-id') === false, 'hasPackage returns false for an unknown id');
+    assertTrue(OqlosPageDsl::hasPackage($validated, '') === false, 'hasPackage returns false for a blank id');
+    assertTrue(OqlosPageDsl::hasPackage($validated, '   ') === false, 'hasPackage returns false for a whitespace-only id');
+    assertTrue(OqlosPageDsl::hasPackage([], 'oqlos-hardware-rig') === false, 'hasPackage returns false for a profile without packages');
+    assertTrue(OqlosPageDsl::hasPackage($findDisabledProfile, 'oqlos-lab-start') === true, 'hasPackage still returns true for a defined but disabled package');
+    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === (OqlosPageDsl::findPackage($validated, 'oqlos-hardware-rig') !== null), 'hasPackage mirrors findPackage existence');
+    $hasSnapshot = $validated;
+    OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig');
+    assertTrue($validated === $hasSnapshot, 'hasPackage never mutates the profile');
+    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig'), 'hasPackage is deterministic across repeated calls');
+
     // 1b. exportCatalogJson: canonical oqlos.catalog/v1 export of enabled B2B packages
     $catalog = OqlosPageDsl::exportCatalogJson($validated);
     assertTrue(
