@@ -1492,7 +1492,7 @@
       "repo": "/home/tom/github/oqlos/oqlos-com",
       "tickets": [
         {
-          "id": "PLF-043",
+          "id": "PLF-046",
           "priority": "normal",
           "title": "Add OqlosPageDsl::enabledPackageIds(array $profile) ordered id list helper and unit tests",
           "description": "Add pure OqlosPageDsl::enabledPackageIds(array $profile): array in app/lib/OqlosPageDsl.php delegating to self::enabledPackages($profile) and returning string IDs preserving catalog order, verified in tests/test_site.php.",
@@ -1507,7 +1507,7 @@
           "verify_command": "make test"
         },
         {
-          "id": "PLF-044",
+          "id": "PLF-047",
           "priority": "normal",
           "title": "Add OqlosRenderer::renderMetaDescription(array $profile) helper and unit tests",
           "description": "Add pure OqlosRenderer::renderMetaDescription(array $profile): string in app/lib/OqlosRenderer.php building a normalized, bounded (max 160 chars) plain-text meta description from profile brand tagline/hero lead without HTML tags, verified in tests/test_site.php.",
@@ -1528,7 +1528,7 @@
       "repo": "/home/tom/github/oqlos/user",
       "tickets": [
         {
-          "id": "PLF-026",
+          "id": "PLF-030",
           "priority": "normal",
           "title": "Add UserStore::countCustomerOrders(string $customerSub) helper and unit tests",
           "description": "Add read-only UserStore::countCustomerOrders(string $customerSub): int in app/lib/UserStore.php returning exact row count for one customer subject without mutating SQLite rows, verified in tests/test_user.php.",
@@ -1589,6 +1589,114 @@
           ],
           "files": [
             "app/lib/ChannelAuth.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 25,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-048",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::isValidTheme(string $theme) helper and unit tests",
+          "description": "Add pure OqlosPageDsl::isValidTheme(string $theme): bool in app/lib/OqlosPageDsl.php accepting strictly 'dark' and 'light' without trimming or folding case, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::isValidTheme() returns true only for 'dark' and 'light'.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-049",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::canonicalUrl(string $domain, string $path = '/') helper and unit tests",
+          "description": "Add pure OqlosRenderer::canonicalUrl(string $domain, string $path = '/'): string in app/lib/OqlosRenderer.php normalizing host and leading-slash path to an https:// URL while rejecting path traversal or control chars, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::canonicalUrl() returns deterministic sanitized https URLs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 26,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-028",
+          "priority": "normal",
+          "title": "Add UserAuth::maskEmail(string $email) privacy-safe audit helper and unit tests",
+          "description": "Add pure UserAuth::maskEmail(string $email): string in app/lib/UserAuth.php keeping the first local-part character and replacing the rest with fixed '***' without leaking length, returning '' for empty/invalid emails, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserAuth::maskEmail() masks valid addresses deterministically without leaking local-part length.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserAuth.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-029",
+          "priority": "normal",
+          "title": "Add UserCatalog::isKnownPackage(array $cfg, string $id) helper and unit tests",
+          "description": "Add pure UserCatalog::isKnownPackage(array $cfg, string $id): bool in app/lib/UserCatalog.php returning self::findPackage($cfg, $id) !== null without mutating config, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserCatalog::isKnownPackage() returns true only for exact package identifiers in the loaded catalog.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserCatalog.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 26,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-027",
+          "priority": "normal",
+          "title": "Add ChannelStore::hasOrder(string $orderId) existence helper and unit tests",
+          "description": "Add read-only ChannelStore::hasOrder(string $orderId): bool in app/lib/ChannelStore.php returning true when getOrder($orderId) finds a persisted row and false for empty or unknown order IDs, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::hasOrder() checks SQLite existence without mutating rows.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-028",
+          "priority": "normal",
+          "title": "Add ChannelRenderer::escapeHtml(string $value) XSS escaping helper and unit tests",
+          "description": "Add pure ChannelRenderer::escapeHtml(string $value): string in app/lib/ChannelRenderer.php delegating to self::h($value) with ENT_QUOTES | ENT_SUBSTITUTE UTF-8 escaping, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRenderer::escapeHtml() neutralizes HTML/quote characters identically to self::h().",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelRenderer.php",
             "tests/test_channel.php"
           ],
           "verify_command": "make test"

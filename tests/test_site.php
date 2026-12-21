@@ -937,7 +937,7 @@ try {
     assertTrue($cat304Cli['status'] === 304 && $cat304Cli['body'] === '', 'op=catalog returns 304 Not Modified on matching If-None-Match');
     assertTrue(isset($openapiDoc['paths']['/?op=catalog']['get']['responses']['304']), 'OpenAPI document includes /?op=catalog with 200/304 responses');
 
-    // 5c. op=healthz includes revision and uptime_check fields
+    // 5c. op=healthz includes revision, packages_count and uptime_check fields
     $hzStore = $tmpDir . '/healthz-store.json';
     OqlosPageDsl::saveVersion($hzStore, $validated, 'tester', 'Healthz revision baseline', 1);
     $hzResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'healthz'], ['OQLOS_STORE_FILE' => $hzStore], $sessDir);
@@ -949,9 +949,29 @@ try {
         && ($hzCli['service'] ?? '') === 'oqlos-com'
         && ($hzCli['schema'] ?? '') === 'dsllm.oqlos-page/2'
         && ($hzCli['revision'] ?? null) === 2
+        && ($hzCli['packages_count'] ?? null) === 4
         && ($hzCli['uptime_check'] ?? false) === true,
-        'op=healthz returns revision 2 and uptime_check true'
+        'op=healthz returns revision 2, packages_count 4 and uptime_check true'
     );
+    $hzPkResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'healthz'], ['OQLOS_STORE_FILE' => $pkStore], $sessDir);
+    $hzPkCli = json_decode((string)$hzPkResp['body'], true);
+    assertTrue(
+        $hzPkResp['status'] === 200 && is_array($hzPkCli) && ($hzPkCli['packages_count'] ?? null) === 3,
+        'op=healthz packages_count uses countEnabledPackages() to exclude disabled packages'
+    );
+    foreach (['0', 'abc'] as $badRevParam) {
+        $badRevResp = $invokeLocalPhp(
+            dirname(__DIR__) . '/app/public/index.php',
+            ['op' => 'config', 'revision' => $badRevParam],
+            ['OQLOS_STORE_FILE' => $hzStore],
+            $sessDir
+        );
+        $badRevJson = json_decode((string)$badRevResp['body'], true);
+        assertTrue(
+            $badRevResp['status'] === 200 && is_array($badRevJson) && ($badRevJson['revision'] ?? null) === 2,
+            "op=config ignores invalid revision '{$badRevParam}' via validateRevisionParam()"
+        );
+    }
     // 5c-2. op=legal serves allowlisted legal docs, JSON metadata, and 404 for unknown docs
     $lgHtmlResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'legal', 'doc' => 'privacy'], ['OQLOS_STORE_FILE' => $hzStore], $sessDir);
     assertTrue(

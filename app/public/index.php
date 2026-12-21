@@ -34,20 +34,22 @@ if (PHP_SAPI === 'cli-server') {
 try {
     $op = (string)($_GET['op'] ?? '');
     if ($op === 'healthz') {
+        $current = OqlosPageDsl::current($storeFile);
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
         echo json_encode([
             'ok' => true,
             'service' => 'oqlos-com',
             'schema' => OqlosPageDsl::SCHEMA,
-            'revision' => OqlosPageDsl::current($storeFile)['revision'],
+            'revision' => $current['revision'],
+            'packages_count' => OqlosPageDsl::countEnabledPackages($current),
             'uptime_check' => true,
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         exit;
     }
     if ($op === 'config') {
         $revParam = $_GET['revision'] ?? null;
-        $rev = (is_string($revParam) && preg_match('/^[1-9]\d{0,6}$/', $revParam) === 1) ? (int)$revParam : null;
+        $rev = OqlosPageDsl::validateRevisionParam(is_string($revParam) ? $revParam : null);
         $json = json_encode(
             OqlosPageDsl::current($storeFile, $rev),
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
@@ -69,10 +71,7 @@ try {
     }
     if ($op === 'packages') {
         $profile = OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile));
-        $packages = array_values(array_filter(
-            is_array($profile['packages'] ?? null) ? $profile['packages'] : [],
-            static fn (array $pkg): bool => ($pkg['enabled'] ?? false) === true
-        ));
+        $packages = OqlosPageDsl::enabledPackages($profile);
         $json = json_encode(
             ['schema' => OqlosPageDsl::SCHEMA, 'packages' => $packages],
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE

@@ -47,7 +47,13 @@ for repo, defs in by_repo.items():
     sprint.setdefault("name", "Sprint 1")
     sprint.setdefault("status", "active")
     tickets = sprint.setdefault("tickets", {})
-    open_count = sum(1 for t in tickets.values() if isinstance(t, dict) and str(t.get("status") or "").lower() != "done")
+    open_count = sum(
+        1 for t in tickets.values()
+        if isinstance(t, dict)
+        and str(t.get("status") or "").lower() not in ("done", "blocked", "cancelled")
+        and str(((t.get("execution") or {}).get("queue")) or "default").lower() == "default"
+        and bool(t.get("executor"))
+    )
     added = []
     if open_count < 2:
         for td in defs:

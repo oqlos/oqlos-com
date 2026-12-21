@@ -134,7 +134,7 @@ final class OqlosAuth
         }
         $sent = (string)($_SERVER['HTTP_X_CSRF'] ?? '');
         $expected = (string)($_SESSION['csrf'] ?? '');
-        if ($sent === '' || $expected === '' || !hash_equals($expected, $sent)) {
+        if (!self::isValidCsrfFormat($sent) || !self::isValidCsrfFormat($expected) || !hash_equals($expected, $sent)) {
             throw new \RuntimeException('Nieprawidłowy token CSRF.', 403);
         }
     }
