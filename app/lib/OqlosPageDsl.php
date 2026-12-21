@@ -223,6 +223,23 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free parser for revision query parameters.
+     *
+     * Accepts only the canonical decimal form of a positive revision in
+     * the range 1..9999999 (no sign, no leading zero, no surrounding
+     * whitespace) and returns it as int. null, empty, zero, negative,
+     * leading-zero, out-of-range and every other non-numeric or
+     * non-canonical input yields null; no state is read or mutated.
+     */
+    public static function validateRevisionParam(?string $raw): ?int
+    {
+        if ($raw === null || preg_match('/^[1-9][0-9]{0,6}$/D', $raw) !== 1) {
+            return null;
+        }
+        return (int)$raw;
+    }
+
+    /**
      * Deterministic, side-effect-free diff between two page DSL profiles.
      *
      * Returns an array with:

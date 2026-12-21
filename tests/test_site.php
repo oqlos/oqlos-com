@@ -211,6 +211,30 @@ try {
     assertTrue($mixedProfile === $mixedBefore, 'countEnabledPackages never mutates the profile');
     assertTrue(OqlosPageDsl::countEnabledPackages($validated) === OqlosPageDsl::countEnabledPackages($validated), 'countEnabledPackages is deterministic across repeated calls');
 
+    // 1c.1. validateRevisionParam: strict positive decimal revision query parser
+    assertTrue(OqlosPageDsl::validateRevisionParam(null) === null, 'validateRevisionParam returns null for a null input');
+    assertTrue(OqlosPageDsl::validateRevisionParam('') === null, 'validateRevisionParam returns null for an empty string');
+    assertTrue(OqlosPageDsl::validateRevisionParam('1') === 1, 'validateRevisionParam accepts the lower bound 1');
+    assertTrue(OqlosPageDsl::validateRevisionParam('9') === 9, 'validateRevisionParam accepts a single nonzero digit');
+    assertTrue(OqlosPageDsl::validateRevisionParam('42') === 42, 'validateRevisionParam parses a canonical decimal revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('9999999') === 9999999, 'validateRevisionParam accepts the upper bound 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam('0') === null, 'validateRevisionParam rejects zero');
+    assertTrue(OqlosPageDsl::validateRevisionParam('-1') === null, 'validateRevisionParam rejects negative values');
+    assertTrue(OqlosPageDsl::validateRevisionParam('01') === null, 'validateRevisionParam rejects leading zeros');
+    assertTrue(OqlosPageDsl::validateRevisionParam('007') === null, 'validateRevisionParam rejects multi-digit leading zeros');
+    assertTrue(OqlosPageDsl::validateRevisionParam('10000000') === null, 'validateRevisionParam rejects values above 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam('1.5') === null, 'validateRevisionParam rejects decimal fractions');
+    assertTrue(OqlosPageDsl::validateRevisionParam('1e3') === null, 'validateRevisionParam rejects exponent notation');
+    assertTrue(OqlosPageDsl::validateRevisionParam('+7') === null, 'validateRevisionParam rejects an explicit plus sign');
+    assertTrue(OqlosPageDsl::validateRevisionParam('abc') === null, 'validateRevisionParam rejects alphabetic input');
+    assertTrue(OqlosPageDsl::validateRevisionParam('12a') === null, 'validateRevisionParam rejects trailing garbage');
+    assertTrue(OqlosPageDsl::validateRevisionParam(' 5') === null, 'validateRevisionParam rejects leading whitespace');
+    assertTrue(OqlosPageDsl::validateRevisionParam('5 ') === null, 'validateRevisionParam rejects trailing whitespace');
+    assertTrue(OqlosPageDsl::validateRevisionParam(' ') === null, 'validateRevisionParam rejects whitespace-only input');
+    assertTrue(OqlosPageDsl::validateRevisionParam("1\n") === null, 'validateRevisionParam rejects a trailing newline');
+    assertTrue(is_int(OqlosPageDsl::validateRevisionParam('15')) && OqlosPageDsl::validateRevisionParam('15') === 15, 'validateRevisionParam returns an int for a valid revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('9999999') === OqlosPageDsl::validateRevisionParam('9999999'), 'validateRevisionParam is deterministic across repeated calls');
+
     // 1c-bis. normalizeTitle: pure ASCII whitespace collapse + clean UTF-8 truncation
     assertTrue(OqlosRenderer::normalizeTitle('  Foo   bar ') === 'Foo bar', 'normalizeTitle collapses whitespace runs and trims both ends');
     assertTrue(OqlosRenderer::normalizeTitle(" Foo\t\tbar\n\r baz \v\f ") === 'Foo bar baz', 'normalizeTitle collapses every ASCII whitespace character to a single space');
