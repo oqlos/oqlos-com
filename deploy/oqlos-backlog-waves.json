@@ -607,6 +607,192 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 9,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-016",
+          "priority": "high",
+          "title": "Expose GET /?op=summary plain-text endpoint wired to OqlosRenderer::renderTextSummary()",
+          "description": "Add GET /?op=summary in app/public/index.php emitting text/plain; charset=utf-8 output from OqlosRenderer::renderTextSummary(OqlosPageDsl::current($storeFile)) with Cache-Control: public, max-age=60, list /?op=summary in OqlosPageDsl::openapiDocument(), and verify in tests/test_site.php.",
+          "acceptance_criteria": [
+            "GET /?op=summary returns HTTP 200 text/plain without HTML tags and includes enabled B2B packages.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/index.php",
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-017",
+          "priority": "normal",
+          "title": "Expose GET /?op=sitemap dynamic XML endpoint wired to OqlosPageDsl::exportSitemapXml()",
+          "description": "Add GET /?op=sitemap in app/public/index.php emitting application/xml; charset=utf-8 output from OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile)) with ETag/304 support, list /?op=sitemap in OqlosPageDsl::openapiDocument(), and assert in tests/test_site.php.",
+          "acceptance_criteria": [
+            "GET /?op=sitemap returns HTTP 200 application/xml with <urlset> and ETag header.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/public/index.php",
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 10,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-018",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::listRevisions() metadata helper and unit tests",
+          "description": "Add pure OqlosPageDsl::listRevisions(?string $storeFile): array in app/lib/OqlosPageDsl.php returning ordered revision summary rows (revision, schema, theme, updated_at, actor, note) without mutating disk state, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::listRevisions() returns accurate metadata rows across saved revisions.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-019",
+          "priority": "normal",
+          "title": "Add OqlosAuth::sanitizeReturnPath() open-redirect guard helper and tests",
+          "description": "Add OqlosAuth::sanitizeReturnPath(string $path): string in app/lib/OqlosAuth.php accepting only safe relative paths beginning with '/' (rejecting '//', schemes, newlines, empty strings) and assert malicious inputs normalize to '/' in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::sanitizeReturnPath() rejects external or protocol-relative URLs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 9,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-014",
+          "priority": "normal",
+          "title": "Add UserStore::findByReference(string $ref) B2B lookup helper and tests",
+          "description": "Add public function findByReference(string $ref): ?array in app/lib/UserStore.php looking up orders by payment_reference (case-sensitive exact match, empty ref returns null) with unit tests in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::findByReference() resolves matching proforma reference and returns null for unknown/empty refs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-015",
+          "priority": "normal",
+          "title": "Add UserAuth::sanitizePlanId() and sanitizeOrderId() validation unit tests",
+          "description": "Add strict UserAuth::sanitizePlanId(string $raw): string and UserAuth::sanitizeOrderId(string $raw): string helpers in app/lib/UserAuth.php and verify valid + traversal/XSS rejections in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserAuth::sanitizePlanId() and sanitizeOrderId() reject unsafe characters.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserAuth.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 10,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-016",
+          "priority": "normal",
+          "title": "Enrich user.oqlos.com ?op=healthz with packages_count and router_enabled telemetry",
+          "description": "Extend GET /api.php?op=healthz in app/public/api.php to include packages_count and router_enabled boolean without leaking secrets, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "GET /api.php?op=healthz includes packages_count >= 4 and boolean router_enabled.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 9,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-013",
+          "priority": "normal",
+          "title": "Add ChannelStore::listRecentOrders(int $limit) helper and tests",
+          "description": "Add ChannelStore::listRecentOrders(int $limit = 50): array in app/lib/ChannelStore.php with bounded positive limit and chronological descending ordering, tested in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::listRecentOrders() enforces bounded limit and descending created_at order.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-014",
+          "priority": "normal",
+          "title": "Add ChannelRouterClient::supportedEuCountries() helper and unit assertions",
+          "description": "Add ChannelRouterClient::supportedEuCountries(): array returning sorted EU-27 ISO-2 country codes in app/lib/ChannelRouterClient.php and assert count === 27 and PL/DE/FR membership in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::supportedEuCountries() returns 27 EU member codes and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelRouterClient.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 10,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-015",
+          "priority": "normal",
+          "title": "Use ChannelConfig::findPlan() in api.php?op=orders/create and add unit tests",
+          "description": "Simplify plan resolution in app/public/api.php (?op=orders/create) to call ChannelConfig::findPlan($planId) once PLF-010 helper exists, keeping identical 422 response on unknown plan and verifying in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "Unknown plan returns 422 and make test passes cleanly."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }

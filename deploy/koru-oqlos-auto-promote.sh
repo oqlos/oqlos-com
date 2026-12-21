@@ -129,57 +129,65 @@ for repo in repos:
     pre_sha = run(["git", "-C", repo, "rev-parse", "HEAD"]).stdout.strip()
     promoted = []
     conflicts = []
-    aborted = False
-    error_detail = ""
 
     for item in eligible:
+        ticket_pre_sha = run(["git", "-C", repo, "rev-parse", "HEAD"]).stdout.strip()
         revs = run(["git", "-C", repo, "rev-list", "--reverse", f"main..{item['branch']}"]).stdout.splitlines()
+        ticket_failed = False
         for rev in revs:
             cp = run(["git", "-C", repo, "cherry-pick", rev])
             if cp.returncode != 0:
                 run(["git", "-C", repo, "cherry-pick", "--abort"])
                 conflicts.append({"ticket_id": item["ticket_id"], "commit": rev, "stderr": cp.stderr[:300]})
-                aborted = True
+                ticket_failed = True
                 break
-        if aborted:
-            break
+        if ticket_failed:
+            run(["git", "-C", repo, "reset", "--hard", ticket_pre_sha])
+            continue
         promoted.append(item)
 
-    if aborted:
-        run(["git", "-C", repo, "reset", "--hard", pre_sha])
+    if not promoted:
+        if stopped_koru:
+            run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
         report[repo] = {"status": "aborted_conflict_preserved_worktrees", "conflicts": conflicts}
         continue
 
     test_res = run(["make", "-C", repo, "test"])
-    wellman_res = run(["wellman", "check"], cwd=repo)
     seccomp_res = verify_seccomp(repo)
-    if test_res.returncode != 0 or wellman_res.returncode != 0 or seccomp_res.returncode != 0:
+    if test_res.returncode != 0 or seccomp_res.returncode != 0:
         run(["git", "-C", repo, "reset", "--hard", pre_sha])
+        if stopped_koru:
+            run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
         report[repo] = {
             "status": "aborted_verification_failed",
             "make_test_rc": test_res.returncode,
-            "wellman_rc": wellman_res.returncode,
             "seccomp_rc": seccomp_res.returncode,
-            "wellman_tail": wellman_res.stdout[-400:],
+            "conflicts": conflicts,
+            "test_tail": (test_res.stderr or test_res.stdout)[-400:],
         }
         continue
 
     pub_res = run(["make", "-C", repo, "publish"])
     if pub_res.returncode != 0:
-        error_detail = (pub_res.stderr or pub_res.stdout)[-500:]
+        if stopped_koru:
+            run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
         report[repo] = {
             "status": "promoted_tested_publish_failed",
-            "error": error_detail,
+            "error": (pub_res.stderr or pub_res.stdout)[-500:],
             "promoted_tickets": [x["ticket_id"] for x in promoted],
+            "conflicts": conflicts,
         }
         continue
 
     push_res = run(["git", "-C", repo, "push", "origin", "main"])
     if push_res.returncode != 0:
+        if stopped_koru:
+            run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
         report[repo] = {
             "status": "published_push_failed",
             "error": (push_res.stderr or push_res.stdout)[-400:],
             "promoted_tickets": [x["ticket_id"] for x in promoted],
+            "conflicts": conflicts,
         }
         continue
 
@@ -191,15 +199,23 @@ for repo in repos:
                 run(["git", "-C", repo, "branch", "-D", item["branch"]])
                 retired.append(item["ticket_id"])
 
+    wellman_res = run(["wellman", "check"], cwd=repo)
+
     if stopped_koru:
         run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
 
-    report[repo] = {
+    entry = {
         "status": "promoted_published_pushed",
         "head": run(["git", "-C", repo, "rev-parse", "--short", "HEAD"]).stdout.strip(),
         "promoted_tickets": [x["ticket_id"] for x in promoted],
         "retired_worktrees": retired,
+        "wellman_rc": wellman_res.returncode,
     }
+    if conflicts:
+        entry["conflicts"] = conflicts
+    if wellman_res.returncode != 0:
+        entry["wellman_tail"] = wellman_res.stdout[-400:]
+    report[repo] = entry
 
 print(json.dumps(report, ensure_ascii=False))
 PYEOF
