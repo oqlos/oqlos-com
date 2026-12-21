@@ -11,6 +11,7 @@ final class OqlosPageDsl
 {
     public const SCHEMA = 'dsllm.oqlos-page/2';
     public const LEGACY_SCHEMA = 'dsllm.oqlos-page/1';
+    public const CATALOG_SCHEMA = 'oqlos.catalog/v1';
     public const THEMES = ['dark', 'light', 'compact'];
     public const SECTION_IDS = ['ecosystem', 'offer', 'hardware', 'quickstart', 'architecture'];
 
@@ -112,6 +113,42 @@ final class OqlosPageDsl
             }
         }
         return null;
+    }
+
+    /**
+     * Canonical, side-effect-free export of a page DSL profile as
+     * oqlos.catalog/v1 metadata.
+     *
+     * Returns an array shaped as:
+     *  - schema: the constant 'oqlos.catalog/v1';
+     *  - revision: the profile revision as int (0 when absent);
+     *  - profile_schema: schema of the source profile;
+     *  - domain: the constant 'oqlos.com';
+     *  - currency: the constant 'PLN';
+     *  - packages: the enabled B2B packages in original order; disabled
+     *    packages and non-array entries are skipped.
+     *
+     * The profile is never mutated and the export is deterministic.
+     */
+    public static function exportCatalogJson(array $profile): array
+    {
+        $enabledPackages = [];
+        $packages = $profile['packages'] ?? null;
+        if (is_array($packages)) {
+            foreach ($packages as $package) {
+                if (is_array($package) && (bool)($package['enabled'] ?? true)) {
+                    $enabledPackages[] = $package;
+                }
+            }
+        }
+        return [
+            'schema' => self::CATALOG_SCHEMA,
+            'revision' => (int)($profile['revision'] ?? 0),
+            'profile_schema' => (string)($profile['schema'] ?? self::SCHEMA),
+            'domain' => 'oqlos.com',
+            'currency' => 'PLN',
+            'packages' => $enabledPackages,
+        ];
     }
 
     /**

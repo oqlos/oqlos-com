@@ -97,6 +97,50 @@ try {
     assertTrue($findDisabledProfile === $findBefore, 'findPackage never mutates the profile');
     assertTrue(OqlosPageDsl::findPackage($validated, 'oqlos-hardware-rig') === $foundRig, 'findPackage is deterministic across repeated calls');
 
+    // 1b. exportCatalogJson: canonical oqlos.catalog/v1 export of enabled B2B packages
+    $catalog = OqlosPageDsl::exportCatalogJson($validated);
+    assertTrue(
+        array_keys($catalog) === ['schema', 'revision', 'profile_schema', 'domain', 'currency', 'packages'],
+        'exportCatalogJson exposes exactly schema, revision, profile_schema, domain, currency and packages'
+    );
+    assertTrue($catalog['schema'] === 'oqlos.catalog/v1', 'exportCatalogJson stamps the oqlos.catalog/v1 catalog schema');
+    assertTrue($catalog['revision'] === 1, 'exportCatalogJson carries the profile revision');
+    assertTrue($catalog['profile_schema'] === 'dsllm.oqlos-page/2', 'exportCatalogJson exposes the source profile schema');
+    assertTrue($catalog['domain'] === 'oqlos.com', 'exportCatalogJson pins the oqlos.com domain');
+    assertTrue($catalog['currency'] === 'PLN', 'exportCatalogJson pins the PLN currency');
+    assertTrue(count($catalog['packages']) === 4, 'exportCatalogJson exports all enabled default packages');
+    assertTrue(
+        array_column($catalog['packages'], 'id') === array_column($validated['packages'], 'id'),
+        'exportCatalogJson preserves the source package order'
+    );
+    $catalogDisabled = $validated;
+    $catalogDisabled['revision'] = 9;
+    $catalogDisabled['packages'][0]['enabled'] = false;
+    $catalogDisabled['packages'][] = 'not-a-package';
+    $catalogSnapshot = $catalogDisabled;
+    $catalogPartial = OqlosPageDsl::exportCatalogJson($catalogDisabled);
+    assertTrue(
+        $catalogPartial['revision'] === 9 && count($catalogPartial['packages']) === 3,
+        'exportCatalogJson tracks the profile revision and skips disabled and malformed packages'
+    );
+    assertTrue(
+        !in_array('oqlos-lab-start', array_column($catalogPartial['packages'], 'id'), true),
+        'exportCatalogJson omits the disabled package id'
+    );
+    assertTrue($catalogDisabled === $catalogSnapshot, 'exportCatalogJson never mutates the profile');
+    assertTrue(OqlosPageDsl::exportCatalogJson($validated) === $catalog, 'exportCatalogJson is deterministic across repeated calls');
+    assertTrue(
+        OqlosPageDsl::exportCatalogJson([]) === [
+            'schema' => OqlosPageDsl::CATALOG_SCHEMA,
+            'revision' => 0,
+            'profile_schema' => OqlosPageDsl::SCHEMA,
+            'domain' => 'oqlos.com',
+            'currency' => 'PLN',
+            'packages' => [],
+        ],
+        'exportCatalogJson of an empty profile yields revision 0, no packages and canonical metadata'
+    );
+
     // 2. Deterministic NL -> DSL propose (theme, section, price, featured, title)
     $proposed = OqlosPageDsl::propose(
         "motyw jasny\nukryj hardware\nzmień cenę oqlos-hardware-rig na 8 400 PLN\nwyróżnij oqlos-dsllm-studio\ntytuł: Nowy nagłówek OqlOS",
