@@ -121,6 +121,52 @@ try {
     }
     assertTrue($tamperCaught, 'tampered SHA-256 store rejected with 409');
 
+    // 3a. listRevisions: pure ordered revision summaries (revision, schema, theme, updated_at, actor, note)
+    $storeBytesBefore = (string)file_get_contents($storeFile);
+    $storeMtimeBefore = filemtime($storeFile);
+    $revRows = OqlosPageDsl::listRevisions($storeFile);
+    assertTrue(is_array($revRows) && count($revRows) === 3, 'listRevisions returns all three stored revisions');
+    assertTrue(array_column($revRows, 'revision') === [3, 2, 1], 'listRevisions orders rows newest-first');
+    assertTrue(
+        array_keys($revRows[0]) === ['revision', 'schema', 'theme', 'updated_at', 'actor', 'note'],
+        'listRevisions rows expose exactly revision, schema, theme, updated_at, actor and note'
+    );
+    foreach ($revRows as $revRow) {
+        assertTrue($revRow['schema'] === 'dsllm.oqlos-page/2', 'listRevisions exposes dsllm.oqlos-page/2 schema for revision ' . $revRow['revision']);
+    }
+    assertTrue(
+        $revRows[0]['theme'] === 'dark' && $revRows[1]['theme'] === 'light' && $revRows[2]['theme'] === 'dark',
+        'listRevisions exposes per-revision themes (rollback dark, proposal light, base dark)'
+    );
+    $rev2Row = $revRows[1];
+    assertTrue(
+        is_string($rev2Row['updated_at']) && $rev2Row['updated_at'] !== '',
+        'listRevisions exposes the updated_at timestamp of the stored revision'
+    );
+    assertTrue(
+        is_string($rev2Row['actor']) && $rev2Row['actor'] !== ''
+            && is_string($rev2Row['note']) && $rev2Row['note'] !== '',
+        'listRevisions exposes non-empty actor and note of the stored revision'
+    );
+    assertTrue(
+        [$rev2Row['actor'], $rev2Row['note']] === ['tester', 'Switch to light + pricing']
+            || [$rev2Row['actor'], $rev2Row['note']] === ['Switch to light + pricing', 'tester'],
+        'listRevisions surfaces the stored actor and note values of revision 2'
+    );
+    clearstatcache(true, $storeFile);
+    assertTrue((string)file_get_contents($storeFile) === $storeBytesBefore, 'listRevisions does not rewrite the store file');
+    assertTrue(filemtime($storeFile) === $storeMtimeBefore, 'listRevisions keeps the store file mtime untouched');
+    $missingStore = $tmpDir . '/missing-versions.json';
+    assertTrue(OqlosPageDsl::listRevisions(null) === [], 'listRevisions of a null store returns an empty list');
+    assertTrue(OqlosPageDsl::listRevisions('') === [], 'listRevisions of an empty store path returns an empty list');
+    assertTrue(OqlosPageDsl::listRevisions($missingStore) === [], 'listRevisions of a missing store returns an empty list');
+    assertTrue(!file_exists($missingStore), 'listRevisions never creates a missing store file');
+    assertTrue(OqlosPageDsl::listRevisions($storeFile) === $revRows, 'listRevisions is deterministic across repeated calls');
+    assertTrue(
+        array_column(OqlosPageDsl::history($storeFile), 'revision') === array_column($revRows, 'revision'),
+        'listRevisions revision ordering matches history()'
+    );
+
     // 3b. diffRevisions: changed top-level keys, theme delta, enabled package changes
     $diffBase = OqlosPageDsl::defaultProfile();
     $diffNext = $diffBase;

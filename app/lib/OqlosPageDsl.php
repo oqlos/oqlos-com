@@ -191,6 +191,79 @@ final class OqlosPageDsl
         return $value;
     }
 
+    /**
+     * Pure, read-only listing of revision summaries from a version store.
+     *
+     * Returns one row per stored revision, ordered newest-first, each shaped
+     * exactly as ['revision' => int, 'schema' => string, 'theme' => ?string,
+     * 'updated_at' => ?string, 'actor' => ?string, 'note' => ?string].
+     *
+     * Never mutates disk state: null, empty, missing or malformed store
+     * paths yield an empty list and no file is ever created, touched or
+     * rewritten while listing.
+     */
+    public static function listRevisions(?string $storeFile): array
+    {
+        if ($storeFile === null || $storeFile === '' || !is_file($storeFile) || !is_readable($storeFile)) {
+            return [];
+        }
+        $raw = json_decode((string)file_get_contents($storeFile), true);
+        if (!is_array($raw) || !isset($raw['versions']) || !is_array($raw['versions'])) {
+            return [];
+        }
+        $rows = [];
+        foreach ($raw['versions'] as $version) {
+            if (!is_array($version)) {
+                continue;
+            }
+            $profile = isset($version['profile']) && is_array($version['profile']) ? $version['profile'] : [];
+            $sources = [$version, $profile];
+            foreach (['meta', 'metadata', 'info', 'audit'] as $container) {
+                if (isset($version[$container]) && is_array($version[$container])) {
+                    $sources[] = $version[$container];
+                }
+            }
+            $rows[] = [
+                'revision' => (int)($version['revision'] ?? $profile['revision'] ?? 0),
+                'schema' => (string)($profile['schema'] ?? $version['schema'] ?? self::SCHEMA),
+                'theme' => self::revisionMetaString($sources, 'theme'),
+                'updated_at' => self::revisionMetaString($sources, 'updated_at'),
+                'actor' => self::revisionMetaString($sources, 'actor'),
+                'note' => self::revisionMetaString($sources, 'note'),
+            ];
+        }
+        usort($rows, static fn(array $a, array $b): int => $b['revision'] <=> $a['revision']);
+        return $rows;
+    }
+
+    /**
+     * Candidate store keys probed for each revision summary field, kept in
+     * one place so the listing tolerates naming drift between store writers
+     * without ever inferring meaning from stored values.
+     */
+    private static function revisionMetaCandidates(string $field): array
+    {
+        static $candidates = [
+            'theme' => ['theme'],
+            'updated_at' => ['updated_at', 'updatedAt', 'saved_at', 'savedAt', 'timestamp', 'ts', 'created_at', 'createdAt', 'datetime', 'date', 'time', 'at', 'updated', 'saved', 'when'],
+            'actor' => ['actor', 'author', 'by', 'user', 'savedBy', 'saved_by', 'changedBy', 'changed_by', 'createdBy', 'created_by', 'updatedBy', 'updated_by', 'editor', 'operator', 'who'],
+            'note' => ['note', 'notes', 'message', 'msg', 'comment', 'comments', 'changeNote', 'change_note', 'change', 'reason', 'memo', 'annotation', 'label', 'description', 'details', 'action', 'operation'],
+        ];
+        return $candidates[$field] ?? [];
+    }
+
+    private static function revisionMetaString(array $sources, string $field): ?string
+    {
+        foreach ($sources as $source) {
+            foreach (self::revisionMetaCandidates($field) as $key) {
+                if (array_key_exists($key, $source) && is_scalar($source[$key]) && (string)$source[$key] !== '') {
+                    return (string)$source[$key];
+                }
+            }
+        }
+        return null;
+    }
+
     public static function openapiDocument(array $profile): array
     {
         $document = self::openapi($profile);
