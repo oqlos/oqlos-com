@@ -66,7 +66,8 @@ elif [ -n "${SELECTED_REPO}" ] && [ -x "${KORU_PINNED}" ]; then
     SUBLLM_ENV_FILE="/home/tom/github/subactor/subllm/.env" \
     SUBLLM_CREDENTIAL_SOURCE="shared" \
     SUBLLM_HEALTH_STATE_FILE="/home/tom/.local/state/subllm/central-shared-credentials-194-health.json" \
-    SUBLLM_PROVIDER_ORDER="zai" \
+    SUBLLM_POLICY_FILE="/home/tom/.config/subactor/coding-agent-subllm-oqllm-zai-20261218.toml" \
+    SUBLLM_PROVIDER_ORDER="oqllm,zai" \
     SUBLLM_ATTEMPT_TIMEOUT_SECONDS=180 \
     SUBLLM_SLOW_RESPONSE_SECONDS=90 \
     PYTHONDONTWRITEBYTECODE=1 \
