@@ -31,6 +31,23 @@ final class OqlosAuth
         ];
     }
 
+    /**
+     * Pure case-insensitive allowlist check against cfg allowed_emails/admin_emails.
+     */
+    public static function isAllowedEmail(string $email, array $cfg): bool
+    {
+        $needle = strtolower(trim($email));
+        if ($needle === '') {
+            return false;
+        }
+        foreach (array_merge((array)($cfg['allowed_emails'] ?? []), (array)($cfg['admin_emails'] ?? [])) as $candidate) {
+            if (is_string($candidate) && hash_equals($needle, strtolower(trim($candidate)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function startSession(): void
     {
         if (session_status() === PHP_SESSION_ACTIVE) {

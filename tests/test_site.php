@@ -359,6 +359,33 @@ try {
         'renderRobotsTxt never emits injected lines or control characters'
     );
 
+    // 3d. OqlosAuth::isAllowedEmail: pure case-insensitive matching over allowed_emails + admin_emails
+    $emailCfg = [
+        'allowed_emails' => ['info@prototypowanie.pl', 'Tom@Sapletta.com'],
+        'admin_emails' => ['ADMIN@oqlos.com'],
+    ];
+    assertTrue(OqlosAuth::isAllowedEmail('info@prototypowanie.pl', $emailCfg), 'isAllowedEmail matches an exact allowed_emails entry');
+    assertTrue(OqlosAuth::isAllowedEmail('INFO@PROTOTYPOWANIE.PL', $emailCfg), 'isAllowedEmail matches the input case-insensitively');
+    assertTrue(OqlosAuth::isAllowedEmail('  tom@sapletta.com  ', $emailCfg), 'isAllowedEmail trims whitespace around the input');
+    assertTrue(OqlosAuth::isAllowedEmail('TOM@SAPLETTA.COM', $emailCfg), 'isAllowedEmail matches mixed-case allowlist entries');
+    assertTrue(OqlosAuth::isAllowedEmail('admin@oqlos.com', $emailCfg), 'isAllowedEmail also matches admin_emails entries');
+    assertTrue(!OqlosAuth::isAllowedEmail('evil@example.com', $emailCfg), 'isAllowedEmail rejects addresses outside both allowlists');
+    assertTrue(!OqlosAuth::isAllowedEmail('info@prototypowanie.pl.attacker.example', $emailCfg), 'isAllowedEmail requires a full address match');
+    assertTrue(!OqlosAuth::isAllowedEmail('', $emailCfg), 'isAllowedEmail rejects an empty email');
+    assertTrue(!OqlosAuth::isAllowedEmail('   ', $emailCfg), 'isAllowedEmail rejects a whitespace-only email');
+    assertTrue(OqlosAuth::isAllowedEmail('info@prototypowanie.pl', ['allowed_emails' => ['INFO@PROTOTYPOWANIE.PL']]), 'isAllowedEmail lowercases stored allowlist entries');
+    assertTrue(OqlosAuth::isAllowedEmail('x@oqlos.com', ['admin_emails' => ['x@oqlos.com']]), 'isAllowedEmail works with only admin_emails configured');
+    assertTrue(OqlosAuth::isAllowedEmail('info@prototypowanie.pl', ['allowed_emails' => [null, 42, 'info@prototypowanie.pl']]), 'isAllowedEmail ignores non-string allowlist entries');
+    assertTrue(!OqlosAuth::isAllowedEmail('info@prototypowanie.pl', []), 'isAllowedEmail returns false for an empty cfg');
+    assertTrue(!OqlosAuth::isAllowedEmail('info@prototypowanie.pl', ['allowed_emails' => []]), 'isAllowedEmail returns false for an empty allowlist');
+    $emailCfgBefore = $emailCfg;
+    OqlosAuth::isAllowedEmail('INFO@PROTOTYPOWANIE.PL', $emailCfg);
+    assertTrue($emailCfg === $emailCfgBefore, 'isAllowedEmail never mutates the passed cfg');
+    assertTrue(
+        OqlosAuth::isAllowedEmail('info@prototypowanie.pl', $emailCfg) === OqlosAuth::isAllowedEmail('info@prototypowanie.pl', $emailCfg),
+        'isAllowedEmail is deterministic across repeated calls'
+    );
+
     // 4. HTML renderer, B2B offer cards, SEO tags & XSS escaping
     $xssDraft = $validated;
     $xssDraft['hero']['title'] = '<script>alert(1)</script>OqlOS';
