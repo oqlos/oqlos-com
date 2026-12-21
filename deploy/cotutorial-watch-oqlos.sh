@@ -45,10 +45,8 @@ except Exception:
 
 if [ "${TRIGGERS_COUNT}" -gt 0 ]; then
   HOUR_BUCKET="$(date -u +%Y%m%d%H)"
-  PAYLOAD_JSON="$(cat <<'EOF'
-{"command":"python3 /home/tom/github/wellmanifest/plesk/tools/check_projects.py --projects /home/tom/github/oqlos/oqlos-com/infra/deploy --origin-ip 217.160.250.222 && python3 /home/tom/github/wellmanifest/plesk/tools/check_projects.py --projects /home/tom/github/oqlos/user/infra/deploy --origin-ip 217.160.250.222 && python3 /home/tom/github/wellmanifest/plesk/tools/check_projects.py --projects /home/tom/github/oqlos/pay/infra/deploy --origin-ip 217.160.250.222","timeout":60}
-EOF
-)"
+  ALERT_CMD='python3 /home/tom/github/wellmanifest/plesk/tools/check_projects.py --projects /home/tom/github/oqlos/oqlos-com/infra/deploy --origin-ip 217.160.250.222 && python3 /home/tom/github/wellmanifest/plesk/tools/check_projects.py --projects /home/tom/github/oqlos/user/infra/deploy --origin-ip 217.160.250.222 && curl -4 --max-time 8 -sf https://pay.oqlos.com/api.php?op=healthz | grep -q "\"ok\":true" && hdr=$(curl -4 --max-time 8 -sI https://pay.oqlos.com/) && echo "$hdr" | grep -qi "^HTTP/.* 401" && echo "$hdr" | grep -qi "^content-security-policy:" && echo "$hdr" | grep -qi "^strict-transport-security:" && curl -4 --max-time 8 -sf https://api.prototypowanie.pl/api.php?op=company/providers | grep -q "mf_wykaz"'
+  PAYLOAD_JSON="$(python3 -c 'import json,sys; print(json.dumps({"command":sys.argv[1],"timeout":60}))' "${ALERT_CMD}")"
   PYTHONPATH="${COTUTORIAL_ROOT}/src" "${COTUTORIAL_ROOT}/.venv/bin/python" -m cotutorial.queue_cli \
     --db "${QUEUE_DB}" enqueue \
     --queue "live:oqlos" \

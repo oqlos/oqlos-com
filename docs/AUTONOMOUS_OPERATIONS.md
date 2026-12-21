@@ -61,12 +61,25 @@ Aktywna produkcyjna brama API (`cotutorial 0.9.0`, OpenAPI 3.1.0):
 
 ---
 
-## 3. Ciągły zegar kontrolny `cotutorial-oqlos-watch.timer` (co 15 min)
+## 3. Ciągłe zegary kontrolne: `cotutorial-oqlos-watch.timer` (15 min) + `cotutorial-oqlos-autonomy.timer` (60 min)
 
+### Watch 15-minutowy (`cotutorial-oqlos-watch.timer`)
 - Skrypt: [`deploy/cotutorial-watch-oqlos.sh`](../deploy/cotutorial-watch-oqlos.sh)
 - Jednostki systemd user: `cotutorial-oqlos-watch.timer` / `cotutorial-oqlos-watch.service`
 - Logi UriBus: `.subactor/recovery/cotutorial-oqlos-watch.jsonl` (gitignored).
-- Przy wykryciu alertu (`triggers_fired > 0`) skrypt automatycznie wrzuca zdeduplikowane zadanie naprawczo-diagnostyczne do kolejki `live:oqlos` (`oqlos-watch-alert-<YYYYMMDDHH>`).
+- Przy wykryciu alertu (`triggers_fired > 0`) skrypt automatycznie wrzuca zdeduplikowane zadanie naprawczo-diagnostyczne do kolejki `live:oqlos` (`oqlos-watch-alert-<YYYYMMDDHH>`), obejmujące `oqlos-com`, `user`, `api.prototypowanie.pl` oraz weryfikację `pay.oqlos.com` (`healthz -> 200` + brama `GET / -> 401` z nagłówkami `Content-Security-Policy` i `Strict-Transport-Security`).
+
+### Godzinowy cykl autonomiczny (`cotutorial-oqlos-autonomy.timer`)
+- Skrypt: [`deploy/cotutorial-autonomy-cycle.sh`](../deploy/cotutorial-autonomy-cycle.sh)
+- Jednostki systemd user: `cotutorial-oqlos-autonomy.timer` / `cotutorial-oqlos-autonomy.service`
+- Co godzinę wykonuje pełny cykl wielokanałowy:
+  1. Higiena kolejki `live:oqlos` (`cotutorial.queue_cli recover` + `prune --older-than-seconds 604800 --max-keep 500`).
+  2. Zlecenie godzinowego pakietu przez `CLI` i `inbox/` ([`deploy/enqueue-autonomous-tasks.sh`](../deploy/enqueue-autonomous-tasks.sh)).
+  3. Zdalny impuls `POST https://api.cotutorial.com/v1/watch/tick` po stronie publicznej.
+  4. Sonda MCP `POST https://api.cotutorial.com/mcp` (`tools/list`).
+  5. Zlecenie `willman://operation/fleet_diagnose/v1` na lokalnym hubie `http://127.0.0.1:8780` (`--enqueue-only`, nieblokujące gdy hub jest niedostępny).
+  6. Raz dziennie (w UTC) test przeglądarkowy `cotutorial runs --browser-url https://user.oqlos.com/`.
+  7. Zapis zbiorczego pokwitowania w `.subactor/recovery/autonomy-cycle-status.json`.
 
 ---
 
