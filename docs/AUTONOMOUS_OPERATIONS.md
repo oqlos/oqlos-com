@@ -75,11 +75,14 @@ Aktywna produkcyjna brama API (`cotutorial 0.9.0`, OpenAPI 3.1.0):
 - Co godzinę wykonuje pełny cykl wielokanałowy:
   1. Higiena kolejki `live:oqlos` (`cotutorial.queue_cli recover` + `prune --older-than-seconds 604800 --max-keep 500`).
   2. Zlecenie godzinowego pakietu przez `CLI` i `inbox/` ([`deploy/enqueue-autonomous-tasks.sh`](../deploy/enqueue-autonomous-tasks.sh)).
-  3. Zdalny impuls `POST https://api.cotutorial.com/v1/watch/tick` po stronie publicznej.
+  3. Zdalny impuls `POST https://api.cotutorial.com/v1/watch/tick` dla pełnego zestawu 10 sensorów (`tls_targets`: 5 hostów TLS + `http_targets`: 5 endpointów HTTPS `oqlos.com`, `admin.oqlos.com`, `user.oqlos.com`, `pay.oqlos.com`, `api.prototypowanie.pl`); przy alercie automatyczne zlecenie zadania naprawczego `oqlos-remote-watch-alert-<YYYYMMDDHH>` do kolejki `live:oqlos`.
   4. Sonda MCP `POST https://api.cotutorial.com/mcp` (`tools/list`).
-  5. Zlecenie `willman://operation/fleet_diagnose/v1` na lokalnym hubie `http://127.0.0.1:8780` (`--enqueue-only`, nieblokujące gdy hub jest niedostępny).
+  5. Zlecenie `willman://operation/fleet_diagnose/v1` równolegle dla repozytoriów `/home/tom/github/oqlos/oqlos-com` i `/home/tom/github/oqlos/user` na lokalnym hubie `http://127.0.0.1:8780` (`--enqueue-only`, nieblokujące gdy hub jest niedostępny).
   6. Raz dziennie (w UTC) test przeglądarkowy `cotutorial runs --browser-url https://user.oqlos.com/`.
   7. Zapis zbiorczego pokwitowania w `.subactor/recovery/autonomy-cycle-status.json`.
+
+### Zunifikowany przepływ checkoutu (`user.oqlos.com -> api.prototypowanie.pl -> pay.oqlos.com`)
+- Zamówienie online utworzone w `user.oqlos.com` (`PayClient::createSession()`) podpisuje żądanie `POST https://api.prototypowanie.pl/api.php?op=intents/create` kanałem HMAC `user-oqlos-com` i przekierowuje klienta na `https://pay.oqlos.com/?intent=rpay_...&order=ord_...&plan=...`, gdzie kanał prezentuje przekazaną intencję i dobiera plan.
 
 ---
 
