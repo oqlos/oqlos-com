@@ -9,9 +9,19 @@ namespace Oqlos\Site;
  */
 final class OqlosRenderer
 {
-    private static function h(string $value): string
+    /**
+     * Pure HTML escaping: encodes double/single quotes, angle brackets and
+     * ampersands, substituting invalid UTF-8 byte sequences (never returns
+     * an empty string for malformed input).
+     */
+    public static function escapeHtml(string $value): string
     {
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    private static function h(string $value): string
+    {
+        return self::escapeHtml($value);
     }
 
     private static function t(string $value): string

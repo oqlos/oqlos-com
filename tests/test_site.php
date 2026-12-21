@@ -409,6 +409,35 @@ try {
         'profileDigest changes when the profile content changes'
     );
 
+    // 3f. escapeHtml: pure HTML escaping helper (ENT_QUOTES | ENT_SUBSTITUTE, UTF-8)
+    assertTrue(OqlosRenderer::escapeHtml('') === '', 'escapeHtml returns an empty string for empty input');
+    assertTrue(
+        OqlosRenderer::escapeHtml('Zwykły tekst ąęć — bez znaków specjalnych') === 'Zwykły tekst ąęć — bez znaków specjalnych',
+        'escapeHtml leaves plain UTF-8 text untouched'
+    );
+    assertTrue(
+        OqlosRenderer::escapeHtml('<script>alert(1)</script>OqlOS') === '&lt;script&gt;alert(1)&lt;/script&gt;OqlOS',
+        'escapeHtml neutralizes script tag injection'
+    );
+    assertTrue(OqlosRenderer::escapeHtml('a"b') === 'a&quot;b', 'escapeHtml encodes double quotes');
+    assertTrue(OqlosRenderer::escapeHtml("a'b") === 'a&#039;b', 'escapeHtml encodes single quotes');
+    assertTrue(OqlosRenderer::escapeHtml('Tom & Jerry') === 'Tom &amp; Jerry', 'escapeHtml encodes ampersands');
+    assertTrue(
+        OqlosRenderer::escapeHtml('"><img src=x onerror=alert(1)>') === '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;',
+        'escapeHtml neutralizes attribute breakout and event handler injection'
+    );
+    assertTrue(
+        OqlosRenderer::escapeHtml("\xC3\x28") === "\u{FFFD}(",
+        'escapeHtml substitutes invalid UTF-8 sequences instead of returning an empty string'
+    );
+    $escInput = '<a href="https://oqlos.com/">OqlOS &raquo;</a>';
+    $escOnce = OqlosRenderer::escapeHtml($escInput);
+    assertTrue(
+        $escOnce === '&lt;a href=&quot;https://oqlos.com/&quot;&gt;OqlOS &amp;raquo;&lt;/a&gt;'
+            && OqlosRenderer::escapeHtml($escInput) === $escOnce,
+        'escapeHtml is deterministic and escapes quotes, tags and entities in one pass'
+    );
+
     // 4. HTML renderer, B2B offer cards, SEO tags & XSS escaping
     $xssDraft = $validated;
     $xssDraft['hero']['title'] = '<script>alert(1)</script>OqlOS';
