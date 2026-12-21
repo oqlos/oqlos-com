@@ -97,9 +97,11 @@ ADM_HDRS="$(curl -4 --max-time 10 -sfI https://admin.oqlos.com/ | tr -d '\r')"
 printf '%s\n' "${ADM_HDRS}" | sed -n '1,6p'
 printf '%s\n' "${ADM_HDRS}" | grep -qi '^content-security-policy:'
 printf '%s\n' "${ADM_HDRS}" | grep -qi '^strict-transport-security:'
-echo "CSP + HSTS verified on https://admin.oqlos.com/"
+printf '%s\n' "${ADM_HDRS}" | grep -qi '^x-robots-tag:.*noindex'
+echo "CSP + HSTS + X-Robots-Tag verified on https://admin.oqlos.com/"
 curl -4 --max-time 10 -sf https://admin.oqlos.com/api.php?op=healthz
 echo ""
+curl -4 --max-time 10 -sf https://admin.oqlos.com/api.php?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0' and '/api.php?op=config' in d.get('paths',{}); print('admin openapi:', d['openapi'])"
 ADMIN_UNAUTH="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' https://admin.oqlos.com/api.php?op=config)"
 test "${ADMIN_UNAUTH}" = "401"
 echo "admin.oqlos.com unauth config -> HTTP ${ADMIN_UNAUTH}"

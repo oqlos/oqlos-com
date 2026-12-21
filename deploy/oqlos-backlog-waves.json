@@ -421,6 +421,192 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 7,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-012",
+          "priority": "high",
+          "title": "Add GET /?op=legal&doc=... legal document metadata & sanitized reader endpoint",
+          "description": "Extend app/public/index.php with ?op=legal&doc=privacy|terms|sla|dpa returning safe allowlisted legal HTML (or ?format=json returning doc metadata & byte size), reject unknown doc names with 404, list /?op=legal in OqlosPageDsl::openapiDocument(), and verify in tests/test_site.php.",
+          "acceptance_criteria": [
+            "Allowlisted legal docs return 200 and path-traversal or unknown names return 404.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/index.php",
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-013",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::exportSitemapXml() generator helper and unit assertions",
+          "description": "Add OqlosPageDsl::exportSitemapXml(array $profile): string in app/lib/OqlosPageDsl.php producing XML sitemap URL entries for https://<domain>/ and legal documents, with deterministic output assertions in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::exportSitemapXml() emits valid UTF-8 sitemap XML covering root and legal URLs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 8,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-014",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::renderTextSummary() plain-text CLI/LLM summary helper",
+          "description": "Add OqlosRenderer::renderTextSummary(array $profile): string formatting brand domain, tagline, and enabled packages with PLN prices as plain UTF-8 text without HTML tags, verified via unit tests in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::renderTextSummary() strips HTML, preserves enabled packages, and passes make test."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-015",
+          "priority": "normal",
+          "title": "Enrich Admin Studio ?op=healthz with active revision and uptime_check telemetry",
+          "description": "Update app/admin/api.php ?op=healthz to include revision (from OqlosPageDsl::current($storeFile)['revision']) and uptime_check: true, matching public healthz parity, and assert in tests/test_site.php.",
+          "acceptance_criteria": [
+            "admin/api.php?op=healthz returns revision and uptime_check: true.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/admin/api.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 7,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-011",
+          "priority": "normal",
+          "title": "Add UserStore::listEvents(string $orderId) audit trail helper and tests",
+          "description": "Add public function listEvents(string $orderId): array in app/lib/UserStore.php returning chronological order_events rows with decoded detail JSON, and verify event ordering in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::listEvents() returns created/proforma/paid events in chronological order.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-012",
+          "priority": "normal",
+          "title": "Expose GET /api.php?op=security (RFC 9116) on user.oqlos.com",
+          "description": "Add public GET /api.php?op=security in app/public/api.php emitting RFC 9116 text/plain with Contact: mailto:security@oqlos.com and document it in ?op=openapi, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "GET /api.php?op=security returns HTTP 200 text/plain without breaking 401 auth gates.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 8,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-013",
+          "priority": "normal",
+          "title": "Add UserCatalog::summarizePackages() pricing stats helper and tests",
+          "description": "Add UserCatalog::summarizePackages(array $packages): array returning total/priced/quote_only counts and min/max net_minor prices for B2B catalog validation, and test in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserCatalog::summarizePackages() accurately calculates package counts and price bounds.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserCatalog.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 7,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-010",
+          "priority": "normal",
+          "title": "Add ChannelConfig::findPlan(string $planId) lookup helper and unit tests",
+          "description": "Add ChannelConfig::findPlan(string $planId): ?array in app/lib/ChannelConfig.php and assert exact match and unknown plan null return in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelConfig::findPlan() resolves configured plans and returns null on unknown ids.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelConfig.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-011",
+          "priority": "normal",
+          "title": "Add ChannelRenderer::renderReceiptHtml() printable receipt with XSS escaping",
+          "description": "Add ChannelRenderer::renderReceiptHtml(array $receipt): string formatting oqlos.pay-receipt/v1 into safe HTML with htmlspecialchars escaping and noindex meta, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRenderer::renderReceiptHtml() renders receipt details and neutralizes XSS payloads.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelRenderer.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 8,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-012",
+          "priority": "normal",
+          "title": "Include configured plans_count and schema telemetry in pay.oqlos.com ?op=healthz",
+          "description": "Extend GET /api.php?op=healthz in app/public/api.php to include plans_count: count(ChannelConfig::plans()) and schema: 'oqlos.pay-channel/v1', and assert both fields in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "GET /api.php?op=healthz returns plans_count >= 4 and schema oqlos.pay-channel/v1.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }
