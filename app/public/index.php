@@ -117,6 +117,8 @@ try {
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: no-referrer');
     header('X-Frame-Options: DENY');
+    header('Link: </?op=openapi>; rel="service-desc"');
+    header('Link: </llms.txt>; rel="alternate"; type="text/plain"');
     echo OqlosRenderer::render(OqlosPageDsl::current($storeFile));
 } catch (\Throwable $e) {
     $code = $e->getCode();

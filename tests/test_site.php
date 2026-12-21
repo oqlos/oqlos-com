@@ -206,6 +206,8 @@ try {
             $pubHdrs = strtolower(implode("\n", $http_response_header ?? []));
             assertTrue(str_contains($pubHdrs, 'content-security-policy:'), 'public home emits CSP header');
             assertTrue(str_contains($pubHdrs, 'x-frame-options: deny'), 'public home emits X-Frame-Options: DENY');
+            assertTrue(str_contains($pubHdrs, 'link: </?op=openapi>; rel="service-desc"'), 'public home emits Link rel=service-desc for OpenAPI');
+            assertTrue(str_contains($pubHdrs, 'link: </llms.txt>; rel="alternate"; type="text/plain"'), 'public home emits Link rel=alternate for llms.txt');
 
             $adminHome = @file_get_contents("http://127.0.0.1:{$adminPort}/", false, stream_context_create(['http' => ['ignore_errors' => true]]));
             $adminHdrs = strtolower(implode("\n", $http_response_header ?? []));
