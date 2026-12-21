@@ -29,13 +29,14 @@ echo "=== 3. Trigger remote 10-sensor Cotutorial watch tick (https://api.cotutor
 WATCH_TICK_JSON="$(curl -4 --max-time 25 -sf -X POST "https://api.cotutorial.com/v1/watch/tick" \
   -H "Content-Type: application/json" \
   -d '{
-    "tls_targets": ["oqlos.com", "admin.oqlos.com", "user.oqlos.com", "pay.oqlos.com", "api.prototypowanie.pl"],
+    "tls_targets": ["oqlos.com", "admin.oqlos.com", "user.oqlos.com", "pay.oqlos.com", "api.prototypowanie.pl", "api.oqllm.com"],
     "http_targets": [
       "https://oqlos.com/?op=healthz",
       "https://admin.oqlos.com/api.php?op=healthz",
       "https://user.oqlos.com/api.php?op=healthz",
       "https://pay.oqlos.com/api.php?op=healthz",
-      "https://api.prototypowanie.pl/api.php?op=company/providers"
+      "https://api.prototypowanie.pl/api.php?op=company/providers",
+      "https://api.oqllm.com/health/"
     ],
     "warn_days": 30
   }' 2>&1 || echo '{"overall_status":"error","error":"watch_tick_failed"}')"
@@ -64,11 +65,13 @@ MCP_JSON="$(curl -4 --max-time 15 -sf -X POST "https://api.cotutorial.com/mcp" \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' 2>&1 || echo '{"error":"mcp_probe_failed"}')"
 
-echo "=== 5. Submit Willman fleet_diagnose tasks for oqlos-com and user (non-fatal if hub unavailable) ==="
+echo "=== 5. Submit Willman fleet_diagnose tasks for oqlos-com, user, and pay-oqlos-com (non-fatal if hub unavailable) ==="
 WILLMAN_SUBMIT_OUT=""
 WILLMAN_TASK_ID=""
 WILLMAN_USER_OUT=""
 WILLMAN_USER_TASK_ID=""
+WILLMAN_PAY_OUT=""
+WILLMAN_PAY_TASK_ID=""
 if [ -x "${WILLMAN_PY}" ]; then
   set +e
   WILLMAN_SUBMIT_OUT="$(PYTHONPATH=/home/tom/github/heyasa/willman "${WILLMAN_PY}" -m willman.cli \
@@ -83,12 +86,21 @@ if [ -x "${WILLMAN_PY}" ]; then
     --input '{"project":"/home/tom/github/oqlos/user","auto_repair":false}' \
     --enqueue-only 2>&1)"
   WILLMAN_USER_RC=$?
+  WILLMAN_PAY_OUT="$(PYTHONPATH=/home/tom/github/heyasa/willman "${WILLMAN_PY}" -m willman.cli \
+    --hub "${WILLMAN_HUB}" submit \
+    --uri "willman://operation/fleet_diagnose/v1" \
+    --input '{"project":"/home/tom/github/oqlos/pay-oqlos-com","auto_repair":false}' \
+    --enqueue-only 2>&1)"
+  WILLMAN_PAY_RC=$?
   set -e
   if [ "${WILLMAN_RC}" -eq 0 ]; then
     WILLMAN_TASK_ID="$(printf '%s' "${WILLMAN_SUBMIT_OUT}" | grep -oE '[a-f0-9]{16,32}|task-[a-zA-Z0-9_-]+' | head -n1 || true)"
   fi
   if [ "${WILLMAN_USER_RC}" -eq 0 ]; then
     WILLMAN_USER_TASK_ID="$(printf '%s' "${WILLMAN_USER_OUT}" | grep -oE '[a-f0-9]{16,32}|task-[a-zA-Z0-9_-]+' | head -n1 || true)"
+  fi
+  if [ "${WILLMAN_PAY_RC}" -eq 0 ]; then
+    WILLMAN_PAY_TASK_ID="$(printf '%s' "${WILLMAN_PAY_OUT}" | grep -oE '[a-f0-9]{16,32}|task-[a-zA-Z0-9_-]+' | head -n1 || true)"
   fi
 fi
 
@@ -189,6 +201,8 @@ units = [
     'willman-oqlos-stimulate.timer',
     'willman-observation-autonomy.timer',
     'koru-lane-oqlos-web.service',
+    'koru-oqlos-auto-promote.timer',
+    'cotutorial-oqlos-backlog-feeder.timer',
     'subactor-coding-agent.timer',
     'validator-local-reconcile-sweep.timer',
     'validator-local-reconcile-hosted.timer',
@@ -200,6 +214,44 @@ for u in units:
     out[u] = res.stdout.strip() or res.stderr.strip() or f'rc={res.returncode}'
 print(json.dumps(out))
 " 2>/dev/null || echo '{}')"
+SUPERVISION_JSON="$(python3 - <<'PY' 2>/dev/null || echo '{}'
+import json, subprocess, urllib.request
+
+def get_json(url, timeout=4.0):
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return r.status, json.loads(r.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return 0, {}
+
+st_oq, d_oq = get_json("https://api.oqllm.com/health/", 5.0)
+st_uri, d_uri = get_json("https://api.oqllm.com/v1/uribus/catalog/", 5.0)
+st_loc, d_loc = get_json("http://127.0.0.1:11437/health", 3.0)
+st_wm, d_wm = get_json("http://127.0.0.1:8780/health", 3.0)
+st_urt, d_urt = get_json("http://127.0.0.1:18799/health", 3.0)
+
+p1214 = subprocess.run(["systemctl", "--user", "is-active", "oqllm-deepseek-1214-probe.service"], capture_output=True, text=True)
+phey = subprocess.run(["systemctl", "--user", "is-active", "heyasa.service"], capture_output=True, text=True)
+
+print(json.dumps({
+    "oqllm": {
+        "api_healthy": st_oq == 200 and bool(d_oq.get("ok")),
+        "uribus_ok": st_uri == 200 and bool(d_uri.get("ok")),
+        "local_proxy_ok": st_loc == 200 and bool(d_loc.get("ok")),
+        "deepseek_1214_probe_state": (p1214.stdout.strip() or p1214.stderr.strip() or "unknown"),
+    },
+    "willman_hub": {
+        "ready": st_wm == 200 and bool(d_wm.get("ready")),
+        "workers": d_wm.get("workers"),
+        "observation_controller_status": ((d_wm.get("observation_controller") or {}).get("status")),
+    },
+    "heyasa": {
+        "service_state": (phey.stdout.strip() or phey.stderr.strip() or "unknown"),
+        "urtlog_ok": st_urt == 200 and (d_urt.get("status") == "ok"),
+    },
+}))
+PY
+)"
 
 echo "=== 8. Daily guarded browser run on https://user.oqlos.com/ ==="
 BROWSER_STATUS="skipped_already_ran_today"
@@ -222,14 +274,14 @@ echo "=== 9. Read live:oqlos queue summary & persist status receipt ==="
 QUEUE_STATUS_JSON="$(PYTHONPATH="${COTUTORIAL_ROOT}/src" "${COTUTORIAL_PY}" -m cotutorial.queue_cli \
   --db "${QUEUE_DB}" --json status 2>&1 || echo '{}')"
 
-python3 - "${STATUS_FILE}" "${NOW_UTC}" "${WATCH_TICK_JSON}" "${MCP_JSON}" "${WILLMAN_TASK_ID}" "${WILLMAN_USER_TASK_ID}" "${WILLMAN_SUBMIT_OUT}" "${CAMPAIGN_ACTION}" "${CAMPAIGN_STATUS_JSON}" "${KORU_INSPECT_JSON}" "${UNITS_STATE_JSON}" "${SUBACTOR_HEALTH_JSON}" "${BROWSER_STATUS}" "${BROWSER_OUT}" "${QUEUE_STATUS_JSON}" <<'PYEOF'
+python3 - "${STATUS_FILE}" "${NOW_UTC}" "${WATCH_TICK_JSON}" "${MCP_JSON}" "${WILLMAN_TASK_ID}" "${WILLMAN_USER_TASK_ID}" "${WILLMAN_PAY_TASK_ID}" "${WILLMAN_SUBMIT_OUT}" "${CAMPAIGN_ACTION}" "${CAMPAIGN_STATUS_JSON}" "${KORU_INSPECT_JSON}" "${UNITS_STATE_JSON}" "${SUBACTOR_HEALTH_JSON}" "${BROWSER_STATUS}" "${BROWSER_OUT}" "${QUEUE_STATUS_JSON}" "${SUPERVISION_JSON}" <<'PYEOF'
 import json
 import os
 import pathlib
 import sys
 
-(status_file, now_utc, watch_raw, mcp_raw, willman_id, willman_user_id, willman_out,
- camp_action, camp_raw, koru_raw, units_raw, subactor_raw, browser_status, browser_out, queue_raw) = sys.argv[1:16]
+(status_file, now_utc, watch_raw, mcp_raw, willman_id, willman_user_id, willman_pay_id, willman_out,
+ camp_action, camp_raw, koru_raw, units_raw, subactor_raw, browser_status, browser_out, queue_raw, sup_raw) = sys.argv[1:18]
 
 def parse_json_safe(raw):
     try:
@@ -246,6 +298,7 @@ koru_all = parse_json_safe(koru_raw)
 koru_out = ((koru_all.get("result") or {}).get("output") or koru_all) if isinstance(koru_all, dict) else {}
 units_state = parse_json_safe(units_raw)
 subactor_obj = parse_json_safe(subactor_raw)
+sup_obj = parse_json_safe(sup_raw)
 queue_all = parse_json_safe(queue_raw)
 live_oqlos_queue = next(
     (q for q in (queue_all.get("queues") or []) if isinstance(q, dict) and q.get("queue_name") == "live:oqlos"),
@@ -273,6 +326,7 @@ payload = {
     "willman": {
         "oqlos_com_task_id": willman_id or None,
         "user_task_id": willman_user_id or None,
+        "pay_oqlos_com_task_id": willman_pay_id or None,
         "output": willman_out[:400],
     },
     "willman_campaign": {
@@ -289,6 +343,9 @@ payload = {
         "blocker_counts": koru_out.get("blocker_counts"),
     },
     "engines_systemd": units_state,
+    "oqllm": sup_obj.get("oqllm"),
+    "willman_hub": sup_obj.get("willman_hub"),
+    "heyasa": sup_obj.get("heyasa"),
     "subactor": subactor_obj,
     "browser_run": {
         "status": browser_status,

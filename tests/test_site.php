@@ -1061,11 +1061,40 @@ try {
     }
 
     if ($canBindLoopback) {
-        $port = 18991;
-        $adminPort = 18992;
+        $reserveFreePort = static function (): int {
+            $errNo = 0;
+            $errStr = '';
+            $sock = @stream_socket_server('tcp://127.0.0.1:0', $errNo, $errStr);
+            assertTrue(is_resource($sock), "allocated ephemeral loopback port ({$errStr})");
+            $name = @stream_socket_get_name($sock, false);
+            fclose($sock);
+            $colon = is_string($name) ? strrpos($name, ':') : false;
+            $allocated = $colon !== false ? (int)substr($name, $colon + 1) : 0;
+            assertTrue($allocated > 0, 'parsed allocated ephemeral loopback port');
+            return $allocated;
+        };
+        $port = $reserveFreePort();
+        $adminPort = $reserveFreePort();
+        while ($adminPort === $port) {
+            $adminPort = $reserveFreePort();
+        }
+        $spawnedPids = [];
+        register_shutdown_function(static function () use (&$spawnedPids): void {
+            foreach ($spawnedPids as $spid) {
+                if ($spid > 0) {
+                    @shell_exec("kill {$spid} 2>/dev/null || true");
+                }
+            }
+        });
         $router = $publicDir . '/index.php';
         $pid = (int)trim((string)shell_exec(sprintf('php -S 127.0.0.1:%d -t %s %s >/dev/null 2>&1 & echo $!', $port, escapeshellarg($publicDir), escapeshellarg($router))));
+        if ($pid > 0) {
+            $spawnedPids[] = $pid;
+        }
         $adminPid = (int)trim((string)shell_exec(sprintf('OQLOS_LIB_DIR=%s php -S 127.0.0.1:%d -t %s >/dev/null 2>&1 & echo $!', escapeshellarg(dirname(__DIR__) . '/app/lib'), $adminPort, escapeshellarg($adminDir))));
+        if ($adminPid > 0) {
+            $spawnedPids[] = $adminPid;
+        }
         assertTrue($pid > 0 && $adminPid > 0, 'built-in PHP servers started');
 
         try {

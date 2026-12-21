@@ -95,6 +95,18 @@ for repo in repos:
         report[repo] = {"status": "skipped_ticket_in_progress"}
         continue
 
+    run(["git", "-C", repo, "fetch", "origin", "main"])
+    behind_res = run(["git", "-C", repo, "rev-list", "--count", "main..origin/main"])
+    if behind_res.returncode == 0 and int(behind_res.stdout.strip() or "0") > 0:
+        rb = run(["git", "-C", repo, "rebase", "origin/main"])
+        if rb.returncode != 0:
+            run(["git", "-C", repo, "rebase", "--abort"])
+            report[repo] = {
+                "status": "aborted_rebase_conflict_with_origin",
+                "stderr": (rb.stderr or rb.stdout)[-400:],
+            }
+            continue
+
     eligible = []
     for wt in parse_worktrees(repo):
         wt_path = wt.get("path", "")
@@ -137,6 +149,11 @@ for repo in repos:
         for rev in revs:
             cp = run(["git", "-C", repo, "cherry-pick", rev])
             if cp.returncode != 0:
+                combined = f"{cp.stderr}\n{cp.stdout}".lower()
+                if "cherry-pick is now empty" in combined or "nothing to commit" in combined:
+                    skip = run(["git", "-C", repo, "cherry-pick", "--skip"])
+                    if skip.returncode == 0:
+                        continue
                 run(["git", "-C", repo, "cherry-pick", "--abort"])
                 conflicts.append({"ticket_id": item["ticket_id"], "commit": rev, "stderr": cp.stderr[:300]})
                 ticket_failed = True
@@ -167,29 +184,31 @@ for repo in repos:
         }
         continue
 
-    pub_res = run(["make", "-C", repo, "publish"])
-    if pub_res.returncode != 0:
-        if stopped_koru:
-            run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
-        report[repo] = {
-            "status": "promoted_tested_publish_failed",
-            "error": (pub_res.stderr or pub_res.stdout)[-500:],
-            "promoted_tickets": [x["ticket_id"] for x in promoted],
-            "conflicts": conflicts,
-        }
-        continue
+    head_after = run(["git", "-C", repo, "rev-parse", "HEAD"]).stdout.strip()
+    if head_after != pre_sha:
+        pub_res = run(["make", "-C", repo, "publish"])
+        if pub_res.returncode != 0:
+            if stopped_koru:
+                run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
+            report[repo] = {
+                "status": "promoted_tested_publish_failed",
+                "error": (pub_res.stderr or pub_res.stdout)[-500:],
+                "promoted_tickets": [x["ticket_id"] for x in promoted],
+                "conflicts": conflicts,
+            }
+            continue
 
-    push_res = run(["git", "-C", repo, "push", "origin", "main"])
-    if push_res.returncode != 0:
-        if stopped_koru:
-            run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
-        report[repo] = {
-            "status": "published_push_failed",
-            "error": (push_res.stderr or push_res.stdout)[-400:],
-            "promoted_tickets": [x["ticket_id"] for x in promoted],
-            "conflicts": conflicts,
-        }
-        continue
+        push_res = run(["git", "-C", repo, "push", "origin", "main"])
+        if push_res.returncode != 0:
+            if stopped_koru:
+                run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
+            report[repo] = {
+                "status": "published_push_failed",
+                "error": (push_res.stderr or push_res.stdout)[-400:],
+                "promoted_tickets": [x["ticket_id"] for x in promoted],
+                "conflicts": conflicts,
+            }
+            continue
 
     retired = []
     for item in promoted:
@@ -205,7 +224,7 @@ for repo in repos:
         run(["systemctl", "--user", "start", "koru-lane-oqlos-web.service"])
 
     entry = {
-        "status": "promoted_published_pushed",
+        "status": "promoted_published_pushed" if head_after != pre_sha else "retired_already_applied_worktrees",
         "head": run(["git", "-C", repo, "rev-parse", "--short", "HEAD"]).stdout.strip(),
         "promoted_tickets": [x["ticket_id"] for x in promoted],
         "retired_worktrees": retired,

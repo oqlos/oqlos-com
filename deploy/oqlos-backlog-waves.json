@@ -1450,6 +1450,150 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 21,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-041",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::validateRevisionParam(?string $raw) query parser helper and unit tests",
+          "description": "Add pure OqlosPageDsl::validateRevisionParam(?string $raw): ?int in app/lib/OqlosPageDsl.php parsing positive 1..9999999 decimal revision query strings and returning null for null, empty, zero, negative, leading-zero or non-numeric inputs, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::validateRevisionParam() accepts valid integer strings in [1, 9999999] and returns null otherwise.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-042",
+          "priority": "normal",
+          "title": "Add OqlosAuth::buildPkceChallenge(string $verifier) S256 helper and unit tests",
+          "description": "Add pure OqlosAuth::buildPkceChallenge(string $verifier): string in app/lib/OqlosAuth.php computing RFC 7636 S256 base64url(sha256($verifier, true)) without padding, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::buildPkceChallenge() matches RFC 7636 base64url-unpadded SHA-256 test vectors.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 22,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-043",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::enabledPackageIds(array $profile) ordered id list helper and unit tests",
+          "description": "Add pure OqlosPageDsl::enabledPackageIds(array $profile): array in app/lib/OqlosPageDsl.php delegating to self::enabledPackages($profile) and returning string IDs preserving catalog order, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::enabledPackageIds() returns exact ordered enabled package IDs without mutating input.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-044",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::renderMetaDescription(array $profile) helper and unit tests",
+          "description": "Add pure OqlosRenderer::renderMetaDescription(array $profile): string in app/lib/OqlosRenderer.php building a normalized, bounded (max 160 chars) plain-text meta description from profile brand tagline/hero lead without HTML tags, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::renderMetaDescription() emits clean deterministic plain text within 160 characters.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 23,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-026",
+          "priority": "normal",
+          "title": "Add UserStore::countCustomerOrders(string $customerSub) helper and unit tests",
+          "description": "Add read-only UserStore::countCustomerOrders(string $customerSub): int in app/lib/UserStore.php returning exact row count for one customer subject without mutating SQLite rows, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::countCustomerOrders() counts only matching customer_sub rows and returns 0 when absent.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-027",
+          "priority": "normal",
+          "title": "Add NipLookup::maskVatId(string $vatId) privacy-safe audit helper and unit tests",
+          "description": "Add pure NipLookup::maskVatId(string $vatId): string in app/lib/NipLookup.php masking middle characters of normalized tax/VAT identifiers while preserving country/prefix and last 2 characters, returning '' on empty inputs, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "NipLookup::maskVatId() masks middle digits consistently and returns '' on empty strings.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/NipLookup.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 24,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-025",
+          "priority": "normal",
+          "title": "Add ChannelConfig::isKnownPlan(string $planId) helper delegating to findPlan() and tests",
+          "description": "Add pure ChannelConfig::isKnownPlan(string $planId): bool in app/lib/ChannelConfig.php returning self::findPlan($planId) !== null, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelConfig::isKnownPlan() returns true only for exact configured plan identifiers.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelConfig.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-026",
+          "priority": "normal",
+          "title": "Add ChannelAuth::maskEmail(string $email) privacy-safe audit helper and unit tests",
+          "description": "Add pure ChannelAuth::maskEmail(string $email): string in app/lib/ChannelAuth.php keeping the first local-part character and masking the rest with fixed '***' without leaking length, returning '' for empty/invalid emails, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelAuth::maskEmail() masks valid emails deterministically and returns '' on empty/invalid inputs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelAuth.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }
