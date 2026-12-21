@@ -1198,6 +1198,57 @@ try {
         assertTrue($cfgGateRes['status'] === 401, 'unauthenticated admin config returns 401 without loopback');
     }
 
+    // 8. Central live-prices.js + OqlosPageDsl::overlayLiveOffers() check
+    $renderedLive = OqlosRenderer::render($validated);
+    assertTrue(
+        str_contains($renderedLive, 'https://api.prototypowanie.pl/client/live-prices.js')
+        && str_contains($renderedLive, 'data-channel="pay-oqlos-com"')
+        && str_contains($renderedLive, 'data-offer-price="oqlos-lab-start"'),
+        'rendered HTML embeds live-prices.js widget and data-offer-price markers'
+    );
+    if ($canBindLoopback) {
+        $mockDir = $tmpDir . '/mock-offers';
+        mkdir($mockDir, 0700, true);
+        file_put_contents($mockDir . '/api.php', <<<'PHP'
+<?php
+header('Content-Type: application/json');
+echo json_encode([
+    'ok' => true,
+    'channel' => [
+        'channel_id' => 'pay-oqlos-com',
+        'plans' => [
+            ['id' => 'oqlos-lab-start', 'net_minor' => 444400, 'quote_only' => false, 'active' => true],
+        ],
+    ],
+]);
+PHP
+        );
+        $mSock = @stream_socket_server('tcp://127.0.0.1:0');
+        assertTrue(is_resource($mSock), 'allocated free port for oqlos mock offers server');
+        $mAddr = stream_socket_get_name($mSock, false);
+        fclose($mSock);
+        $mockPort = (int)substr((string)$mAddr, strrpos((string)$mAddr, ':') + 1);
+        $pidM = (int)trim((string)shell_exec(sprintf('php -S 127.0.0.1:%d -t %s >/dev/null 2>&1 & echo $!', $mockPort, escapeshellarg($mockDir))));
+        try {
+            $mReady = false;
+            for ($i = 0; $i < 25; $i++) {
+                usleep(80000);
+                if (is_string(@file_get_contents("http://127.0.0.1:{$mockPort}/api.php?op=offers/channel&channel=pay-oqlos-com"))) {
+                    $mReady = true;
+                    break;
+                }
+            }
+            assertTrue($mReady, 'mock central offers server started for oqlos-com');
+            $overlaid = OqlosPageDsl::overlayLiveOffers($validated, "http://127.0.0.1:{$mockPort}");
+            $overPkg = OqlosPageDsl::findPackage($overlaid, 'oqlos-lab-start');
+            assertTrue(is_array($overPkg) && $overPkg['price'] === '4 444 PLN', 'overlayLiveOffers updates OqlOS package price from central API');
+        } finally {
+            if ($pidM > 0) shell_exec("kill {$pidM} 2>/dev/null || true");
+            @unlink($mockDir . '/api.php');
+            @rmdir($mockDir);
+        }
+    }
+
     echo "PASS oqlos-com DSL v2, B2B offer, admin API, legal pages, and HTTP endpoints\n";
 } finally {
     array_map('unlink', glob($sessDir . '/*') ?: []);

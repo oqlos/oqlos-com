@@ -161,7 +161,7 @@ final class OqlosRenderer
                     $pkgCards .= '<article class="' . $cls . '">'
                         . '<div class="card-top">' . $badge . '</div>'
                         . '<h3>' . self::h($pkg['name']) . '</h3>'
-                        . '<div class="price-row"><strong class="price">' . self::h($pkg['price']) . '</strong> <span class="unit">' . self::h($pkg['unit']) . '</span></div>'
+                        . '<div class="price-row"><strong class="price" data-offer-price="' . self::h($pkg['id']) . '" data-offer-format="compact">' . self::h($pkg['price']) . '</strong> <span class="unit">' . self::h($pkg['unit']) . '</span></div>'
                         . '<p>' . self::h($pkg['summary']) . '</p>'
                         . '<ul class="feat-list">' . $feats . '</ul>'
                         . '<div class="pkg-actions">'
@@ -311,6 +311,7 @@ final class OqlosRenderer
             . '<a href="https://user.oqlos.com/">Panel klienta</a>'
             . '<a href="' . self::h($brand['orgUrl']) . '" target="_blank" rel="noopener noreferrer">GitHub oqlos</a>'
             . '</div></div></footer>' . "\n"
+            . '<script src="https://api.prototypowanie.pl/client/live-prices.js" data-channel="pay-oqlos-com" defer></script>' . "\n"
             . '</body>' . "\n"
             . '</html>' . "\n";
     }

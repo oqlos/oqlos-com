@@ -1254,4 +1254,80 @@ final class OqlosPageDsl
             throw new \RuntimeException('Failed to atomically replace store file.', 500);
         }
     }
+
+    public static function formatCompactPln(int $netMinor, bool $quoteOnly = false): string
+    {
+        if ($quoteOnly) {
+            return 'Indywidualnie';
+        }
+        if ($netMinor % 100 === 0) {
+            return number_format((int)($netMinor / 100), 0, '.', ' ') . ' PLN';
+        }
+        return number_format($netMinor / 100, 2, ',', ' ') . ' PLN';
+    }
+
+    /**
+     * Overlay live central pricing from api.prototypowanie.pl onto enabled OqlOS packages.
+     * Falls back silently to the local DSL profile when offline or disabled.
+     */
+    public static function overlayLiveOffers(array $profile, ?string $apiBase = null): array
+    {
+        $base = rtrim($apiBase ?? (string)(getenv('PROTOTYPOWANIE_OFFERS_API_URL') ?: 'https://api.prototypowanie.pl'), '/');
+        if ($base === '' || getenv('OQLOS_DISABLE_LIVE_OFFERS') === '1' || !extension_loaded('curl')) {
+            return $profile;
+        }
+        $target = $base . '/api.php?op=offers/channel&channel=pay-oqlos-com';
+        $parts = parse_url($target);
+        $host = strtolower((string)($parts['host'] ?? ''));
+        $isLoop = in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+        if (!$isLoop && ($parts['scheme'] ?? '') !== 'https') {
+            return $profile;
+        }
+        $ch = curl_init($target);
+        if ($ch === false) {
+            return $profile;
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 1,
+            CURLOPT_TIMEOUT => 2,
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            CURLOPT_PROTOCOLS => $isLoop ? (CURLPROTO_HTTP | CURLPROTO_HTTPS) : CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYHOST => $isLoop ? 0 : 2,
+            CURLOPT_SSL_VERIFYPEER => !$isLoop,
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if ($code !== 200 || !is_string($resp)) {
+            return $profile;
+        }
+        $decoded = json_decode($resp, true);
+        $plans = is_array($decoded['channel']['plans'] ?? null) ? $decoded['channel']['plans'] : [];
+        if ($plans === []) {
+            return $profile;
+        }
+        $byId = [];
+        foreach ($plans as $p) {
+            if (is_array($p) && !empty($p['id']) && (!array_key_exists('active', $p) || !empty($p['active']))) {
+                $byId[(string)$p['id']] = $p;
+            }
+        }
+        if ($byId === [] || !is_array($profile['packages'] ?? null)) {
+            return $profile;
+        }
+        foreach ($profile['packages'] as $i => $pkg) {
+            if (!is_array($pkg)) {
+                continue;
+            }
+            $pid = (string)($pkg['id'] ?? '');
+            if ($pid !== '' && isset($byId[$pid])) {
+                $live = $byId[$pid];
+                $profile['packages'][$i]['price'] = self::formatCompactPln((int)($live['net_minor'] ?? 0), !empty($live['quote_only']));
+                $profile['packages'][$i]['quoteOnly'] = !empty($live['quote_only']);
+            }
+        }
+        return $profile;
+    }
 }
