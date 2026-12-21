@@ -121,6 +121,21 @@ try {
     assertTrue($validated === $hasSnapshot, 'hasPackage never mutates the profile');
     assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig'), 'hasPackage is deterministic across repeated calls');
 
+    // 1a-ter. isValidTheme: pure strict 'dark'/'light' theme check without trimming or case folding
+    assertTrue(is_bool(OqlosPageDsl::isValidTheme('dark')), 'isValidTheme returns a bool');
+    assertTrue(OqlosPageDsl::isValidTheme('dark') === true, 'isValidTheme accepts the exact string dark');
+    assertTrue(OqlosPageDsl::isValidTheme('light') === true, 'isValidTheme accepts the exact string light');
+    assertTrue(OqlosPageDsl::isValidTheme('compact') === false, 'isValidTheme rejects compact even though THEMES lists it');
+    assertTrue(OqlosPageDsl::isValidTheme('Dark') === false, 'isValidTheme rejects a capitalized Dark');
+    assertTrue(OqlosPageDsl::isValidTheme('LIGHT') === false, 'isValidTheme rejects an uppercase LIGHT');
+    assertTrue(OqlosPageDsl::isValidTheme('dARK') === false, 'isValidTheme rejects mixed-case dARK');
+    assertTrue(OqlosPageDsl::isValidTheme(' dark') === false, 'isValidTheme rejects a leading space');
+    assertTrue(OqlosPageDsl::isValidTheme('light ') === false, 'isValidTheme rejects a trailing space');
+    assertTrue(OqlosPageDsl::isValidTheme('dark light') === false, 'isValidTheme rejects combined theme names');
+    assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects an empty string');
+    assertTrue(OqlosPageDsl::isValidTheme('0') === false, 'isValidTheme rejects a numeric string');
+    assertTrue(OqlosPageDsl::isValidTheme('dark') === OqlosPageDsl::isValidTheme('dark'), 'isValidTheme is deterministic across repeated calls');
+
     // 1b. exportCatalogJson: canonical oqlos.catalog/v1 export of enabled B2B packages
     $catalog = OqlosPageDsl::exportCatalogJson($validated);
     assertTrue(

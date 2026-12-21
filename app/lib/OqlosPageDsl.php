@@ -259,6 +259,19 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free check of a theme identifier.
+     *
+     * Returns true exactly when $theme is the literal string 'dark' or
+     * 'light'. No trimming or case folding is applied, so 'Dark',
+     * ' dark', 'compact' and '' all yield false. No state is read or
+     * mutated.
+     */
+    public static function isValidTheme(string $theme): bool
+    {
+        return $theme === 'dark' || $theme === 'light';
+    }
+
+    /**
      * Deterministic, side-effect-free diff between two page DSL profiles.
      *
      * Returns an array with:
