@@ -29,7 +29,14 @@ try {
     $method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
     if ($op === 'healthz' && $method === 'GET') {
-        $sendJson(200, ['ok' => true, 'service' => 'oqlos-admin', 'schema' => OqlosPageDsl::SCHEMA]);
+        $current = OqlosPageDsl::current($storeFile);
+        $sendJson(200, [
+            'ok' => true,
+            'service' => 'oqlos-admin',
+            'schema' => OqlosPageDsl::SCHEMA,
+            'revision' => $current['revision'],
+            'uptime_check' => true,
+        ]);
     }
     if ($op === 'openapi' && $method === 'GET') {
         $sendJson(200, [
@@ -48,7 +55,7 @@ try {
                         'summary' => 'Public liveness probe for the Admin Studio API.',
                         'security' => [],
                         'responses' => [
-                            '200' => ['description' => 'Service healthy; includes service id and DSL schema id.'],
+                            '200' => ['description' => 'Service healthy; includes service id, DSL schema id, active revision and uptime_check flag.'],
                         ],
                     ],
                 ],

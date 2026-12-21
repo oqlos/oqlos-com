@@ -380,6 +380,27 @@ try {
     );
 
 
+    // 5c-b. Admin Studio api.php op=healthz parity: revision + uptime_check
+    $hzAdminStore = $tmpDir . '/healthz-admin-store.json';
+    OqlosPageDsl::saveVersion($hzAdminStore, $validated, 'tester', 'Admin healthz revision baseline', 1);
+    $hzAdminResp = $invokeLocalPhp(
+        dirname(__DIR__) . '/app/admin/api.php',
+        ['op' => 'healthz'],
+        ['OQLOS_LIB_DIR' => dirname(__DIR__) . '/app/lib', 'OQLOS_STORE_FILE' => $hzAdminStore],
+        $sessDir
+    );
+    $hzAdminCli = json_decode((string)$hzAdminResp['body'], true);
+    assertTrue(
+        $hzAdminResp['status'] === 200
+            && is_array($hzAdminCli)
+            && ($hzAdminCli['ok'] ?? false) === true
+            && ($hzAdminCli['service'] ?? '') === 'oqlos-admin'
+            && ($hzAdminCli['schema'] ?? '') === 'dsllm.oqlos-page/2'
+            && ($hzAdminCli['revision'] ?? null) === 2
+            && ($hzAdminCli['uptime_check'] ?? false) === true,
+        'admin op=healthz returns revision 2 and uptime_check true (public parity)'
+    );
+
     // 5d. Admin Studio OpenAPI is public and documents auth-gated operations (401 gates intact)
     $oaResp = $invokeLocalPhp(
         dirname(__DIR__) . '/app/admin/api.php',
