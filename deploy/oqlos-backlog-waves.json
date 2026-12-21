@@ -131,6 +131,110 @@
             "tests/test_site.php"
           ],
           "verify_command": "make test"
+        },
+        {
+          "id": "PLF-006",
+          "priority": "normal",
+          "title": "Emit RFC-8288 discovery Link headers on oqlos.com homepage and config responses",
+          "description": "Emit RFC-8288 Link headers for </?op=openapi>; rel=\"service-desc\" and </llms.txt>; rel=\"alternate\"; type=\"text/plain\" on GET / in app/public/index.php, and verify header presence in tests/test_site.php.",
+          "acceptance_criteria": [
+            "GET / emits Link headers referencing /?op=openapi and /llms.txt.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/index.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-007",
+          "priority": "normal",
+          "title": "Expose public ?op=packages read-only B2B offer JSON endpoint on oqlos.com",
+          "description": "Add GET /?op=packages in app/public/index.php returning only enabled B2B packages from OqlosPageDsl::current(), add /?op=packages to OqlosPageDsl::openapi(), and verify in tests/test_site.php.",
+          "acceptance_criteria": [
+            "GET /?op=packages returns JSON with enabled packages and schema.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/public/index.php",
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-006",
+          "priority": "normal",
+          "title": "Add public GET /api.php?op=openapi discovery schema on user.oqlos.com",
+          "description": "Add public GET /api.php?op=openapi in app/public/api.php describing healthz, openapi, catalog, session, orders, orders/create, orders/summary, orders/proforma, orders/proforma/view, and orders/export.csv without weakening 401 auth gates, and assert in tests/test_user.php.",
+          "acceptance_criteria": [
+            "GET /api.php?op=openapi returns HTTP 200 OpenAPI 3.1.0 JSON.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-007",
+          "priority": "normal",
+          "title": "Harden B2B Proforma HTML view with noindex meta and XSS/CSP tests in user.oqlos.com",
+          "description": "Add <meta name=\"robots\" content=\"noindex, nofollow\"> inside UserRenderer::renderProforma() and assert XSS HTML-entity escaping of malicious buyer_name/buyer_address inputs in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserRenderer::renderProforma() escapes HTML special characters and emits noindex meta.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserRenderer.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-005",
+          "priority": "high",
+          "title": "Add authenticated GET /api.php?op=orders/summary channel totals on pay.oqlos.com",
+          "description": "Add ChannelStore::summarizeByCustomer(string $email) and authenticated GET /api.php?op=orders/summary returning customer order counts and gross/net/vat totals by status, asserting 401 unauthenticated gate and unit totals in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "Unauthenticated GET /api.php?op=orders/summary returns HTTP 401.",
+            "ChannelStore::summarizeByCustomer() accurately sums customer amounts and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "app/public/api.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-006",
+          "priority": "normal",
+          "title": "Add /.well-known/security.txt (?op=security) discovery and OpenAPI link on pay.oqlos.com",
+          "description": "Expose GET /api.php?op=security (RFC 9116 text/plain Contact: mailto:security@oqlos.com) on pay.oqlos.com, reference it in ?op=openapi, and assert in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "GET /api.php?op=security returns HTTP 200 text/plain with Contact: mailto:security@oqlos.com.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
         }
       ]
     }

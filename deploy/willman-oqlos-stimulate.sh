@@ -68,8 +68,8 @@ elif [ -n "${SELECTED_REPO}" ] && [ -x "${KORU_PINNED}" ]; then
     SUBLLM_HEALTH_STATE_FILE="/home/tom/.local/state/subllm/central-shared-credentials-194-health.json" \
     SUBLLM_POLICY_FILE="/home/tom/.local/share/subllm/operator-policy/cli-fallback-20261028.toml" \
     SUBLLM_PROVIDER_ORDER="zai" \
-    SUBLLM_ATTEMPT_TIMEOUT_SECONDS=180 \
-    SUBLLM_SLOW_RESPONSE_SECONDS=90 \
+    SUBLLM_ATTEMPT_TIMEOUT_SECONDS=360 \
+    SUBLLM_SLOW_RESPONSE_SECONDS=300 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH="/home/tom/.local/share/subactor/subllm-approved-releases/5a084da241a34676b86317296a1ab5374c5cc137/src:/home/tom/.local/share/subactor/usage-writer-source-releases/09021ae58280eefd28c44d3a0658101a30e38f21/src" \
     "${KORU_PINNED}" --queue --project "${SELECTED_REPO}" --actor koru-oqlos-stim --max-iterations 1 2>&1)"

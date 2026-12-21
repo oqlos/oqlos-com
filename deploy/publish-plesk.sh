@@ -35,7 +35,7 @@ echo "=== 2. Syncing DSLLM page & auth libraries -> ${APP_LIB_DIR}/ ==="
 rsync "${RSYNC_OPTS[@]}" "${ROOT_DIR}/app/lib/" "${PLESK_HOST}:${APP_LIB_DIR}/"
 
 echo "=== 3. Syncing public front controller, SEO & legal pages -> ${HTTPDOCS_DIR}/ ==="
-rsync "${RSYNC_OPTS[@]}" --exclude='legal/' --exclude='index.html' "${ROOT_DIR}/app/public/" "${PLESK_HOST}:${HTTPDOCS_DIR}/"
+rsync "${RSYNC_OPTS[@]}" --exclude='legal/' --exclude='index.html' --exclude='.well-known/acme-challenge/' --exclude='.well-known/pki-validation/' "${ROOT_DIR}/app/public/" "${PLESK_HOST}:${HTTPDOCS_DIR}/"
 rsync "${RSYNC_OPTS[@]}" "${ROOT_DIR}/site/legal/" "${PLESK_HOST}:${HTTPDOCS_DIR}/legal/"
 
 echo "=== 4. Syncing NL->DSL Admin Studio -> ${ADMIN_DIR}/ ==="
@@ -47,6 +47,7 @@ ssh -o BatchMode=yes "${PLESK_HOST}" "
   chown ${VHOST_OWNER} ${HTTPDOCS_DIR} ${ADMIN_DIR}
   chmod 750 ${HTTPDOCS_DIR} ${ADMIN_DIR}
   chown -R ${USER_OWNER} ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR}/* ${ADMIN_DIR}/index.php ${ADMIN_DIR}/api.php ${ADMIN_DIR}/auth-callback.php
+  [ -d ${HTTPDOCS_DIR}/.well-known ] && chown -R ${USER_OWNER} ${HTTPDOCS_DIR}/.well-known || true
   find ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR} ${ADMIN_DIR} -type f ! -name '.php-*' -exec chmod 644 {} +
   find ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR} ${ADMIN_DIR} -mindepth 1 -type d -exec chmod 755 {} +
   PHP_BIN=/opt/plesk/php/8.3/bin/php
@@ -80,12 +81,14 @@ for legal in privacy terms sla dpa; do
   test "${code}" = "200"
   echo "legal/${legal}.html -> HTTP ${code}"
 done
-for seo in robots.txt sitemap.xml llms.txt; do
+for seo in robots.txt sitemap.xml llms.txt .well-known/security.txt; do
   code="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' "https://oqlos.com/${seo}")"
   test "${code}" = "200"
   echo "${seo} -> HTTP ${code}"
 done
 curl -4 --max-time 10 -sf https://oqlos.com/llms.txt | grep -q "user.oqlos.com"
+curl -4 --max-time 10 -sf https://oqlos.com/.well-known/security.txt | grep -q "security@oqlos.com"
+curl -4 --max-time 10 -sfI "https://oqlos.com/?op=config" | tr -d '\r' | grep -qi '^etag:'
 
 ADM_HDRS="$(curl -4 --max-time 10 -sfI https://admin.oqlos.com/ | tr -d '\r')"
 printf '%s\n' "${ADM_HDRS}" | sed -n '1,6p'

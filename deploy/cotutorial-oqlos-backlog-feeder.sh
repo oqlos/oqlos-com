@@ -102,7 +102,7 @@ PYEOF
 )"
 
 echo "=== 3. Enqueue hourly Cotutorial live:oqlos verification checks ==="
-WEB_PAYLOAD="$(python3 -c 'import json; print(json.dumps({"command":"curl -4 --max-time 10 -sf https://oqlos.com/llms.txt | grep -q user.oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | grep -q x-oqlos-services && make -C /home/tom/github/oqlos/oqlos-com test && make -C /home/tom/github/oqlos/user test && make -C /home/tom/github/oqlos/pay-oqlos-com test","timeout":90}))')"
+WEB_PAYLOAD="$(python3 -c 'import json; print(json.dumps({"command":"curl -4 --max-time 10 -sf https://oqlos.com/llms.txt | grep -q user.oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/.well-known/security.txt | grep -q security@oqlos.com && curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | grep -q x-oqlos-services && curl -4 --max-time 10 -sf https://pay.oqlos.com/api.php?op=openapi | grep -q orders/export.csv && make -C /home/tom/github/oqlos/oqlos-com test && make -C /home/tom/github/oqlos/user test && make -C /home/tom/github/oqlos/pay-oqlos-com test","timeout":90}))')"
 PYTHONPATH="${COTUTORIAL_ROOT}/src" "${COTUTORIAL_PY}" -m cotutorial.queue_cli \
   --db "${QUEUE_DB}" --json enqueue \
   --queue "live:oqlos" \

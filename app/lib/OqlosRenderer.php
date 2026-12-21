@@ -84,6 +84,41 @@ final class OqlosRenderer
 
         $marker = '<!-- oqlos-dsl schema=' . self::h($p['schema']) . ' rev=' . (int)$p['revision'] . ' theme=' . self::h($theme) . ' -->';
 
+        $offersLd = [];
+        foreach ($p['packages'] as $pkg) {
+            if (empty($pkg['enabled'])) {
+                continue;
+            }
+            $item = [
+                '@type' => 'Offer',
+                'name' => (string)$pkg['name'],
+                'description' => (string)$pkg['summary'],
+                'url' => (string)$pkg['ctaHref'],
+                'priceCurrency' => 'PLN',
+            ];
+            if (!empty($pkg['price']) && preg_match('/^([\d\s]+)\s*PLN$/u', (string)$pkg['price'], $pm)) {
+                $item['price'] = preg_replace('/\s+/', '', $pm[1]);
+            }
+            $offersLd[] = $item;
+        }
+        $jsonLd = json_encode([
+            '@context' => 'https://schema.org',
+            '@graph' => [
+                [
+                    '@type' => 'Organization',
+                    'name' => (string)$brand['name'],
+                    'url' => 'https://' . (string)$brand['domain'] . '/',
+                    'description' => (string)$brand['tagline'],
+                ],
+                [
+                    '@type' => 'OfferCatalog',
+                    'name' => (string)$brand['name'] . ' B2B Offer',
+                    'url' => 'https://user.oqlos.com/',
+                    'itemListElement' => $offersLd,
+                ],
+            ],
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?: '{}';
+
         return '<!DOCTYPE html>' . "\n"
             . '<html lang="pl">' . "\n"
             . '<head>' . "\n"
@@ -137,6 +172,7 @@ final class OqlosRenderer
             . '.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem}'
             . '.foot-links{display:flex;flex-wrap:wrap;gap:1rem}'
             . '</style>' . "\n"
+            . '<script type="application/ld+json">' . $jsonLd . '</script>' . "\n"
             . '</head>' . "\n"
             . '<body>' . "\n"
             . $marker . "\n"

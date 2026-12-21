@@ -18,7 +18,7 @@ $storeFile = getenv('OQLOS_STORE_FILE') ?: (is_dir(dirname(__DIR__) . '/oqlos-ds
 
 if (PHP_SAPI === 'cli-server') {
     $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-    if ($reqPath === '/robots.txt' || $reqPath === '/sitemap.xml' || $reqPath === '/llms.txt') {
+    if ($reqPath === '/robots.txt' || $reqPath === '/sitemap.xml' || $reqPath === '/llms.txt' || $reqPath === '/.well-known/security.txt') {
         return false;
     }
     if (preg_match('#^/legal/(privacy|terms|sla|dpa)\.html$#', $reqPath, $m)) {
@@ -46,21 +46,43 @@ try {
     if ($op === 'config') {
         $revParam = $_GET['revision'] ?? null;
         $rev = (is_string($revParam) && preg_match('/^[1-9]\d{0,6}$/', $revParam) === 1) ? (int)$revParam : null;
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: no-store');
-        echo json_encode(
+        $json = json_encode(
             OqlosPageDsl::current($storeFile, $rev),
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         );
+        if (!is_string($json)) {
+            throw new \RuntimeException('Failed to encode config JSON.', 500);
+        }
+        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
+        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: public, max-age=60, must-revalidate');
+        header('ETag: ' . $etag);
+        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+            http_response_code(304);
+            exit;
+        }
+        echo $json;
         exit;
     }
     if ($op === 'openapi') {
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: no-store');
-        echo json_encode(
+        $json = json_encode(
             OqlosPageDsl::openapi(OqlosPageDsl::current($storeFile)),
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         );
+        if (!is_string($json)) {
+            throw new \RuntimeException('Failed to encode OpenAPI JSON.', 500);
+        }
+        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
+        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: public, max-age=60, must-revalidate');
+        header('ETag: ' . $etag);
+        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+            http_response_code(304);
+            exit;
+        }
+        echo $json;
         exit;
     }
     if ($op === 'llms') {
@@ -74,6 +96,19 @@ try {
         header('Content-Type: text/plain; charset=utf-8');
         header('Cache-Control: no-cache');
         readfile($llmsFile);
+        exit;
+    }
+    if ($op === 'security') {
+        $secFile = __DIR__ . '/.well-known/security.txt';
+        if (!is_file($secFile)) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo "security.txt not found\n";
+            exit;
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-cache');
+        readfile($secFile);
         exit;
     }
     header('Content-Type: text/html; charset=utf-8');

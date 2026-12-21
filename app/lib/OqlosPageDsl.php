@@ -653,9 +653,18 @@ final class OqlosPageDsl
                         ],
                     ],
                 ],
+                '/.well-known/security.txt' => [
+                    'get' => [
+                        'summary' => 'RFC 9116 security contact and vulnerability disclosure policy',
+                        'responses' => [
+                            '200' => ['description' => 'Plain-text RFC 9116 security.txt'],
+                        ],
+                    ],
+                ],
             ],
             'x-oqlos-services' => [
                 'llms_txt' => 'https://oqlos.com/llms.txt',
+                'security_txt' => 'https://oqlos.com/.well-known/security.txt',
                 'user_portal' => 'https://user.oqlos.com/',
                 'user_healthz' => 'https://user.oqlos.com/api.php?op=healthz',
                 'pay_channel' => 'https://pay.oqlos.com/',

@@ -25,12 +25,18 @@ if (!mkdir($sessDir, 0700, true)) {
     exit(1);
 }
 
-$invokeLocalPhp = static function (string $script, array $query, array $env, string $sessionDir): array {
+$invokeLocalPhp = static function (string $script, array $query, array $env, string $sessionDir, array $extraServer = []): array {
     $runner = <<<'PHP'
 parse_str(getenv('TEST_QUERY') ?: '', $_GET);
 $_REQUEST = $_GET;
 $_SERVER['REQUEST_METHOD'] = 'GET';
 $_SERVER['REQUEST_URI'] = '/' . basename((string)getenv('TEST_SCRIPT')) . ((getenv('TEST_QUERY') ?: '') !== '' ? '?' . getenv('TEST_QUERY') : '');
+$extra = json_decode((string)(getenv('TEST_EXTRA_SERVER') ?: '{}'), true);
+if (is_array($extra)) {
+    foreach ($extra as $k => $v) {
+        $_SERVER[$k] = $v;
+    }
+}
 register_shutdown_function(static function (): void {
     fwrite(STDERR, "\n__HTTP_CODE__=" . (int)(http_response_code() ?: 200) . "\n");
 });
@@ -44,6 +50,7 @@ PHP;
         array_merge(getenv(), $env, [
             'TEST_SCRIPT' => $script,
             'TEST_QUERY' => http_build_query($query),
+            'TEST_EXTRA_SERVER' => json_encode($extraServer) ?: '{}',
         ])
     );
     assertTrue(is_resource($proc), "started php subprocess for {$script}");
@@ -125,17 +132,28 @@ try {
     assertTrue(str_contains($html, '/legal/privacy.html') && str_contains($html, '/legal/terms.html'), 'legal links rendered');
     assertTrue(str_contains($html, '<link rel="canonical" href="https://oqlos.com/">'), 'canonical link rendered');
     assertTrue(str_contains($html, 'property="og:title"'), 'OpenGraph title rendered');
+    assertTrue(preg_match('#<script type="application/ld\+json">(.*?)</script>#s', $html, $ldMatch) === 1, 'JSON-LD script block rendered');
+    $ldData = json_decode($ldMatch[1], true);
+    assertTrue(
+        is_array($ldData)
+        && ($ldData['@context'] ?? '') === 'https://schema.org'
+        && (($ldData['@graph'][0]['@type'] ?? '') === 'Organization')
+        && (($ldData['@graph'][1]['@type'] ?? '') === 'OfferCatalog')
+        && count($ldData['@graph'][1]['itemListElement'] ?? []) === 4,
+        'JSON-LD parses as valid schema.org Organization + OfferCatalog'
+    );
 
     // 5. OpenAPI schema & OqlosAuth config defaults
     $openapi = OqlosPageDsl::openapi($validated);
     assertTrue($openapi['openapi'] === '3.1.0', 'OpenAPI version 3.1.0');
-    assertTrue(isset($openapi['paths']['/?op=healthz'], $openapi['paths']['/llms.txt']), 'healthz and /llms.txt paths in OpenAPI');
+    assertTrue(isset($openapi['paths']['/?op=healthz'], $openapi['paths']['/llms.txt'], $openapi['paths']['/.well-known/security.txt']), 'healthz, /llms.txt, and /.well-known/security.txt paths in OpenAPI');
     $svcUrls = $openapi['x-oqlos-services'] ?? [];
     assertTrue(
         ($svcUrls['user_healthz'] ?? '') === 'https://user.oqlos.com/api.php?op=healthz'
         && ($svcUrls['pay_healthz'] ?? '') === 'https://pay.oqlos.com/api.php?op=healthz'
-        && ($svcUrls['company_router_providers'] ?? '') === 'https://api.prototypowanie.pl/api.php?op=company/providers',
-        'OpenAPI x-oqlos-services includes commercial health & router links'
+        && ($svcUrls['company_router_providers'] ?? '') === 'https://api.prototypowanie.pl/api.php?op=company/providers'
+        && ($svcUrls['security_txt'] ?? '') === 'https://oqlos.com/.well-known/security.txt',
+        'OpenAPI x-oqlos-services includes commercial health, router, and security.txt links'
     );
     $authCfg = OqlosAuth::config();
     assertTrue($authCfg['client_id'] === 'admin-oqlos-com', 'admin-oqlos-com client_id configured');
@@ -148,6 +166,7 @@ try {
     assertTrue(is_file(dirname(__DIR__) . '/app/public/robots.txt'), 'robots.txt present');
     assertTrue(is_file(dirname(__DIR__) . '/app/public/sitemap.xml'), 'sitemap.xml present');
     assertTrue(is_file(dirname(__DIR__) . '/app/public/llms.txt'), 'llms.txt present');
+    assertTrue(is_file(dirname(__DIR__) . '/app/public/.well-known/security.txt'), '.well-known/security.txt present');
 
     // 7. HTTP smoke check against PHP built-in server (or seccomp CLI fallback when loopback sockets are blocked)
     $publicDir = dirname(__DIR__) . '/app/public';
@@ -195,14 +214,27 @@ try {
             assertTrue(str_contains($adminHdrs, 'x-frame-options: deny'), 'admin home emits X-Frame-Options: DENY');
 
             $cfgRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=config");
+            $cfgHdrs = $http_response_header ?? [];
+            $cfgEtag = '';
+            foreach ($cfgHdrs as $hdrLine) {
+                if (stripos($hdrLine, 'ETag:') === 0) {
+                    $cfgEtag = trim(substr($hdrLine, 5));
+                    break;
+                }
+            }
+            assertTrue($cfgEtag !== '', 'op=config emits ETag header');
             $cfg = is_string($cfgRaw) ? json_decode($cfgRaw, true) : null;
             assertTrue(is_array($cfg) && ($cfg['schema'] ?? '') === 'dsllm.oqlos-page/2', 'op=config returns valid DSL JSON v2');
+
+            $ctx304 = stream_context_create(['http' => ['ignore_errors' => true, 'header' => "If-None-Match: {$cfgEtag}\r\n"]]);
+            $body304 = @file_get_contents("http://127.0.0.1:{$port}/?op=config", false, $ctx304);
+            assertTrue(str_contains($http_response_header[0] ?? '', '304') && $body304 === '', 'op=config returns 304 when If-None-Match matches ETag');
 
             $oaRaw = @file_get_contents("http://127.0.0.1:{$port}/?op=openapi");
             $oa = is_string($oaRaw) ? json_decode($oaRaw, true) : null;
             assertTrue(
                 is_array($oa) && ($oa['openapi'] ?? '') === '3.1.0'
-                && isset($oa['paths']['/llms.txt'])
+                && isset($oa['paths']['/llms.txt'], $oa['paths']['/.well-known/security.txt'])
                 && ($oa['x-oqlos-services']['pay_healthz'] ?? '') === 'https://pay.oqlos.com/api.php?op=healthz',
                 'op=openapi returns valid OpenAPI 3.1.0 with x-oqlos-services'
             );
@@ -218,6 +250,9 @@ try {
 
             $llms = @file_get_contents("http://127.0.0.1:{$port}/llms.txt");
             assertTrue(is_string($llms) && str_contains($llms, 'https://oqlos.com/') && str_contains($llms, 'https://user.oqlos.com/'), 'llms.txt served with oqlos.com and user.oqlos.com links');
+
+            $secTxt = @file_get_contents("http://127.0.0.1:{$port}/.well-known/security.txt");
+            assertTrue(is_string($secTxt) && str_contains($secTxt, 'security@oqlos.com'), 'security.txt served over HTTP');
 
             $sessRaw = @file_get_contents("http://127.0.0.1:{$adminPort}/api.php?op=session");
             $sess = is_string($sessRaw) ? json_decode($sessRaw, true) : null;
@@ -252,19 +287,26 @@ try {
         $adminHtmlRes = $invokeLocalPhp($adminDir . '/index.php', [], $libEnv, $sessDir);
         assertTrue($adminHtmlRes['status'] === 200 && str_contains($adminHtmlRes['body'], 'OqlOS Admin'), 'admin home renders without loopback');
 
-        $cfg = json_decode($invokeLocalPhp($publicDir . '/index.php', ['op' => 'config'], $libEnv, $sessDir)['body'], true);
-        assertTrue(is_array($cfg) && ($cfg['schema'] ?? '') === 'dsllm.oqlos-page/2', 'op=config returns valid DSL JSON v2 without loopback');
+        $cfgRes = $invokeLocalPhp($publicDir . '/index.php', ['op' => 'config'], $libEnv, $sessDir);
+        $cfg = json_decode($cfgRes['body'], true);
+        assertTrue($cfgRes['status'] === 200 && is_array($cfg) && ($cfg['schema'] ?? '') === 'dsllm.oqlos-page/2', 'op=config returns valid DSL JSON v2 without loopback');
+        $cfgEtagCli = '"' . substr(hash('sha256', $cfgRes['body']), 0, 24) . '"';
+        $cfg304Res = $invokeLocalPhp($publicDir . '/index.php', ['op' => 'config'], $libEnv, $sessDir, ['HTTP_IF_NONE_MATCH' => $cfgEtagCli]);
+        assertTrue($cfg304Res['status'] === 304 && $cfg304Res['body'] === '', 'op=config returns 304 on matching ETag without loopback');
 
         $oa = json_decode($invokeLocalPhp($publicDir . '/index.php', ['op' => 'openapi'], $libEnv, $sessDir)['body'], true);
         assertTrue(
             is_array($oa) && ($oa['openapi'] ?? '') === '3.1.0'
-            && isset($oa['paths']['/llms.txt'])
+            && isset($oa['paths']['/llms.txt'], $oa['paths']['/.well-known/security.txt'])
             && ($oa['x-oqlos-services']['pay_healthz'] ?? '') === 'https://pay.oqlos.com/api.php?op=healthz',
             'op=openapi returns valid OpenAPI 3.1.0 with x-oqlos-services without loopback'
         );
 
         $llmsRes = $invokeLocalPhp($publicDir . '/index.php', ['op' => 'llms'], $libEnv, $sessDir);
         assertTrue($llmsRes['status'] === 200 && str_contains($llmsRes['body'], 'https://oqlos.com/') && str_contains($llmsRes['body'], 'https://user.oqlos.com/'), 'op=llms serves llms.txt without loopback');
+
+        $secRes = $invokeLocalPhp($publicDir . '/index.php', ['op' => 'security'], $libEnv, $sessDir);
+        assertTrue($secRes['status'] === 200 && str_contains($secRes['body'], 'security@oqlos.com'), 'op=security serves security.txt without loopback');
 
         assertTrue(str_contains((string)file_get_contents(dirname(__DIR__) . '/site/legal/privacy.html'), 'Polityka prywatności'), 'legal/privacy.html content valid');
         assertTrue(str_contains((string)file_get_contents($publicDir . '/robots.txt'), 'Sitemap: https://oqlos.com/sitemap.xml'), 'robots.txt content valid');
