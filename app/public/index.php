@@ -68,7 +68,7 @@ try {
         exit;
     }
     if ($op === 'packages') {
-        $profile = OqlosPageDsl::current($storeFile);
+        $profile = OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile));
         $packages = array_values(array_filter(
             is_array($profile['packages'] ?? null) ? $profile['packages'] : [],
             static fn (array $pkg): bool => ($pkg['enabled'] ?? false) === true
@@ -93,7 +93,7 @@ try {
         exit;
     }
     if ($op === 'catalog') {
-        $catalog = OqlosPageDsl::exportCatalogJson(OqlosPageDsl::current($storeFile));
+        $catalog = OqlosPageDsl::exportCatalogJson(OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile)));
         $json = json_encode(
             $catalog,
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
@@ -150,7 +150,7 @@ try {
     if ($op === 'summary') {
         header('Content-Type: text/plain; charset=utf-8');
         header('Cache-Control: public, max-age=60');
-        echo OqlosRenderer::renderTextSummary(OqlosPageDsl::current($storeFile));
+        echo OqlosRenderer::renderTextSummary(OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile)));
         exit;
     }
     if ($op === 'llms') {
@@ -238,13 +238,13 @@ try {
     }
     header('Content-Type: text/html; charset=utf-8');
     header('Cache-Control: no-cache');
-    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://api.prototypowanie.pl; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.prototypowanie.pl; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: no-referrer');
     header('X-Frame-Options: DENY');
     header('Link: </?op=openapi>; rel="service-desc"');
     header('Link: </llms.txt>; rel="alternate"; type="text/plain"', false);
-    echo OqlosRenderer::render(OqlosPageDsl::current($storeFile));
+    echo OqlosRenderer::render(OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile)));
 } catch (\Throwable $e) {
     $code = $e->getCode();
     $status = (is_int($code) && $code >= 400 && $code < 600) ? $code : 500;
