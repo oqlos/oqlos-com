@@ -793,6 +793,177 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 11,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-020",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::findPackage(string $id) lookup helper and unit assertions",
+          "description": "Add pure OqlosPageDsl::findPackage(array $profile, string $id): ?array (returning matching enabled/defined package by id or null on unknown/blank id) in app/lib/OqlosPageDsl.php with unit assertions in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::findPackage() resolves matching packages and returns null for unknown ids.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-021",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::renderLlmsTxt(array $profile) dynamic generator helper and tests",
+          "description": "Add OqlosRenderer::renderLlmsTxt(array $profile): string in app/lib/OqlosRenderer.php generating markdown/plain-text llms.txt summary including domain, tagline, and enabled packages with pricing, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::renderLlmsTxt() formats domain and enabled packages cleanly without HTML.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 11,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-017",
+          "priority": "normal",
+          "title": "Add UserStore::countOrdersByStatus() global accounting helper and unit tests",
+          "description": "Add public function countOrdersByStatus(): array in app/lib/UserStore.php returning status => int counts across all orders in SQLite (empty array on empty table), verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::countOrdersByStatus() aggregates counts per order status accurately.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-018",
+          "priority": "normal",
+          "title": "Add UserCatalog::formatPlnMinor(int $minor) deterministic PLN formatter helper and tests",
+          "description": "Add pure UserCatalog::formatPlnMinor(int $minor): string in app/lib/UserCatalog.php formatting minor grosz integers into space-grouped PLN strings (e.g., 1586700 -> '15 867,00 PLN', handling negative values and zeros), tested in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserCatalog::formatPlnMinor() formats zero, small, thousands, and negative amounts deterministically.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserCatalog.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 11,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-016",
+          "priority": "normal",
+          "title": "Add ChannelStore::countByStatus() aggregate metrics helper and unit tests",
+          "description": "Add public function countByStatus(): array in app/lib/ChannelStore.php returning status => int counts across channel_orders (empty array on empty table), verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::countByStatus() accurately aggregates channel order counts by status.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-017",
+          "priority": "normal",
+          "title": "Add ChannelRouterClient::isEuCountry(string $countryCode) helper and unit assertions",
+          "description": "Add pure ChannelRouterClient::isEuCountry(string $countryCode): bool in app/lib/ChannelRouterClient.php covering all EU-27 member states (PL plus self::EU_COUNTRIES, case-insensitive/trimmed) and excluding GB/CH/US, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::isEuCountry() returns true for all EU-27 ISO codes and false for GB/CH/US/empty.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelRouterClient.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 12,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-022",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::exportCatalogJson(array $profile) canonical B2B feed helper and tests",
+          "description": "Add OqlosPageDsl::exportCatalogJson(array $profile): array returning canonical oqlos.catalog/v1 metadata with revision, schema, domain, currency PLN, and enabled B2B packages, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::exportCatalogJson() omits disabled packages and preserves deterministic fields.",
+            "make test passes in native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 12,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-019",
+          "priority": "normal",
+          "title": "Add PayClient::isValidWebhookTimestamp(string $ts, int $maxSkewSec = 300) replay guard helper and tests",
+          "description": "Add pure PayClient::isValidWebhookTimestamp(string $ts, int $maxSkewSec = 300, ?int $now = null): bool in app/lib/PayClient.php accepting numeric Unix timestamps within +-maxSkewSec and rejecting non-digits/stale timestamps, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "PayClient::isValidWebhookTimestamp() enforces bounded skew and rejects non-numeric input.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/PayClient.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 12,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-018",
+          "priority": "normal",
+          "title": "Add ChannelAuth::isSafeOrderId(string $id) strict ID validator helper and tests",
+          "description": "Add pure ChannelAuth::isSafeOrderId(string $id): bool in app/lib/ChannelAuth.php accepting safe order/intent identifiers (alphanumeric, _ and -, length 4..64) and rejecting traversal/control chars, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelAuth::isSafeOrderId() accepts valid ids and rejects traversal/XSS/empty input.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelAuth.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }

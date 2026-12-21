@@ -25,6 +25,7 @@ if (!mkdir($sessDir, 0700, true)) {
     exit(1);
 }
 
+// NOTE: PHP CLI SAPI always returns [] from headers_list(). Assert HTTP headers (ETag/Cache-Control/Content-Type/X-Robots-Tag) ONLY in the $canBindLoopback branch; use $extraServer (TEST_EXTRA_SERVER) in the CLI fallback branch to test HTTP_IF_NONE_MATCH -> 304 and status/body.
 $invokeLocalPhp = static function (string $script, array $query, array $env, string $sessionDir, array $extraServer = []): array {
     $runner = <<<'PHP'
 parse_str(getenv('TEST_QUERY') ?: '', $_GET);
