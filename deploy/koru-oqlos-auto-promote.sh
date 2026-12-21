@@ -82,7 +82,7 @@ for repo in repos:
     if (p / "project/new-ticket.sh").exists():
         report[repo] = {"status": "skipped_governed_repo"}
         continue
-    if run(["git", "-C", repo, "status", "--porcelain"]).stdout.strip():
+    if run(["git", "-C", repo, "status", "--untracked-files=no", "--porcelain"]).stdout.strip():
         report[repo] = {"status": "skipped_dirty_primary"}
         continue
     plan_file = p / ".planfile/sprints/current.yaml"
