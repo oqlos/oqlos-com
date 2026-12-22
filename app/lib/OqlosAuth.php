@@ -115,6 +115,17 @@ final class OqlosAuth
     }
 
     /**
+     * Pure RFC 7636 PKCE code verifier format check: accepts 43 to 128
+     * unreserved characters [A-Za-z0-9._~-], the syntax required of the
+     * b64url(random_bytes(48)) verifier generated in beginLogin, and never
+     * touches the session.
+     */
+    public static function isValidPkceVerifier(string $verifier): bool
+    {
+        return preg_match('/^[A-Za-z0-9._~-]{43,128}$/D', $verifier) === 1;
+    }
+
+    /**
      * Pure session expiry check against an injected Unix timestamp without reading the system clock.
      */
     public static function isSessionExpired(array $admin, int $now): bool

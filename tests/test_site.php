@@ -114,6 +114,27 @@ try {
     OqlosAuth::isValidStateToken('not-a-valid-state-token');
     assertTrue(session_status() === $stateSessionStatus, 'isValidStateToken never touches session state');
 
+    // 0-pkce. isValidPkceVerifier: pure RFC 7636 PKCE verifier format check without session access
+    $validVerifier = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
+    assertTrue(is_bool(OqlosAuth::isValidPkceVerifier($validVerifier)), 'isValidPkceVerifier returns a bool');
+    assertTrue(OqlosAuth::isValidPkceVerifier($validVerifier) === true, 'isValidPkceVerifier accepts the 64-character unpadded base64url shape produced by beginLogin');
+    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 43)) === true, 'isValidPkceVerifier accepts the RFC 7636 minimum length of exactly 43 characters');
+    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 128)) === true, 'isValidPkceVerifier accepts the RFC 7636 maximum length of exactly 128 characters');
+    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('aB9._~-', 8)) === true, 'isValidPkceVerifier accepts every RFC 7636 unreserved character including dot, underscore, tilde and minus');
+    assertTrue(OqlosAuth::isValidPkceVerifier('') === false, 'isValidPkceVerifier rejects an empty verifier');
+    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 42)) === false, 'isValidPkceVerifier rejects a verifier one character short of the minimum');
+    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 129)) === false, 'isValidPkceVerifier rejects a verifier one character beyond the maximum');
+    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 42) . '=') === false, 'isValidPkceVerifier rejects the base64 padding character');
+    assertTrue(OqlosAuth::isValidPkceVerifier('+' . str_repeat('A', 42)) === false, 'isValidPkceVerifier rejects the reserved base64 plus character');
+    assertTrue(OqlosAuth::isValidPkceVerifier('/' . str_repeat('A', 42)) === false, 'isValidPkceVerifier rejects the reserved base64 slash character');
+    assertTrue(OqlosAuth::isValidPkceVerifier(' ' . str_repeat('A', 42)) === false, 'isValidPkceVerifier rejects whitespace inside the verifier');
+    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 43) . "\n") === false, 'isValidPkceVerifier rejects a trailing newline');
+    assertTrue(OqlosAuth::isValidPkceVerifier($validVerifier) === OqlosAuth::isValidPkceVerifier($validVerifier), 'isValidPkceVerifier is deterministic across repeated calls');
+    $pkceSessionStatus = session_status();
+    OqlosAuth::isValidPkceVerifier($validVerifier);
+    OqlosAuth::isValidPkceVerifier('not-a-valid-pkce-verifier');
+    assertTrue(session_status() === $pkceSessionStatus, 'isValidPkceVerifier never touches session state');
+
     // 0-callback. handleCallback: isValidStateToken fast-fail guard before hash_equals keeps the 403 state error
     session_save_path($sessDir);
     OqlosAuth::startSession();
