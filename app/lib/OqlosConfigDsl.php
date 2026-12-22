@@ -198,6 +198,23 @@ final class OqlosConfigDsl
     }
 
     /**
+     * Read-only sorted list of unique namespaces persisted in $storeDir.
+     *
+     * Derived from listConfigs(); performs no writes and never mutates store
+     * files. Returns an empty array for a missing or empty store directory.
+     */
+    public static function listNamespaces(string $storeDir): array
+    {
+        $unique = [];
+        foreach (self::listConfigs($storeDir) as $item) {
+            $unique[(string)$item['namespace']] = true;
+        }
+        $namespaces = array_keys($unique);
+        sort($namespaces, SORT_STRING);
+        return $namespaces;
+    }
+
+    /**
      * Read-only existence check for a valid persisted configuration without throwing 404 or mutating store files.
      */
     public static function hasConfig(string $storeDir, string $namespace, string $key): bool

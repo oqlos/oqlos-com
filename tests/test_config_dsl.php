@@ -159,6 +159,26 @@ DSL;
     assertTrue($v3['version'] === 3 && ($v3['data']['default_host'] ?? '') === 'minis', 'rollback restores v1 data');
     assertTrue(count(OqlosConfigDsl::history($tmpDir, 'oqllm', 'routing')) === 3, 'history has 3 versions');
 
+    // 3a. Read-only listNamespaces(): sorted unique namespaces derived from listConfigs()
+    assertTrue(OqlosConfigDsl::listNamespaces($tmpDir) === ['oqllm'], 'listNamespaces returns sole saved namespace');
+    assertTrue(OqlosConfigDsl::listNamespaces($tmpDir . '/nonexistent') === [], 'listNamespaces returns [] for nonexistent store dir');
+    OqlosConfigDsl::saveConfig($tmpDir, 'HostGuard', 'linux-host', "[thresholds]\nswap_pct = 85\n", null, 'admin:test@local', 'Seed listNamespaces');
+    OqlosConfigDsl::saveConfig($tmpDir, 'oqllm', 'thresholds', "limit = 5\n", null, 'admin:test@local', 'Seed listNamespaces');
+    $nsStoreFiles = glob(rtrim($tmpDir, '/') . '/*.json') ?: [];
+    sort($nsStoreFiles);
+    $nsSnapshot = static function (array $files): array {
+        $snap = [];
+        foreach ($files as $nsFile) {
+            $snap[$nsFile] = hash_file('sha256', $nsFile) . '|' . filemtime($nsFile);
+        }
+        return $snap;
+    };
+    $nsSnapshotBefore = $nsSnapshot($nsStoreFiles);
+    $nsList = OqlosConfigDsl::listNamespaces($tmpDir);
+    assertTrue($nsList === ['hostguard', 'oqllm'], 'listNamespaces returns sorted unique namespaces');
+    assertTrue(OqlosConfigDsl::listNamespaces($tmpDir) === $nsList, 'listNamespaces is deterministic across repeated calls');
+    assertTrue($nsSnapshot($nsStoreFiles) === $nsSnapshotBefore, 'listNamespaces does not mutate store files');
+
     // 3b. Pure quoted sha256 ETag computed from record hash or canonical payload
     $etagV1 = OqlosConfigDsl::computeEtag($v1);
     assertTrue($etagV1 === '"sha256:' . $v1['sha256'] . '"', 'computeEtag quotes stored record sha256');
