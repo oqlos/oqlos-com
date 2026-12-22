@@ -14,6 +14,9 @@ declare(strict_types=1);
  *   GET  /v1/configs/{namespace}/{key}/history
  *   PUT  /v1/configs/{namespace}/{key}
  *   POST /v1/configs/{namespace}/{key}/rollback
+ *   POST /v1/uribus/logs
+ *   GET  /v1/uribus/logs
+ *   GET  /v1/uribus/logs/{log_event_id}
  */
 
 $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/lib')
@@ -21,14 +24,21 @@ $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/
     : dirname(__DIR__) . '/lib');
 
 require_once $libDir . '/OqlosConfigDsl.php';
+require_once $libDir . '/OqlosUribusLogs.php';
+require_once $libDir . '/OqlosReadTokens.php';
 require_once $libDir . '/OqlosAuth.php';
 
 use Oqlos\Site\OqlosAuth;
 use Oqlos\Site\OqlosConfigDsl;
+use Oqlos\Site\OqlosReadTokens;
+use Oqlos\Site\OqlosUribusLogs;
 
-$configStoreDir = getenv('OQLOS_CONFIG_STORE_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-private')
-    ? dirname(__DIR__) . '/oqlos-dsl-private/configs'
-    : sys_get_temp_dir() . '/oqlos-dsl-configs');
+$privateDir = getenv('OQLOS_PRIVATE_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-private')
+    ? dirname(__DIR__) . '/oqlos-dsl-private'
+    : sys_get_temp_dir() . '/oqlos-dsl-private');
+$configStoreDir = getenv('OQLOS_CONFIG_STORE_DIR') ?: ($privateDir . '/configs');
+$uribusLogDir = getenv('OQLOS_URIBUS_LOG_DIR') ?: ($privateDir . '/uribus-logs');
+$uribusEnv = OqlosUribusLogs::loadPrivateEnv($privateDir);
 
 $sendJson = static function (int $status, array $payload, array $extraHeaders = []): never {
     http_response_code($status);
@@ -41,13 +51,26 @@ $sendJson = static function (int $status, array $payload, array $extraHeaders = 
     exit;
 };
 
-$authenticateApi = static function () use ($sendJson): string {
-    $expectedToken = trim((string)(getenv('OQLOS_API_TOKEN') ?: ''));
+$authenticateApi = static function (bool $allowIngestToken = false) use ($sendJson, $uribusEnv): string {
+    $expectedToken = trim((string)(getenv('OQLOS_API_TOKEN') ?: ($uribusEnv['OQLOS_API_TOKEN'] ?? '')));
+    $readToken = trim((string)(getenv('OQLOS_URIBUS_READ_TOKEN') ?: ($uribusEnv['OQLOS_URIBUS_READ_TOKEN'] ?? '')));
+    $ingestToken = trim((string)(getenv('OQLOS_URIBUS_INGEST_TOKEN') ?: ($uribusEnv['OQLOS_URIBUS_INGEST_TOKEN'] ?? '')));
     $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
-    if ($expectedToken !== '' && str_starts_with($authHeader, 'Bearer ')) {
+    if (str_starts_with($authHeader, 'Bearer ')) {
         $given = trim(substr($authHeader, 7));
-        if ($given !== '' && hash_equals($expectedToken, $given)) {
-            return 'api-token';
+        if ($given !== '') {
+            if ($expectedToken !== '' && hash_equals($expectedToken, $given)) {
+                return 'api-token';
+            }
+            if ($readToken !== '' && hash_equals($readToken, $given)) {
+                return 'uribus-read-token';
+            }
+            if ($ingestToken !== '' && hash_equals($ingestToken, $given)) {
+                if ($allowIngestToken) {
+                    return 'uribus-ingest-token';
+                }
+                $sendJson(403, ['ok' => false, 'error' => 'Token zapisu URI Bus nie ma uprawnień do odczytu.']);
+            }
         }
     }
     $actor = OqlosAuth::actor();
@@ -82,6 +105,13 @@ try {
                 '/v1/configs/{namespace}/{key}/view' => ['get' => ['summary' => 'Render XSS-safe HTML view with live overlay data', 'security' => [['bearerAuth' => []]]]],
                 '/v1/configs/{namespace}/{key}/history' => ['get' => ['summary' => 'List version history and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
                 '/v1/configs/{namespace}/{key}/rollback' => ['post' => ['summary' => 'Roll back config to target_version', 'security' => [['bearerAuth' => []]]]],
+                '/v1/uribus/logs' => [
+                    'post' => ['summary' => 'Ingest bounded redacted device URI Bus logs (uritime.uribus/v1)', 'security' => [['bearerAuth' => []]]],
+                    'get' => ['summary' => 'List recent device URI Bus log envelopes (read token or PersonAuth)', 'security' => [['bearerAuth' => []]]],
+                ],
+                '/v1/uribus/logs/{log_event_id}' => [
+                    'get' => ['summary' => 'Read a stored URI Bus log envelope and sanitized lines', 'security' => [['bearerAuth' => []]]],
+                ],
             ],
             'components' => [
                 'securitySchemes' => [
@@ -100,7 +130,53 @@ try {
         ]);
     }
 
-    $actor = $authenticateApi();
+    if ($method === 'POST' && $path === '/v1/uribus/logs') {
+        $actor = $authenticateApi(true);
+        $raw = (string)file_get_contents('php://input', false, null, 0, OqlosUribusLogs::MAX_REQUEST_BYTES + 1);
+        if (strlen($raw) > OqlosUribusLogs::MAX_REQUEST_BYTES) {
+            $sendJson(413, ['ok' => false, 'error' => 'Przekroczony limit rozmiaru logów URI Bus (64 KB).']);
+        }
+        $body = json_decode($raw, true);
+        if (!is_array($body)) {
+            $sendJson(400, ['ok' => false, 'error' => 'Wymagane poprawne ciało JSON (uritime.uribus/v1).']);
+        }
+        $envelope = OqlosUribusLogs::ingest($uribusLogDir, $body, $actor);
+        $sendJson(200, $envelope);
+    }
+
+    if ($method === 'GET' && $path === '/v1/uribus/logs') {
+        $authenticateApi(false);
+        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 25;
+        $sendJson(200, [
+            'ok' => true,
+            'schema' => OqlosUribusLogs::SCHEMA,
+            'items' => OqlosUribusLogs::listEnvelopes($uribusLogDir, $limit),
+        ]);
+    }
+
+    if ($method === 'GET' && preg_match('#^/v1/uribus/logs/([^/]+)$#', $path, $lm) === 1) {
+        $authenticateApi(false);
+        $rec = OqlosUribusLogs::getRecord($uribusLogDir, rawurldecode($lm[1]));
+        $sendJson(200, ['ok' => true] + $rec);
+    }
+
+    $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    if (OqlosReadTokens::isReadToken($authHeader)) {
+        // Reads its own configuration only: no list, history, view, other configuration or change.
+        $grant = OqlosReadTokens::grant($privateDir, $authHeader, time());
+        if ($grant === null) {
+            $sendJson(401, ['ok' => false, 'error' => 'Token odczytu konfiguracji jest nieznany lub wygasł.']);
+        }
+        if ($method !== 'GET' || $path !== '/v1/configs/' . $grant['namespace'] . '/' . $grant['key']) {
+            $sendJson(403, ['ok' => false, 'error' => 'Ten token pozwala tylko odczytać jedną konfigurację.']);
+        }
+        $actor = 'config-read-token';
+    } else {
+        $actor = $authenticateApi(false);
+        if ($actor === 'uribus-read-token') {
+            $sendJson(403, ['ok' => false, 'error' => 'Token odczytu logów URI Bus nie daje dostępu do konfiguracji.']);
+        }
+    }
 
     if ($method === 'GET' && $path === '/v1/configs') {
         $sendJson(200, [
