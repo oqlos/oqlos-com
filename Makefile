@@ -4,6 +4,7 @@ test:
 	php tests/test_site.php
 	php tests/test_config_dsl.php
 	php tests/test_read_tokens.php
+	php tests/test_device_tokens.php
 	php tests/test_data_store.php
 	python3 tests/test_data_token.py
 	php tests/test_language_registry.php
@@ -22,6 +23,7 @@ validate:
 	php -l app/lib/OqlosRenderer.php
 	php -l app/lib/OqlosAuth.php
 	php -l app/lib/OqlosReadTokens.php
+	php -l app/lib/OqlosDeviceTokens.php
 	php -l app/lib/OqlosDataStore.php
 	php -l app/public/index.php
 	php -l app/api/index.php
