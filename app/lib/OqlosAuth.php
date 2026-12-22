@@ -252,7 +252,7 @@ final class OqlosAuth
             throw new \RuntimeException('Sesja logowania wygasła. Spróbuj ponownie.', 403);
         }
         $state = (string)($query['state'] ?? '');
-        if ($state === '' || !hash_equals((string)$flow['state'], $state)) {
+        if (!self::isValidStateToken($state) || !hash_equals((string)$flow['state'], $state)) {
             throw new \RuntimeException('Nieprawidłowy parametr state.', 403);
         }
         if (!empty($query['error'])) {

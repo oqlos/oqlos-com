@@ -114,6 +114,35 @@ try {
     OqlosAuth::isValidStateToken('not-a-valid-state-token');
     assertTrue(session_status() === $stateSessionStatus, 'isValidStateToken never touches session state');
 
+    // 0-callback. handleCallback: isValidStateToken fast-fail guard before hash_equals keeps the 403 state error
+    session_save_path($sessDir);
+    OqlosAuth::startSession();
+    $cbFlowState = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    $cbOtherState = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    $cbExpectState403 = static function (string $state, string $msg) use ($cbFlowState): void {
+        $_SESSION['oauth_flow'] = ['state' => $cbFlowState, 'verifier' => 'cb-verifier', 'exp' => time() + 300];
+        try {
+            OqlosAuth::handleCallback(['code' => 'cb-code', 'state' => $state]);
+        } catch (\RuntimeException $e) {
+            assertTrue($e->getCode() === 403, $msg . ' throws with HTTP code 403');
+            assertTrue($e->getMessage() === 'Nieprawidłowy parametr state.', $msg . ' keeps the 403 error message');
+            assertTrue(!isset($_SESSION['oauth_flow']), $msg . ' consumes the one-time oauth_flow');
+            return;
+        }
+        assertTrue(false, $msg . ' must throw');
+    };
+    $cbExpectState403('', 'handleCallback with an empty state');
+    $cbExpectState403('not-a-valid-state-token', 'handleCallback with a malformed state');
+    $cbExpectState403(str_repeat('A', 44), 'handleCallback with an oversized state');
+    $cbExpectState403($cbOtherState, 'handleCallback with a well-formed but non-matching state');
+    $_SESSION['oauth_flow'] = ['state' => $cbFlowState, 'verifier' => 'cb-verifier', 'exp' => time() + 300];
+    try {
+        OqlosAuth::handleCallback(['state' => $cbFlowState]);
+        assertTrue(false, 'handleCallback with a matching state but no code must throw');
+    } catch (\RuntimeException $e) {
+        assertTrue($e->getCode() === 403 && $e->getMessage() === 'Nieprawidłowy kod autoryzacji.', 'handleCallback passes a well-formed matching state through the guard and fails later on the missing code with 403');
+    }
+
     // 1. Default profile validation (v2 + B2B packages)
     $profile = OqlosPageDsl::defaultProfile();
     $validated = OqlosPageDsl::validate($profile);
