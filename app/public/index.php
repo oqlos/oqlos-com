@@ -207,7 +207,7 @@ try {
     if ($op === 'legal') {
         $doc = (string)($_GET['doc'] ?? '');
         $format = (string)($_GET['format'] ?? 'html');
-        if (preg_match('/^(privacy|terms|sla|dpa)$/', $doc) !== 1) {
+        if (!OqlosPageDsl::isKnownLegalDocument($doc)) {
             http_response_code(404);
             header('Content-Type: text/plain; charset=utf-8');
             header('Cache-Control: no-store');

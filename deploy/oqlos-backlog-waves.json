@@ -2205,6 +2205,214 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 33,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-065",
+          "priority": "normal",
+          "title": "Wire OqlosAuth::isValidStateToken() into OqlosAuth::handleCallback() and verify tests",
+          "description": "Use OqlosAuth::isValidStateToken($state) as the fast-fail guard before hash_equals() in OqlosAuth::handleCallback(), preserving 403 error message and verifying in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::handleCallback() checks isValidStateToken($state) cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-066",
+          "priority": "normal",
+          "title": "Wire OqlosConfigDsl::isValidNamespace() into OqlosConfigDsl::validateSlug() and verify tests",
+          "description": "Delegate validateSlug() validation in app/lib/OqlosConfigDsl.php cleanly to self::isValidNamespace($slug), preserving exact 422 RuntimeException semantics and verifying in tests/test_config_dsl.php.",
+          "acceptance_criteria": [
+            "OqlosConfigDsl::validateSlug() delegates to isValidNamespace() with identical 422 error behavior and passing tests."
+          ],
+          "files": [
+            "app/lib/OqlosConfigDsl.php",
+            "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 34,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-067",
+          "priority": "normal",
+          "title": "Wire OqlosPageDsl::isValidTheme() into OqlosPageDsl::validate() and add theme tests",
+          "description": "Check OqlosPageDsl::isValidTheme($theme) during profile validation in app/lib/OqlosPageDsl.php while preserving existing THEMES behavior and verifying in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::validate() accepts valid themes cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-068",
+          "priority": "high",
+          "title": "Add public GET /openapi.json discovery endpoint to app/api/index.php and test in tests/test_config_dsl.php",
+          "description": "Expose public GET /openapi.json (and /?op=openapi) in app/api/index.php describing api.oqlos.com endpoints (/healthz, /v1/configs, /v1/configs/{ns}/{key}, /view, /history, /rollback) with 401 auth gates preserved and tested in tests/test_config_dsl.php.",
+          "acceptance_criteria": [
+            "GET /openapi.json returns HTTP 200 OpenAPI 3.1.0 JSON without auth while /v1/configs continues returning 401.",
+            "make test passes in both native and seccomp sandbox modes."
+          ],
+          "files": [
+            "app/api/index.php",
+            "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 32,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-040",
+          "priority": "normal",
+          "title": "Wire UserAuth::buildPkceChallenge() into UserAuth::beginLogin() and add assertions",
+          "description": "Replace inline S256 hash/base64url expression in UserAuth::beginLogin() with self::buildPkceChallenge($verifier) and verify in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserAuth::beginLogin() uses self::buildPkceChallenge($verifier) cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserAuth.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-041",
+          "priority": "normal",
+          "title": "Wire UserAuth::isValidCsrfFormat() into UserAuth::requireCsrf() fast-fail check and verify tests",
+          "description": "Guard UserAuth::requireCsrf() in app/lib/UserAuth.php with !self::isValidCsrfFormat($sent) || !hash_equals($expected, $sent), preserving HTTP 403 behavior and verifying in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserAuth::requireCsrf() rejects malformed CSRF tokens with 403 and make test passes."
+          ],
+          "files": [
+            "app/lib/UserAuth.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 33,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-042",
+          "priority": "normal",
+          "title": "Wire PayClient::isValidWebhookTimestamp() into PayClient::verifyWebhook() replay guard and tests",
+          "description": "Replace inline webhook timestamp window math in PayClient::verifyWebhook() with self::isValidWebhookTimestamp($ts, time()) and verify valid/stale timestamps in tests/test_user.php.",
+          "acceptance_criteria": [
+            "PayClient::verifyWebhook() delegates replay window checks to isValidWebhookTimestamp() cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/PayClient.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-043",
+          "priority": "normal",
+          "title": "Add UserStore::findLatestByCustomer(string $customerSub) helper and unit tests",
+          "description": "Add read-only UserStore::findLatestByCustomer(string $customerSub): ?array in app/lib/UserStore.php returning the newest order row for one customer subject or null when none exist, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::findLatestByCustomer() returns latest order cleanly without mutating SQLite rows.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 32,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-037",
+          "priority": "normal",
+          "title": "Wire ChannelAuth::isValidCsrfFormat() into ChannelAuth::requireCsrf() fast-fail check and verify tests",
+          "description": "Guard ChannelAuth::requireCsrf() in app/lib/ChannelAuth.php with !self::isValidCsrfFormat($sent) || !hash_equals($expected, $sent), preserving HTTP 403 behavior and verifying in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelAuth::requireCsrf() rejects malformed CSRF tokens cleanly with 403 and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelAuth.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-038",
+          "priority": "normal",
+          "title": "Wire ChannelRouterClient::isEuCountry() into ChannelRouterClient::localGeoFallback() and verify EU-27 tests",
+          "description": "Use self::isEuCountry($cc) cleanly inside ChannelRouterClient::localGeoFallback() while keeping identical VAT and routing output across PL, EU-27, and GLOBAL tiers, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::localGeoFallback() uses isEuCountry() and all EU-27 reverse-charge tests pass."
+          ],
+          "files": [
+            "app/lib/ChannelRouterClient.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 33,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-039",
+          "priority": "normal",
+          "title": "Add ChannelConfig::isSupportedCurrency(string $currency) helper and unit tests",
+          "description": "Add pure ChannelConfig::isSupportedCurrency(string $currency): bool in app/lib/ChannelConfig.php checking PLN/EUR/USD membership cleanly, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelConfig::isSupportedCurrency() accepts PLN/EUR/USD case-insensitively after trim and rejects invalid codes.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelConfig.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-040",
+          "priority": "normal",
+          "title": "Add ChannelStore::findLatestByCustomer(string $email) helper and unit tests",
+          "description": "Add read-only ChannelStore::findLatestByCustomer(string $email): ?array in app/lib/ChannelStore.php returning the newest order row matched case-insensitively on customer_email or null when absent, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::findLatestByCustomer() returns newest customer order cleanly without mutating rows.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }

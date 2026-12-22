@@ -1698,6 +1698,11 @@ PHP
         }
     }
 
+    assertTrue(
+        str_contains((string)file_get_contents(dirname(__DIR__) . '/app/public/index.php'), 'OqlosPageDsl::isKnownLegalDocument($doc)'),
+        'front controller ?op=legal handler delegates allowlist check to OqlosPageDsl::isKnownLegalDocument($doc)'
+    );
+
     echo "PASS oqlos-com DSL v2, B2B offer, admin API, legal pages, and HTTP endpoints\n";
 } finally {
     array_map('unlink', glob($sessDir . '/*') ?: []);

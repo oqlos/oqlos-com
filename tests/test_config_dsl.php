@@ -49,6 +49,19 @@ DSL;
     }
     assertTrue($secretRejected, 'raw secret must be rejected with 422');
 
+    foreach ([
+        "token = \"glpat-abc12345\"\n",
+        "auth = \"Bearer eyJhbGciOiJIUzI1NiJ9\"\n",
+    ] as $prefixSecretDsl) {
+        $prefixRejected = false;
+        try {
+            OqlosConfigDsl::parseDslText($prefixSecretDsl);
+        } catch (RuntimeException $e) {
+            $prefixRejected = ($e->getCode() === 422);
+        }
+        assertTrue($prefixRejected, 'secret prefix rejected with 422 via hasSecretPattern');
+    }
+
     // 2b. Pure secret-prefix detector: OqlosConfigDsl::hasSecretPattern() (no state mutation)
     foreach ([
         'sk-or-v1-abc123',

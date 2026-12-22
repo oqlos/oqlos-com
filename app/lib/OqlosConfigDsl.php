@@ -545,7 +545,7 @@ final class OqlosConfigDsl
     private static function assertNoRawSecrets(mixed $value): void
     {
         if (is_string($value)) {
-            if (preg_match(self::SECRET_VALUE_RE, $value) === 1) {
+            if (self::hasSecretPattern($value)) {
                 throw new RuntimeException(
                     'Wykryto surowy sekret w konfiguracji DSL. Użyj referencji lockerless:// zamiast klucza/hasła.',
                     422
