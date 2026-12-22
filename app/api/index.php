@@ -203,18 +203,60 @@ try {
 
     if ($method === 'GET' && $path === '/v1/uribus/logs') {
         $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+        $limit = max(1, min(100, isset($_GET['limit']) ? (int)$_GET['limit'] : 25));
         if (OqlosDeviceTokens::isDeviceToken($authHeader)) {
-            $dg = OqlosDeviceTokens::grant($privateDir, $authHeader, time());
+            $now = time();
+            $dg = OqlosDeviceTokens::grant($privateDir, $authHeader, $now);
             if ($dg === null) {
                 $sendJson(401, ['ok' => false, 'error' => 'Token urządzenia jest nieznany, cofnięty lub wygasł.']);
             }
-            if (!in_array('uribus.logs.read', $dg['scopes'], true)) {
-                $sendJson(403, ['ok' => false, 'error' => 'Token urządzenia nie ma uprawnienia uribus.logs.read.']);
+            $wantedDevice = isset($_GET['device_id']) && is_string($_GET['device_id']) ? trim($_GET['device_id']) : '';
+            if ($wantedDevice !== '') {
+                if (!OqlosDeviceTokens::canAccessDevice($privateDir, $dg['device_id'], $wantedDevice, 'uribus.logs.read', $now)) {
+                    $sendJson(403, ['ok' => false, 'error' => 'Brak uprawnień uribus.logs.read do wskazanego urządzenia.']);
+                }
+            } else {
+                $hasOwnRead = in_array('uribus.logs.read', $dg['scopes'], true);
+                $hasIncomingShare = false;
+                $tbl = OqlosDeviceTokens::listTable($privateDir, $now);
+                foreach ($tbl['shares'] as $sh) {
+                    if ($sh['status'] === 'active'
+                        && $sh['target_device_id'] === $dg['device_id']
+                        && in_array('uribus.logs.read', $sh['scopes'], true)) {
+                        $hasIncomingShare = true;
+                        break;
+                    }
+                }
+                if (!$hasOwnRead && !$hasIncomingShare) {
+                    $sendJson(403, ['ok' => false, 'error' => 'Token urządzenia nie ma uprawnienia uribus.logs.read ani aktywnego współdzielenia.']);
+                }
             }
-        } else {
-            $authenticateApi(false);
+            $all = OqlosUribusLogs::listEnvelopes($uribusLogDir, OqlosUribusLogs::MAX_STORED_FILES);
+            $items = [];
+            foreach ($all as $env) {
+                $ingestAuth = (string)($env['result']['ingest_auth'] ?? '');
+                if (!str_starts_with($ingestAuth, 'device:')) {
+                    continue;
+                }
+                $ownerDev = substr($ingestAuth, 7);
+                if ($wantedDevice !== '' && $ownerDev !== $wantedDevice) {
+                    continue;
+                }
+                if (!OqlosDeviceTokens::canAccessDevice($privateDir, $dg['device_id'], $ownerDev, 'uribus.logs.read', $now)) {
+                    continue;
+                }
+                $items[] = $env;
+                if (count($items) >= $limit) {
+                    break;
+                }
+            }
+            $sendJson(200, [
+                'ok' => true,
+                'schema' => OqlosUribusLogs::SCHEMA,
+                'items' => $items,
+            ]);
         }
-        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 25;
+        $authenticateApi(false);
         $sendJson(200, [
             'ok' => true,
             'schema' => OqlosUribusLogs::SCHEMA,
@@ -223,6 +265,21 @@ try {
     }
 
     if ($method === 'GET' && preg_match('#^/v1/uribus/logs/([^/]+)$#', $path, $lm) === 1) {
+        $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+        if (OqlosDeviceTokens::isDeviceToken($authHeader)) {
+            $now = time();
+            $dg = OqlosDeviceTokens::grant($privateDir, $authHeader, $now);
+            if ($dg === null) {
+                $sendJson(401, ['ok' => false, 'error' => 'Token urządzenia jest nieznany, cofnięty lub wygasł.']);
+            }
+            $rec = OqlosUribusLogs::getRecord($uribusLogDir, rawurldecode($lm[1]));
+            $ingestAuth = (string)($rec['envelope']['result']['ingest_auth'] ?? '');
+            if (!str_starts_with($ingestAuth, 'device:')
+                || !OqlosDeviceTokens::canAccessDevice($privateDir, $dg['device_id'], substr($ingestAuth, 7), 'uribus.logs.read', $now)) {
+                $sendJson(403, ['ok' => false, 'error' => 'Brak uprawnień uribus.logs.read do tego wpisu logów.']);
+            }
+            $sendJson(200, ['ok' => true] + $rec);
+        }
         $authenticateApi(false);
         $rec = OqlosUribusLogs::getRecord($uribusLogDir, rawurldecode($lm[1]));
         $sendJson(200, ['ok' => true] + $rec);
