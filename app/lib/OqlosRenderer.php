@@ -69,6 +69,21 @@ final class OqlosRenderer
     }
 
     /**
+     * Pure normalized plain-text heading without HTML tags: the brand
+     * name joined with the brand domain through an em dash separator.
+     * HTML tags are stripped, every whitespace run collapses to a single
+     * space and both ends are trimmed in each part, so untrusted profile
+     * input can never smuggle markup into the heading.
+     */
+    public static function formatSummaryHeading(array $profile): string
+    {
+        $p = OqlosPageDsl::validate($profile);
+        $brand = $p['brand'];
+
+        return self::t((string)$brand['name']) . ' — ' . self::t((string)$brand['domain']);
+    }
+
+    /**
      * Plain UTF-8 text summary without HTML tags: brand domain, tagline,
      * and every enabled B2B package with its price.
      */

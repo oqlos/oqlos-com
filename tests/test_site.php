@@ -109,6 +109,25 @@ try {
     assertTrue(OqlosRenderer::escapeHtml("\xC3") === "\u{FFFD}", 'escapeHtml substitutes invalid UTF-8 bytes instead of returning an empty string');
     assertTrue(OqlosRenderer::escapeHtml('a & b <c>') === OqlosRenderer::escapeHtml('a & b <c>'), 'escapeHtml is deterministic across repeated calls');
 
+    // 1-heading. formatSummaryHeading: pure normalized plain-text brand + domain heading without HTML tags
+    $headingProfile = OqlosPageDsl::defaultProfile();
+    $headingValidated = OqlosPageDsl::validate($headingProfile);
+    assertTrue(is_string(OqlosRenderer::formatSummaryHeading($headingProfile)), 'formatSummaryHeading returns a string');
+    $headingExpected = trim((string)preg_replace('/\s+/u', ' ', strip_tags((string)$headingValidated['brand']['name'])))
+        . ' — ' . trim((string)preg_replace('/\s+/u', ' ', strip_tags((string)$headingValidated['brand']['domain'])));
+    assertTrue(OqlosRenderer::formatSummaryHeading($headingProfile) === $headingExpected, 'formatSummaryHeading joins the tag-stripped, whitespace-collapsed brand name and domain with an em dash separator');
+    $headingOut = OqlosRenderer::formatSummaryHeading($headingProfile);
+    assertTrue(strpos($headingOut, '<') === false && strpos($headingOut, '>') === false, 'formatSummaryHeading never emits HTML markup');
+    assertTrue(explode("\n", OqlosRenderer::renderTextSummary($headingProfile))[0] === $headingOut, 'formatSummaryHeading matches the first heading line of renderTextSummary');
+    $headingDirty = $headingProfile;
+    $headingDirty['brand']['name'] = '  <b>OqlOS</b>   Studio ';
+    $headingDirty['brand']['domain'] = 'oqlos.com';
+    assertTrue(OqlosRenderer::formatSummaryHeading($headingDirty) === 'OqlOS Studio — oqlos.com', 'formatSummaryHeading strips HTML tags, collapses whitespace runs and trims both heading parts');
+    $headingSnapshot = $headingProfile;
+    OqlosRenderer::formatSummaryHeading($headingProfile);
+    assertTrue($headingProfile === $headingSnapshot, 'formatSummaryHeading never mutates the profile');
+    assertTrue(OqlosRenderer::formatSummaryHeading($headingProfile) === OqlosRenderer::formatSummaryHeading($headingProfile), 'formatSummaryHeading is deterministic across repeated calls');
+
     // 1-pre. canonicalUrl: pure https URL built from a sanitized host and a leading-slash path
     assertTrue(OqlosRenderer::canonicalUrl('oqlos.com') === 'https://oqlos.com/', 'canonicalUrl defaults the path to the site root');
     assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/') === 'https://oqlos.com/', 'canonicalUrl keeps an explicit root path');
