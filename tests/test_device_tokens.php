@@ -1,0 +1,109 @@
+<?php
+// SPDX-License-Identifier: Apache-2.0
+// Tests for explicit, least-privilege PersonAuth device enrollment in api.oqlos.com.
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/app/lib/OqlosAuth.php';
+require_once dirname(__DIR__) . '/app/lib/OqlosDeviceTokens.php';
+
+use Oqlos\Site\OqlosDeviceTokens;
+
+function assertTrue(bool $cond, string $msg): void
+{
+    if (!$cond) {
+        fwrite(STDERR, "FAIL: {$msg}\n");
+        exit(1);
+    }
+}
+
+$tmp = sys_get_temp_dir() . '/oqlos-device-tokens-test-' . bin2hex(random_bytes(6));
+mkdir($tmp, 0700, true);
+$now = 1797960000;
+
+try {
+    // 1. Reject unallowlisted client_id
+    $r = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+        'sub' => 'pa_1', 'email' => 'alice@heyasa.com', 'client_id' => 'unknown-app',
+    ], ['device_id' => 'sad00006d-5f30', 'scopes' => ['uribus.logs.write'], 'reason' => 'logi z plytki'], [], $now);
+    assertTrue(!$r['ok'] && $r['status'] === 403, 'Expected 403 for unknown client_id');
+
+    // 2. Reject wildcard and empty scopes
+    foreach ([[], ['*'], ['all'], ['configs.*'], ['admin.write']] as $bad) {
+        $r = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+            'sub' => 'pa_1', 'email' => 'alice@heyasa.com', 'client_id' => 'cotutorial-cli',
+        ], ['device_id' => 'sad00006d-5f30', 'scopes' => $bad, 'reason' => 'test'], [], $now);
+        assertTrue(!$r['ok'] && $r['status'] === 400, 'Expected 400 for bad scopes: ' . json_encode($bad));
+    }
+
+    // 3. Reject missing reason and >90d TTL
+    $r = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+        'sub' => 'pa_1', 'email' => 'alice@heyasa.com', 'client_id' => 'cotutorial-cli',
+    ], ['device_id' => 'sad00006d-5f30', 'scopes' => ['uribus.logs.write'], 'reason' => 'no'], [], $now);
+    assertTrue(!$r['ok'] && $r['status'] === 400, 'Expected 400 for short reason');
+
+    $r = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+        'sub' => 'pa_1', 'email' => 'alice@heyasa.com', 'client_id' => 'cotutorial-cli',
+    ], ['device_id' => 'sad00006d-5f30', 'scopes' => ['uribus.logs.write'], 'reason' => 'test reason', 'days' => 120], [], $now);
+    assertTrue(!$r['ok'] && $r['status'] === 400, 'Expected 400 for TTL > 90 days');
+
+    // 4. Valid explicit enrollment binds device_id to one owner_email
+    $ok = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+        'sub' => 'pa_1', 'email' => 'agent@subactor.com', 'client_id' => 'cotutorial-cli',
+    ], ['device_id' => 'sad00006d-5f30', 'scopes' => ['uribus.logs.write'], 'days' => 30, 'reason' => 'Logi diagnostyczne ESP32'], [], $now);
+    assertTrue($ok['ok'] && $ok['status'] === 200, 'Expected valid enrollment');
+    $tok = $ok['payload']['device_token'];
+    assertTrue(str_starts_with($tok, 'oqd_') && strlen($tok) === 47, 'Unexpected oqd_ format');
+
+    // 5. Reject binding same device_id to another account (1 device = 1 account)
+    $conflict = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+        'sub' => 'pa_2', 'email' => 'other@heyasa.com', 'client_id' => 'cotutorial-cli',
+    ], ['device_id' => 'sad00006d-5f30', 'scopes' => ['configs.read'], 'reason' => 'Przejęcie'], [], $now);
+    assertTrue(!$conflict['ok'] && $conflict['status'] === 409, 'Expected 409 owner conflict');
+
+    // 6. Grant check enforces expiry and never leaks raw token in stored file
+    $g = OqlosDeviceTokens::grant($tmp, 'Bearer ' . $tok, $now + 10);
+    assertTrue($g !== null && $g['device_id'] === 'sad00006d-5f30' && $g['scopes'] === ['uribus.logs.write'], 'Grant mismatch');
+    assertTrue(OqlosDeviceTokens::grant($tmp, 'Bearer ' . $tok, $now + 31 * 86400) === null, 'Expired token should be rejected');
+    assertTrue(!str_contains((string)file_get_contents($tmp . '/' . OqlosDeviceTokens::FILE), $tok), 'Raw token must not be stored');
+
+    // 7. Table & revoke with explicit reason write immutable audit rows
+    $rev = OqlosDeviceTokens::revoke($tmp, 'sad00006d-5f30', 'admin:tom@sapletta.com', 'Rotacja po tescie', $now + 20);
+    assertTrue($rev['ok'] && $rev['payload']['revoked_count'] === 1, 'Expected 1 revoked');
+    assertTrue(OqlosDeviceTokens::grant($tmp, 'Bearer ' . $tok, $now + 30) === null, 'Revoked token must fail');
+    $table = OqlosDeviceTokens::listTable($tmp, $now + 30);
+    assertTrue($table['devices'][0]['status'] === 'revoked', 'Expected revoked status in table');
+    assertTrue(array_column($table['audit'], 'action') === ['device.revoke', 'device.enroll_personauth'], 'Unexpected audit sequence');
+
+    // 8. HTTP front-controller fails closed on unauthenticated /v1/devices and /v1/devices/enroll-personauth
+    $root = dirname(__DIR__);
+    $sock = stream_socket_server('tcp://127.0.0.1:0');
+    $port = (int)substr((string)strrchr((string)stream_socket_get_name($sock, false), ':'), 1);
+    fclose($sock);
+    $env = ['OQLOS_PRIVATE_DIR' => $tmp, 'OQLOS_API_TOKEN' => 'full-api-secret', 'PATH' => (string)getenv('PATH')];
+    $proc = proc_open(['php', '-S', "127.0.0.1:{$port}", $root . '/app/api/index.php'], [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes, $root, $env);
+    $req = static function (string $method, string $path, string $bearer = '', string $body = '') use ($port): array {
+        $hdr = "Content-Type: application/json\r\n" . ($bearer !== '' ? "Authorization: Bearer {$bearer}\r\n" : '');
+        $ctx = stream_context_create(['http' => ['method' => $method, 'header' => $hdr, 'content' => $body, 'ignore_errors' => true, 'timeout' => 5]]);
+        $raw = (string)@file_get_contents("http://127.0.0.1:{$port}{$path}", false, $ctx);
+        preg_match('/\s(\d{3})\s/', ($http_response_header ?? ['HTTP/1.1 000 '])[0], $m);
+        return [(int)($m[1] ?? 0), $raw];
+    };
+    try {
+        for ($i = 0; $i < 60 && $req('GET', '/healthz')[0] !== 200; $i++) usleep(50000);
+        assertTrue($req('GET', '/v1/devices')[0] === 401, 'Expected 401 on unauth GET /v1/devices');
+        assertTrue($req('POST', '/v1/devices/enroll-personauth', 'not-pa-tok', '{}')[0] === 401, 'Expected 401 on bad bearer');
+        [$st, $body] = $req('GET', '/v1/devices', 'full-api-secret');
+        $parsed = json_decode($body, true);
+        assertTrue($st === 200 && ($parsed['devices'][0]['device_id'] ?? '') === 'sad00006d-5f30', 'Expected 200 GET /v1/devices with api-token');
+        assertTrue(!str_contains($body, $tok), 'Raw token must not appear in /v1/devices');
+    } finally {
+        proc_terminate($proc);
+        proc_close($proc);
+    }
+
+    echo "OQLOS_DEVICE_TOKENS_OK\n";
+} finally {
+    foreach (glob($tmp . '/.*') ?: [] as $f) if (is_file($f)) @unlink($f);
+    foreach (glob($tmp . '/*') ?: [] as $f) if (is_file($f)) @unlink($f);
+    @rmdir($tmp);
+}

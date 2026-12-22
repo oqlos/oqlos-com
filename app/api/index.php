@@ -30,12 +30,14 @@ $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/
 require_once $libDir . '/OqlosConfigDsl.php';
 require_once $libDir . '/OqlosUribusLogs.php';
 require_once $libDir . '/OqlosReadTokens.php';
+require_once $libDir . '/OqlosDeviceTokens.php';
 require_once $libDir . '/OqlosDataStore.php';
 require_once $libDir . '/OqlosAuth.php';
 
 use Oqlos\Site\OqlosAuth;
 use Oqlos\Site\OqlosConfigDsl;
 use Oqlos\Site\OqlosDataStore;
+use Oqlos\Site\OqlosDeviceTokens;
 use Oqlos\Site\OqlosReadTokens;
 use Oqlos\Site\OqlosUribusLogs;
 
@@ -142,8 +144,51 @@ try {
         ]);
     }
 
+    if ($method === 'POST' && $path === '/v1/devices/enroll-personauth') {
+        $authCfg = OqlosAuth::config();
+        $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+        $paCheck = OqlosDeviceTokens::verifyPersonauthBearer($authHeader, $authCfg);
+        if (!$paCheck['ok']) {
+            $sendJson($paCheck['status'], ['ok' => false, 'error' => $paCheck['error']]);
+        }
+        $body = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($body)) {
+            $sendJson(400, ['ok' => false, 'error' => 'Wymagane poprawne ciało JSON.']);
+        }
+        $res = OqlosDeviceTokens::enrollFromIdentity($privateDir, $paCheck['info'], $body, $authCfg, time());
+        $sendJson($res['status'], $res['payload']);
+    }
+
+    if ($method === 'GET' && $path === '/v1/devices') {
+        $authenticateApi(false);
+        $table = OqlosDeviceTokens::listTable($privateDir, time());
+        $sendJson(200, ['ok' => true] + $table);
+    }
+
+    if ($method === 'POST' && preg_match('#^/v1/devices/([^/]+)/revoke$#', $path, $dmv) === 1) {
+        $actor = $authenticateApi(false);
+        $body = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($body)) {
+            $sendJson(400, ['ok' => false, 'error' => 'Wymagane poprawne ciało JSON.']);
+        }
+        $res = OqlosDeviceTokens::revoke($privateDir, rawurldecode($dmv[1]), $actor, (string)($body['reason'] ?? ''), time());
+        $sendJson($res['status'], $res['payload']);
+    }
+
     if ($method === 'POST' && $path === '/v1/uribus/logs') {
-        $actor = $authenticateApi(true);
+        $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+        if (OqlosDeviceTokens::isDeviceToken($authHeader)) {
+            $dg = OqlosDeviceTokens::grant($privateDir, $authHeader, time());
+            if ($dg === null) {
+                $sendJson(401, ['ok' => false, 'error' => 'Token urządzenia jest nieznany, cofnięty lub wygasł.']);
+            }
+            if (!in_array('uribus.logs.write', $dg['scopes'], true)) {
+                $sendJson(403, ['ok' => false, 'error' => 'Token urządzenia nie ma uprawnienia uribus.logs.write.']);
+            }
+            $actor = 'device:' . $dg['device_id'];
+        } else {
+            $actor = $authenticateApi(true);
+        }
         $raw = (string)file_get_contents('php://input', false, null, 0, OqlosUribusLogs::MAX_REQUEST_BYTES + 1);
         if (strlen($raw) > OqlosUribusLogs::MAX_REQUEST_BYTES) {
             $sendJson(413, ['ok' => false, 'error' => 'Przekroczony limit rozmiaru logów URI Bus (64 KB).']);
@@ -157,7 +202,18 @@ try {
     }
 
     if ($method === 'GET' && $path === '/v1/uribus/logs') {
-        $authenticateApi(false);
+        $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+        if (OqlosDeviceTokens::isDeviceToken($authHeader)) {
+            $dg = OqlosDeviceTokens::grant($privateDir, $authHeader, time());
+            if ($dg === null) {
+                $sendJson(401, ['ok' => false, 'error' => 'Token urządzenia jest nieznany, cofnięty lub wygasł.']);
+            }
+            if (!in_array('uribus.logs.read', $dg['scopes'], true)) {
+                $sendJson(403, ['ok' => false, 'error' => 'Token urządzenia nie ma uprawnienia uribus.logs.read.']);
+            }
+        } else {
+            $authenticateApi(false);
+        }
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 25;
         $sendJson(200, [
             'ok' => true,
@@ -233,6 +289,15 @@ try {
             $sendJson(403, ['ok' => false, 'error' => 'Ten token pozwala tylko odczytać jedną konfigurację.']);
         }
         $actor = 'config-read-token';
+    } elseif (OqlosDeviceTokens::isDeviceToken($authHeader)) {
+        $dg = OqlosDeviceTokens::grant($privateDir, $authHeader, time());
+        if ($dg === null) {
+            $sendJson(401, ['ok' => false, 'error' => 'Token urządzenia jest nieznany, cofnięty lub wygasł.']);
+        }
+        if ($method !== 'GET' || !in_array('configs.read', $dg['scopes'], true)) {
+            $sendJson(403, ['ok' => false, 'error' => 'Token urządzenia nie ma uprawnienia configs.read.']);
+        }
+        $actor = 'device:' . $dg['device_id'];
     } else {
         $actor = $authenticateApi(false);
         if ($actor === 'uribus-read-token') {
