@@ -25,10 +25,12 @@ $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/
 
 require_once $libDir . '/OqlosConfigDsl.php';
 require_once $libDir . '/OqlosUribusLogs.php';
+require_once $libDir . '/OqlosReadTokens.php';
 require_once $libDir . '/OqlosAuth.php';
 
 use Oqlos\Site\OqlosAuth;
 use Oqlos\Site\OqlosConfigDsl;
+use Oqlos\Site\OqlosReadTokens;
 use Oqlos\Site\OqlosUribusLogs;
 
 $privateDir = getenv('OQLOS_PRIVATE_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-private')
@@ -158,7 +160,23 @@ try {
         $sendJson(200, ['ok' => true] + $rec);
     }
 
-    $actor = $authenticateApi(false);
+    $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    if (OqlosReadTokens::isReadToken($authHeader)) {
+        // Reads its own configuration only: no list, history, view, other configuration or change.
+        $grant = OqlosReadTokens::grant($privateDir, $authHeader, time());
+        if ($grant === null) {
+            $sendJson(401, ['ok' => false, 'error' => 'Token odczytu konfiguracji jest nieznany lub wygasł.']);
+        }
+        if ($method !== 'GET' || $path !== '/v1/configs/' . $grant['namespace'] . '/' . $grant['key']) {
+            $sendJson(403, ['ok' => false, 'error' => 'Ten token pozwala tylko odczytać jedną konfigurację.']);
+        }
+        $actor = 'config-read-token';
+    } else {
+        $actor = $authenticateApi(false);
+        if ($actor === 'uribus-read-token') {
+            $sendJson(403, ['ok' => false, 'error' => 'Token odczytu logów URI Bus nie daje dostępu do konfiguracji.']);
+        }
+    }
 
     if ($method === 'GET' && $path === '/v1/configs') {
         $sendJson(200, [
