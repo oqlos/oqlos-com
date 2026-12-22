@@ -109,6 +109,25 @@ DSL;
         'isValidNamespace is pure and deterministic (repeated calls, input unchanged)'
     );
 
+    // 2d. validateSlug() delegates validation to isValidNamespace() preserving exact 422 RuntimeException semantics
+    foreach (['oqllm', ' HostGuard ', 'n.s-1_x', 'OQLOS-Com'] as $okSlug) {
+        assertTrue(OqlosConfigDsl::validateSlug($okSlug, 'namespace') === strtolower(trim($okSlug)), 'validateSlug returns normalized slug for: ' . $okSlug);
+    }
+    foreach (['', '  ', '-lead', '.dot', 'bad ns', 'sla/sh', 'ns..x', str_repeat('a', 65)] as $badSlug) {
+        $slugThrown = false;
+        $slugCode = 0;
+        $slugMsg = '';
+        try {
+            OqlosConfigDsl::validateSlug($badSlug, 'key');
+        } catch (RuntimeException $e) {
+            $slugThrown = true;
+            $slugCode = $e->getCode();
+            $slugMsg = $e->getMessage();
+        }
+        assertTrue($slugThrown && $slugCode === 422, 'validateSlug rejects via isValidNamespace with 422 for: ' . $badSlug);
+        assertTrue($slugMsg === 'Nieprawidłowy identyfikator key.', 'validateSlug preserves 422 message for: ' . $badSlug);
+    }
+
     // 3. Atomic versioning, optimistic locking (409), history, rollback
     $v1 = OqlosConfigDsl::saveConfig($tmpDir, 'oqllm', 'routing', $dsl, null, 'admin:test@local', 'Initial');
     assertTrue($v1['version'] === 1, 'v1 version=1');

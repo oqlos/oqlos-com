@@ -24,14 +24,14 @@ final class OqlosConfigDsl
     public static function validateSlug(string $value, string $field): string
     {
         $slug = strtolower(trim($value));
-        if ($slug === '' || preg_match(self::SLUG_RE, $slug) !== 1 || str_contains($slug, '..')) {
+        if (!self::isValidNamespace($slug)) {
             throw new RuntimeException("Nieprawidłowy identyfikator {$field}.", 422);
         }
         return $slug;
     }
 
     /**
-     * Pure, non-throwing namespace slug syntax check mirroring validateSlug() rules:
+     * Pure, non-throwing namespace slug syntax check; validateSlug() delegates here:
      * non-empty after trim+lowercase, slug-safe characters, max 64 chars, no '..'.
      * Performs no I/O, mutates no state, and never throws.
      */
