@@ -2823,6 +2823,74 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 38,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-052",
+          "priority": "normal",
+          "title": "Add UserStore::hasCustomerOrders(string $customerSub) helper and unit tests",
+          "description": "Add read-only UserStore::hasCustomerOrders(string $customerSub): bool in app/lib/UserStore.php delegating to $this->countCustomerOrders($customerSub) > 0 without mutating rows, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::hasCustomerOrders() returns true only for subjects with orders cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-053",
+          "priority": "normal",
+          "title": "Add UserCatalog::countEnabledPackages(array $cfg) helper and unit tests",
+          "description": "Add pure UserCatalog::countEnabledPackages(array $cfg): int in app/lib/UserCatalog.php delegating to count(self::findEnabledPackages($cfg)) without mutating config, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserCatalog::countEnabledPackages() returns accurate count of enabled packages cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserCatalog.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 38,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-049",
+          "priority": "normal",
+          "title": "Add ChannelAuth::isValidPkceVerifier(string $verifier) helper and unit tests",
+          "description": "Add pure ChannelAuth::isValidPkceVerifier(string $verifier): bool in app/lib/ChannelAuth.php validating RFC 7636 PKCE verifier syntax (43..128 unreserved [A-Za-z0-9._~-] chars), verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelAuth::isValidPkceVerifier() enforces RFC 7636 verifier charset and length bounds cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelAuth.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-050",
+          "priority": "normal",
+          "title": "Add ChannelRouterClient::isExportCountry(string $countryCode) helper and unit tests",
+          "description": "Add pure ChannelRouterClient::isExportCountry(string $countryCode): bool in app/lib/ChannelRouterClient.php validating 2-letter uppercase ISO codes outside EU-27 (preg_match('/^[A-Z]{2}$/', $cc) === 1 && !self::isEuCountry($cc)), verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::isExportCountry() accepts US/GB/CH cleanly and rejects EU-27 and malformed codes, and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelRouterClient.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }
