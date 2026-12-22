@@ -89,6 +89,14 @@ DSL;
     assertTrue($v3['version'] === 3 && ($v3['data']['default_host'] ?? '') === 'minis', 'rollback restores v1 data');
     assertTrue(count(OqlosConfigDsl::history($tmpDir, 'oqllm', 'routing')) === 3, 'history has 3 versions');
 
+    // 3b. Pure quoted sha256 ETag computed from record hash or canonical payload
+    $etagV1 = OqlosConfigDsl::computeEtag($v1);
+    assertTrue($etagV1 === '"sha256:' . $v1['sha256'] . '"', 'computeEtag quotes stored record sha256');
+    assertTrue(OqlosConfigDsl::computeEtag(['sha256' => 'sha256:' . $v1['sha256']]) === $etagV1, 'computeEtag strips sha256: prefix');
+    assertTrue(OqlosConfigDsl::computeEtag(['data' => $v1['data']]) === $etagV1, 'computeEtag from structured data matches record digest');
+    assertTrue(OqlosConfigDsl::computeEtag(['dsl_text' => $v1['dsl_text']]) === $etagV1, 'computeEtag from canonical dsl_text matches record digest');
+    assertTrue(OqlosConfigDsl::computeEtag($v2) === '"sha256:' . hash('sha256', OqlosConfigDsl::formatDslText($v2['data'])) . '"', 'computeEtag consistent with canonical payload digest');
+
     // 4. XSS-safe HTML view rendering with live data
     $html = OqlosConfigDsl::renderHtmlView(
         $v3,
@@ -162,6 +170,12 @@ DSL;
             // Stale If-Match -> 409
             [$st] = $req('PUT', '/v1/configs/hostguard/linux-host', "[thresholds]\nswap_pct = 80\n", array_merge($auth, ['If-Match: "sha256:deadbeef"']));
             assertTrue($st === 409, 'stale If-Match returns 409');
+
+            // Fresh If-Match built by pure computeEtag -> 200
+            [$st, $body] = $req('PUT', '/v1/configs/hostguard/linux-host', "[thresholds]\nswap_pct = 80\n", array_merge($auth, ['If-Match: ' . OqlosConfigDsl::computeEtag($saved)]));
+            assertTrue($st === 200, 'If-Match with computeEtag ETag returns 200');
+            $saved2 = json_decode($body, true);
+            assertTrue(is_array($saved2) && OqlosConfigDsl::computeEtag($saved2) === '"sha256:' . ($saved2['sha256'] ?? '') . '"', 'computeEtag matches API-returned digest');
 
             // HTML view endpoint
             [$st, $viewHtml] = $req('GET', '/v1/configs/hostguard/linux-host/view?data=' . rawurlencode('{"swap_pct":52.3}'), null, ['Authorization: Bearer ' . $token]);
@@ -262,6 +276,8 @@ PHP;
             $staleRejected = ($e->getCode() === 409);
         }
         assertTrue($staleRejected, 'CLI stale If-Match raises 409');
+        assertTrue(OqlosConfigDsl::computeEtag($seeded) === '"sha256:' . ($seeded['sha256'] ?? '') . '"', 'CLI computeEtag matches seeded record digest');
+        assertTrue(OqlosConfigDsl::computeEtag(['data' => $seeded['data']]) === OqlosConfigDsl::computeEtag($seeded), 'CLI computeEtag from canonical data equals record ETag');
 
         $authServer = ['HTTP_AUTHORIZATION' => 'Bearer ' . $token];
         [$st, $listBody] = $invokeCli('GET', '/v1/configs', $authServer);

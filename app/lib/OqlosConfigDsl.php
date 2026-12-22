@@ -333,6 +333,27 @@ final class OqlosConfigDsl
     }
 
     /**
+     * Pure, deterministic strong ETag for a config record: quoted "sha256:<hex>".
+     *
+     * Prefers the stored record digest when present and well-formed; otherwise
+     * recomputes SHA-256 from the canonical DSL payload (structured data first,
+     * then dsl_text), keeping results consistent with saveConfig() digests.
+     */
+    public static function computeEtag(array $record): string
+    {
+        $sha = strtolower(trim((string)($record['sha256'] ?? ''), " \t\""));
+        $sha = str_starts_with($sha, 'sha256:') ? substr($sha, 7) : $sha;
+        if (preg_match('/^[0-9a-f]{64}$/', $sha) !== 1) {
+            if (is_array($record['data'] ?? null)) {
+                $sha = hash('sha256', self::formatDslText($record['data']));
+            } else {
+                $sha = hash('sha256', (string)($record['dsl_text'] ?? ''));
+            }
+        }
+        return '"sha256:' . $sha . '"';
+    }
+
+    /**
      * Render a clean, XSS-safe HTML5 configuration & live-data view directly from a DSL record.
      */
     public static function renderHtmlView(array $record, array $liveData = []): string
