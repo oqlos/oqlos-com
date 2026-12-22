@@ -2993,6 +2993,74 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 40,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-056",
+          "priority": "normal",
+          "title": "Add UserStore::countStatus(string $status) helper and delegate countPaidOrders()",
+          "description": "Add read-only UserStore::countStatus(string $status): int in app/lib/UserStore.php returning exact count of orders matching $status (0 on blank/unknown) and delegate UserStore::countPaidOrders() to $this->countStatus('paid'), verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::countStatus() returns accurate status count and countPaidOrders() delegates cleanly without mutating rows, and make test passes."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-057",
+          "priority": "normal",
+          "title": "Add UserCatalog::hasEnabledPackages(array $cfg) helper and unit tests",
+          "description": "Add pure UserCatalog::hasEnabledPackages(array $cfg): bool in app/lib/UserCatalog.php delegating to self::countEnabledPackages($cfg) > 0 without mutating config, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserCatalog::hasEnabledPackages() returns true iff enabled packages exist cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserCatalog.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 40,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-053",
+          "priority": "normal",
+          "title": "Wire ChannelStore::countStatus('paid') into ChannelStore::countPaidOrders()",
+          "description": "Delegate ChannelStore::countPaidOrders() cleanly to $this->countStatus('paid') in app/lib/ChannelStore.php while preserving identical return values and zero SQLite mutations, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::countPaidOrders() delegates to countStatus('paid') cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-054",
+          "priority": "normal",
+          "title": "Add ChannelConfig::hasPlans() helper and unit tests",
+          "description": "Add pure ChannelConfig::hasPlans(): bool in app/lib/ChannelConfig.php delegating to self::countPlans() > 0 without side effects, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelConfig::hasPlans() returns true matching countPlans() > 0 cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelConfig.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }
