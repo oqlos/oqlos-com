@@ -2891,6 +2891,108 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 39,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-054",
+          "priority": "normal",
+          "title": "Wire UserCatalog::countEnabledPackages($cfg) into /healthz packages_count",
+          "description": "Use UserCatalog::countEnabledPackages($cfg) in app/public/api.php /healthz (`packages_count`) instead of count(UserCatalog::findEnabledPackages($cfg)), verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "app/public/api.php /healthz delegates packages_count to UserCatalog::countEnabledPackages($cfg) cleanly and make test passes."
+          ],
+          "files": [
+            "app/public/api.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-055",
+          "priority": "normal",
+          "title": "Add UserAuth::isValidPkceVerifier(string $verifier) helper and unit tests",
+          "description": "Add pure UserAuth::isValidPkceVerifier(string $verifier): bool in app/lib/UserAuth.php validating RFC 7636 PKCE verifier syntax (43..128 unreserved [A-Za-z0-9._~-] chars), verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserAuth::isValidPkceVerifier() enforces RFC 7636 verifier charset and length bounds cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserAuth.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 39,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-051",
+          "priority": "normal",
+          "title": "Add ChannelStore::countStatus(string $status) helper and unit tests",
+          "description": "Add read-only ChannelStore::countStatus(string $status): int in app/lib/ChannelStore.php returning exact count of channel_orders matching $status (0 on blank/unknown) without mutating rows, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::countStatus() returns accurate status count cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-052",
+          "priority": "normal",
+          "title": "Add ChannelConfig::defaultPlan() helper and unit tests",
+          "description": "Add pure ChannelConfig::defaultPlan(): ?array in app/lib/ChannelConfig.php returning the first configured plan from self::plans() or null when empty, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelConfig::defaultPlan() returns the default first plan cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelConfig.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 39,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-079",
+          "priority": "normal",
+          "title": "Add OqlosConfigDsl::isValidKey(string $key) helper and unit tests",
+          "description": "Add pure OqlosConfigDsl::isValidKey(string $key): bool in app/lib/OqlosConfigDsl.php delegating to self::isValidNamespace($key) without side effects, verified in tests/test_config_dsl.php.",
+          "acceptance_criteria": [
+            "OqlosConfigDsl::isValidKey() matches validateSlug key rules cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosConfigDsl.php",
+            "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-080",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::countAllPackages(array $profile) helper and unit tests",
+          "description": "Add pure OqlosPageDsl::countAllPackages(array $profile): int in app/lib/OqlosPageDsl.php counting well-formed packages (enabled or disabled) without mutating $profile, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::countAllPackages() counts all well-formed packages regardless of enabled flag cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }
