@@ -104,6 +104,16 @@ final class OqlosAuth
         return preg_match('/^[0-9a-fA-F]{32,128}$/D', $token) === 1;
     }
 
+    /**
+     * Pure OIDC state token format check: accepts exactly 43 base64url
+     * characters (RFC 4648 section 5, unpadded), the fixed shape produced by
+     * b64url(random_bytes(32)) in beginLogin, and never touches the session.
+     */
+    public static function isValidStateToken(string $state): bool
+    {
+        return preg_match('/^[A-Za-z0-9_-]{43}$/D', $state) === 1;
+    }
+
     public static function actor(): ?array
     {
         self::startSession();

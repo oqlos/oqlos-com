@@ -93,6 +93,27 @@ try {
     assertTrue(OqlosAuth::maskEmail('to m@sapletta.com') === '', 'maskEmail returns an empty string for an address containing a space');
     assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === OqlosAuth::maskEmail('tom@sapletta.com'), 'maskEmail is deterministic across repeated calls');
 
+    // 0-state. isValidStateToken: pure base64url OIDC state token format check without session access
+    $validState = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    assertTrue(is_bool(OqlosAuth::isValidStateToken($validState)), 'isValidStateToken returns a bool');
+    assertTrue(OqlosAuth::isValidStateToken($validState) === true, 'isValidStateToken accepts the 43-character unpadded base64url shape produced by beginLogin');
+    assertTrue(OqlosAuth::isValidStateToken(str_repeat('A', 43)) === true, 'isValidStateToken accepts exactly 43 alphanumeric base64url characters');
+    assertTrue(OqlosAuth::isValidStateToken(str_repeat('-', 43)) === true, 'isValidStateToken accepts the base64url minus character');
+    assertTrue(OqlosAuth::isValidStateToken(str_repeat('_', 43)) === true, 'isValidStateToken accepts the base64url underscore character');
+    assertTrue(OqlosAuth::isValidStateToken('') === false, 'isValidStateToken rejects an empty token');
+    assertTrue(OqlosAuth::isValidStateToken(str_repeat('A', 42)) === false, 'isValidStateToken rejects a token one character short');
+    assertTrue(OqlosAuth::isValidStateToken(str_repeat('A', 44)) === false, 'isValidStateToken rejects a token one character too long');
+    assertTrue(OqlosAuth::isValidStateToken(str_repeat('A', 42) . '=') === false, 'isValidStateToken rejects base64 padding characters');
+    assertTrue(OqlosAuth::isValidStateToken('+' . str_repeat('A', 42)) === false, 'isValidStateToken rejects the standard base64 plus character');
+    assertTrue(OqlosAuth::isValidStateToken('/' . str_repeat('A', 42)) === false, 'isValidStateToken rejects the standard base64 slash character');
+    assertTrue(OqlosAuth::isValidStateToken(' ' . str_repeat('A', 42)) === false, 'isValidStateToken rejects whitespace inside the token');
+    assertTrue(OqlosAuth::isValidStateToken(str_repeat('A', 43) . "\n") === false, 'isValidStateToken rejects a trailing newline');
+    assertTrue(OqlosAuth::isValidStateToken($validState) === OqlosAuth::isValidStateToken($validState), 'isValidStateToken is deterministic across repeated calls');
+    $stateSessionStatus = session_status();
+    OqlosAuth::isValidStateToken($validState);
+    OqlosAuth::isValidStateToken('not-a-valid-state-token');
+    assertTrue(session_status() === $stateSessionStatus, 'isValidStateToken never touches session state');
+
     // 1. Default profile validation (v2 + B2B packages)
     $profile = OqlosPageDsl::defaultProfile();
     $validated = OqlosPageDsl::validate($profile);
