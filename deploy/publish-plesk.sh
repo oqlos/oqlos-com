@@ -7,7 +7,9 @@ ORIGIN_IP="${ORIGIN_IP:-217.160.250.222}"
 VHOST_ROOT="${VHOST_ROOT:-/var/www/vhosts/oqlos.com}"
 HTTPDOCS_DIR="${VHOST_ROOT}/httpdocs"
 ADMIN_DIR="${VHOST_ROOT}/admin.oqlos.com"
+API_DIR="${VHOST_ROOT}/api.oqlos.com"
 APP_LIB_DIR="${VHOST_ROOT}/oqlos-dsl-app/lib"
+APP_SSOT_DIR="${VHOST_ROOT}/oqlos-dsl-app/ssot"
 PRIVATE_DIR="${VHOST_ROOT}/oqlos-dsl-private"
 USER_OWNER="${USER_OWNER:-oqlos.com_xnieydjbaw:psacln}"
 VHOST_OWNER="${VHOST_OWNER:-oqlos.com_xnieydjbaw:psaserv}"
@@ -29,42 +31,47 @@ verify_auth_dns() {
 }
 
 echo "=== 1. Ensuring Plesk directories exist ==="
-ssh -o BatchMode=yes "${PLESK_HOST}" "mkdir -p ${APP_LIB_DIR} ${HTTPDOCS_DIR}/legal ${ADMIN_DIR} ${PRIVATE_DIR} && chown ${USER_OWNER} ${PRIVATE_DIR} && chmod 700 ${PRIVATE_DIR}"
+ssh -o BatchMode=yes "${PLESK_HOST}" "mkdir -p ${APP_LIB_DIR} ${APP_SSOT_DIR} ${HTTPDOCS_DIR}/legal ${ADMIN_DIR} ${API_DIR} ${PRIVATE_DIR}/configs && chown -R ${USER_OWNER} ${PRIVATE_DIR} && chmod 700 ${PRIVATE_DIR} ${PRIVATE_DIR}/configs"
 
-echo "=== 2. Syncing DSLLM page & auth libraries -> ${APP_LIB_DIR}/ ==="
+echo "=== 2. Syncing DSLLM page, config & auth libraries + SSOT -> ${APP_LIB_DIR}/ ==="
 rsync "${RSYNC_OPTS[@]}" "${ROOT_DIR}/app/lib/" "${PLESK_HOST}:${APP_LIB_DIR}/"
+rsync "${RSYNC_OPTS[@]}" "${ROOT_DIR}/ssot/language-registry.json" "${PLESK_HOST}:${APP_SSOT_DIR}/language-registry.json"
 
 echo "=== 3. Syncing public front controller, SEO & legal pages -> ${HTTPDOCS_DIR}/ ==="
 rsync "${RSYNC_OPTS[@]}" --exclude='legal/' --exclude='index.html' --exclude='.well-known/acme-challenge/' --exclude='.well-known/pki-validation/' "${ROOT_DIR}/app/public/" "${PLESK_HOST}:${HTTPDOCS_DIR}/"
 rsync "${RSYNC_OPTS[@]}" "${ROOT_DIR}/site/legal/" "${PLESK_HOST}:${HTTPDOCS_DIR}/legal/"
 
-echo "=== 4. Syncing NL->DSL Admin Studio -> ${ADMIN_DIR}/ ==="
+echo "=== 4. Syncing NL->DSL Admin Studio -> ${ADMIN_DIR}/ & DSL Config API -> ${API_DIR}/ ==="
 rsync "${RSYNC_OPTS[@]}" --exclude='.php-ini' --exclude='.php-version' --exclude='index.html' "${ROOT_DIR}/app/admin/" "${PLESK_HOST}:${ADMIN_DIR}/"
+rsync "${RSYNC_OPTS[@]}" --exclude='.php-ini' --exclude='.php-version' --exclude='index.html' "${ROOT_DIR}/app/api/" "${PLESK_HOST}:${API_DIR}/"
 
 echo "=== 5. Removing Plesk placeholder index.html & enforcing ownership ==="
 ssh -o BatchMode=yes "${PLESK_HOST}" "
-  rm -f ${HTTPDOCS_DIR}/index.html ${ADMIN_DIR}/index.html
-  chown ${VHOST_OWNER} ${HTTPDOCS_DIR} ${ADMIN_DIR}
-  chmod 750 ${HTTPDOCS_DIR} ${ADMIN_DIR}
-  chown -R ${USER_OWNER} ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR}/* ${ADMIN_DIR}/index.php ${ADMIN_DIR}/api.php ${ADMIN_DIR}/auth-callback.php
+  rm -f ${HTTPDOCS_DIR}/index.html ${ADMIN_DIR}/index.html ${API_DIR}/index.html
+  chown ${VHOST_OWNER} ${HTTPDOCS_DIR} ${ADMIN_DIR} ${API_DIR}
+  chmod 750 ${HTTPDOCS_DIR} ${ADMIN_DIR} ${API_DIR}
+  chown -R ${USER_OWNER} ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR}/* ${ADMIN_DIR}/index.php ${ADMIN_DIR}/api.php ${ADMIN_DIR}/auth-callback.php ${API_DIR}/index.php
   [ -d ${HTTPDOCS_DIR}/.well-known ] && chown -R ${USER_OWNER} ${HTTPDOCS_DIR}/.well-known || true
-  find ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR} ${ADMIN_DIR} -type f ! -name '.php-*' -exec chmod 644 {} +
-  find ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR} ${ADMIN_DIR} -mindepth 1 -type d -exec chmod 755 {} +
+  find ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR} ${ADMIN_DIR} ${API_DIR} -type f ! -name '.php-*' -exec chmod 644 {} +
+  find ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR} ${ADMIN_DIR} ${API_DIR} -mindepth 1 -type d -exec chmod 755 {} +
   PHP_BIN=/opt/plesk/php/8.3/bin/php
   if [ ! -x \"\${PHP_BIN}\" ]; then PHP_BIN=php; fi
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosPageDsl.php
+  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosConfigDsl.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosRenderer.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosAuth.php
   \"\${PHP_BIN}\" -l ${HTTPDOCS_DIR}/index.php
+  \"\${PHP_BIN}\" -l ${API_DIR}/index.php
   \"\${PHP_BIN}\" -l ${ADMIN_DIR}/index.php
   \"\${PHP_BIN}\" -l ${ADMIN_DIR}/api.php
   \"\${PHP_BIN}\" -l ${ADMIN_DIR}/auth-callback.php
 "
 
-echo "=== 6. Verifying authoritative DNS, TLS & live HTTPS (oqlos.com + admin.oqlos.com) ==="
+echo "=== 6. Verifying authoritative DNS, TLS & live HTTPS (oqlos.com + admin.oqlos.com + api.oqlos.com) ==="
 sleep 2
 verify_auth_dns "oqlos.com"
 verify_auth_dns "admin.oqlos.com"
+verify_auth_dns "api.oqlos.com"
 
 OQL_HDRS="$(curl -4 --max-time 10 -sfI https://oqlos.com/ | tr -d '\r')"
 printf '%s\n' "${OQL_HDRS}" | sed -n '1,8p'
@@ -77,6 +84,11 @@ curl -4 --max-time 10 -sf https://oqlos.com/ | grep -o "<!-- oqlos-dsl [^>]*-->"
 curl -4 --max-time 10 -sf https://oqlos.com/?op=healthz
 echo ""
 curl -4 --max-time 10 -sf https://oqlos.com/?op=packages | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema']=='dsllm.oqlos-page/2' and len(d['packages'])>=4; print('packages enabled:', [p['id'] for p in d['packages']])"
+curl -4 --max-time 10 -sf https://oqlos.com/?op=languages | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema']=='oqlos.language-registry/v1' and len(d['languages'])>=15; print('languages registered:', len(d['languages']))"
+curl -4 --max-time 10 -sf https://api.oqlos.com/healthz | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['ok'] and d['service']=='api.oqlos.com'; print('api.oqlos.com healthz:', d)"
+API_UNAUTH="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' https://api.oqlos.com/v1/configs)"
+test "${API_UNAUTH}" = "401"
+echo "api.oqlos.com unauth configs -> HTTP ${API_UNAUTH}"
 curl -4 --max-time 10 -sf https://oqlos.com/?op=config | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema'] in ('dsllm.oqlos-page/1','dsllm.oqlos-page/2'); print('config rev:', d['revision'], d['schema'])"
 curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0'; assert '/llms.txt' in d.get('paths',{}) and '/?op=packages' in d.get('paths',{}); assert 'x-oqlos-services' in d; print('openapi:', d['openapi'], 'services:', len(d['x-oqlos-services']))"
 for legal in privacy terms sla dpa; do
