@@ -29,12 +29,14 @@ echo "=== 3. Trigger remote 10-sensor Cotutorial watch tick (https://api.cotutor
 WATCH_TICK_JSON="$(curl -4 --max-time 25 -sf -X POST "https://api.cotutorial.com/v1/watch/tick" \
   -H "Content-Type: application/json" \
   -d '{
-    "tls_targets": ["oqlos.com", "admin.oqlos.com", "user.oqlos.com", "pay.oqlos.com", "api.prototypowanie.pl", "api.oqllm.com"],
+    "tls_targets": ["oqlos.com", "admin.oqlos.com", "user.oqlos.com", "pay.oqlos.com", "api.oqlos.com", "api.prototypowanie.pl", "api.oqllm.com"],
     "http_targets": [
       "https://oqlos.com/?op=healthz",
+      "https://oqlos.com/?op=languages",
       "https://admin.oqlos.com/api.php?op=healthz",
       "https://user.oqlos.com/api.php?op=healthz",
       "https://pay.oqlos.com/api.php?op=healthz",
+      "https://api.oqlos.com/healthz",
       "https://api.prototypowanie.pl/api.php?op=company/providers",
       "https://api.oqllm.com/health/"
     ],

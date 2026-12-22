@@ -2098,6 +2098,114 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 32,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-061",
+          "priority": "high",
+          "title": "Document /?op=languages and api.oqlos.com in OqlosPageDsl::openapiDocument() and x-oqlos-services with unit tests",
+          "description": "Add /?op=languages (operationId getLanguages) to OqlosPageDsl::openapiDocument() and add language_registry, config_api, and config_api_healthz URLs to x-oqlos-services in OqlosPageDsl::openapi(), verified with assertions in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::openapiDocument() exposes /?op=languages and x-oqlos-services exposes api.oqlos.com/healthz.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-062",
+          "priority": "normal",
+          "title": "Add OqlosConfigDsl::isValidNamespace(string $namespace) pure validator helper and unit tests",
+          "description": "Add pure OqlosConfigDsl::isValidNamespace(string $namespace): bool in app/lib/OqlosConfigDsl.php checking non-empty lower/safe namespace slug syntax matching validateSlug() rules without throwing exceptions, verified in tests/test_config_dsl.php.",
+          "acceptance_criteria": [
+            "OqlosConfigDsl::isValidNamespace() accepts valid namespaces and returns false on empty, traversal, or uppercase inputs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosConfigDsl.php",
+            "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 31,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-038",
+          "priority": "normal",
+          "title": "Add NipLookup::isValidEuVatFormat(string $vatId) pure validator helper and unit tests",
+          "description": "Add pure NipLookup::isValidEuVatFormat(string $vatId): bool in app/lib/NipLookup.php validating strict ISO-2 EU prefix plus alphanumeric body without network calls, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "NipLookup::isValidEuVatFormat() accepts normalized PL/DE/FR VAT-IDs and rejects malformed strings.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/NipLookup.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-039",
+          "priority": "normal",
+          "title": "Add PayClient::isValidWebhookTimestamp(string $ts, int $now, int $toleranceSec = 300) helper and unit tests",
+          "description": "Add pure PayClient::isValidWebhookTimestamp(string $ts, int $now, int $toleranceSec = 300): bool in app/lib/PayClient.php checking unsigned decimal unix timestamp within +/- toleranceSec of $now without reading system clock, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "PayClient::isValidWebhookTimestamp() enforces tolerance window deterministically and rejects non-numeric/expired inputs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/PayClient.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 31,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-035",
+          "priority": "normal",
+          "title": "Add ChannelRouterClient::isValidChannelId(string $channelId) validator helper and unit tests",
+          "description": "Add pure ChannelRouterClient::isValidChannelId(string $channelId): bool in app/lib/ChannelRouterClient.php validating lowercase slug syntax for central router channels without side effects, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::isValidChannelId() accepts valid channel slugs and rejects empty/traversal/uppercase strings.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelRouterClient.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-036",
+          "priority": "normal",
+          "title": "Add ChannelStore::findByIntentId(string $intentId) lookup helper and unit tests",
+          "description": "Add read-only ChannelStore::findByIntentId(string $intentId): ?array in app/lib/ChannelStore.php querying channel_orders by router_intent_id and returning null for blank or unknown IDs, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::findByIntentId() returns persisted order row for exact intent ID match and null otherwise.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }

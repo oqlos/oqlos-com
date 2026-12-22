@@ -14,12 +14,15 @@ WATCH_JSON="$(/home/tom/.local/bin/cotutorial watch --once \
   --check-tls admin.oqlos.com \
   --check-tls user.oqlos.com \
   --check-tls pay.oqlos.com \
+  --check-tls api.oqlos.com \
   --check-tls api.prototypowanie.pl \
   --check-tls api.oqllm.com \
   --check-http "https://oqlos.com/?op=healthz" \
+  --check-http "https://oqlos.com/?op=languages" \
   --check-http "https://admin.oqlos.com/api.php?op=healthz" \
   --check-http "https://user.oqlos.com/api.php?op=healthz" \
   --check-http "https://pay.oqlos.com/api.php?op=healthz" \
+  --check-http "https://api.oqlos.com/healthz" \
   --check-http "https://api.prototypowanie.pl/api.php?op=company/providers" \
   --check-http "https://api.oqllm.com/health/" \
   --warn-days 30 \

@@ -5,6 +5,7 @@
 - Main Site (DSLLM HTML): https://oqlos.com/
 - Active DSLLM JSON Profile: https://oqlos.com/?op=config
 - OpenAPI 3.1.0 Schema: https://oqlos.com/?op=openapi
+- Autogrammar Language Registry: https://oqlos.com/?op=languages
 - Health Check: https://oqlos.com/?op=healthz
 - Robots & Sitemap: https://oqlos.com/robots.txt · https://oqlos.com/sitemap.xml
 - LLM Discovery: https://oqlos.com/llms.txt
@@ -15,6 +16,8 @@
 - Payment Gateway Channel (auth-gated PSP routing): https://pay.oqlos.com/
 - Payment Channel Health: https://pay.oqlos.com/api.php?op=healthz
 - NL->DSL Admin Studio (PersonAuth): https://admin.oqlos.com/
+- DSLLM Config Store API: https://api.oqlos.com/
+- Config Store API Health: https://api.oqlos.com/healthz
 - Central Payment & Company Router Providers: https://api.prototypowanie.pl/api.php?op=company/providers
 
 ## Legal Documentation

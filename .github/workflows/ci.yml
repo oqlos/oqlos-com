@@ -27,6 +27,7 @@ jobs:
           python3 -m json.tool ssot/legal-policy.json > /dev/null
           python3 -m json.tool ssot/product-catalog.json > /dev/null
           python3 -m json.tool ssot/saas-offer.json > /dev/null
+          python3 -m json.tool ssot/language-registry.json > /dev/null
 
       - name: PHP lint
         run: |
