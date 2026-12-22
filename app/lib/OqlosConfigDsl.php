@@ -31,6 +31,20 @@ final class OqlosConfigDsl
     }
 
     /**
+     * Pure, non-throwing namespace slug syntax check mirroring validateSlug() rules:
+     * non-empty after trim+lowercase, slug-safe characters, max 64 chars, no '..'.
+     * Performs no I/O, mutates no state, and never throws.
+     */
+    public static function isValidNamespace(string $namespace): bool
+    {
+        $slug = strtolower(trim($namespace));
+        if ($slug === '') {
+            return false;
+        }
+        return preg_match(self::SLUG_RE, $slug) === 1 && !str_contains($slug, '..');
+    }
+
+    /**
      * Pure detector for credential/token prefixes in arbitrary text.
      *
      * Recognizes vendor key prefixes (sk-or-v1-, sk-live-, sk-ant-, ghp_, gho_, ghs_,

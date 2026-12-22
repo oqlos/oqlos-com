@@ -71,6 +71,31 @@ DSL;
         'hasSecretPattern is pure and deterministic (repeated calls, input unchanged)'
     );
 
+    // 2c. Pure namespace validator: OqlosConfigDsl::isValidNamespace() mirrors validateSlug rules
+    foreach (['oqllm', 'hostguard', 'twinerd', 'tellmesh', 'a', 'n.s-1_x', 'oqlos-com', str_repeat('a', 64)] as $validNs) {
+        assertTrue(OqlosConfigDsl::isValidNamespace($validNs), 'isValidNamespace accepts: ' . $validNs);
+    }
+    foreach (['', '  ', '-lead', '.dot', 'bad ns', 'sla/sh', 'ns..x', 'UPPER..NS', str_repeat('a', 65)] as $invalidNs) {
+        assertTrue(!OqlosConfigDsl::isValidNamespace($invalidNs), 'isValidNamespace rejects: ' . $invalidNs);
+    }
+    foreach (['oqllm', ' HostGuard ', 'bad ns'] as $probeNs) {
+        $isValid = OqlosConfigDsl::isValidNamespace($probeNs);
+        $validateSlugThrown = false;
+        try {
+            OqlosConfigDsl::validateSlug($probeNs, 'namespace');
+        } catch (RuntimeException $e) {
+            $validateSlugThrown = ($e->getCode() === 422);
+        }
+        assertTrue($isValid !== $validateSlugThrown, 'isValidNamespace mirrors validateSlug() for: ' . $probeNs);
+    }
+    $nsProbe = 'oqllm';
+    assertTrue(
+        OqlosConfigDsl::isValidNamespace($nsProbe)
+            && OqlosConfigDsl::isValidNamespace($nsProbe)
+            && $nsProbe === 'oqllm',
+        'isValidNamespace is pure and deterministic (repeated calls, input unchanged)'
+    );
+
     // 3. Atomic versioning, optimistic locking (409), history, rollback
     $v1 = OqlosConfigDsl::saveConfig($tmpDir, 'oqllm', 'routing', $dsl, null, 'admin:test@local', 'Initial');
     assertTrue($v1['version'] === 1, 'v1 version=1');
