@@ -3061,6 +3061,142 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 41,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-077",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::supportedThemes() helper and unit tests",
+          "description": "Add pure OqlosPageDsl::supportedThemes(): array in app/lib/OqlosPageDsl.php returning self::THEMES without side effects, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::supportedThemes() returns self::THEMES cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-078",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::supportedSections() helper and unit tests",
+          "description": "Add pure OqlosPageDsl::supportedSections(): array in app/lib/OqlosPageDsl.php returning self::SECTION_IDS without side effects, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::supportedSections() returns self::SECTION_IDS cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 42,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-058",
+          "priority": "normal",
+          "title": "Add UserConfig::hasRequiredKeys(array $cfg) helper and unit tests",
+          "description": "Add pure UserConfig::hasRequiredKeys(array $cfg): bool in app/lib/UserConfig.php verifying brand, domain, and issuer keys exist as non-empty trimmed strings without side effects, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserConfig::hasRequiredKeys() validates brand, domain, and issuer cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserConfig.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-059",
+          "priority": "normal",
+          "title": "Add UserAuth::isValidStateToken(string $state) helper and unit tests",
+          "description": "Add pure UserAuth::isValidStateToken(string $state): bool in app/lib/UserAuth.php strictly matching /^[A-Za-z0-9._~-]{16,256}$/ without side effects, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserAuth::isValidStateToken() matches /^[A-Za-z0-9._~-]{16,256}$/ cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserAuth.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 43,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-055",
+          "priority": "normal",
+          "title": "Add ChannelConfig::supportedCurrencies() helper and unit tests",
+          "description": "Add pure ChannelConfig::supportedCurrencies(): array in app/lib/ChannelConfig.php returning the canonical uppercase currency codes accepted by isSupportedCurrency() without side effects, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelConfig::supportedCurrencies() matches isSupportedCurrency() cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelConfig.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-056",
+          "priority": "normal",
+          "title": "Add ChannelStore::hasPaidOrders() helper and unit tests",
+          "description": "Add read-only ChannelStore::hasPaidOrders(): bool in app/lib/ChannelStore.php returning $this->countPaidOrders() > 0 without SQLite mutations, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::hasPaidOrders() delegates to countPaidOrders() > 0 cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 44,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-079",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::isSafeHref(string $url) helper and unit tests",
+          "description": "Add pure OqlosRenderer::isSafeHref(string $url): bool in app/lib/OqlosRenderer.php allowing only https://, http://, /, #, or mailto: links and rejecting javascript:, data:, or control characters without side effects, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::isSafeHref() permits safe href schemes and rejects unsafe schemes cleanly, and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-080",
+          "priority": "normal",
+          "title": "Add OqlosConfigDsl::countNamespaces(string $storeDir) helper and unit tests",
+          "description": "Add read-only OqlosConfigDsl::countNamespaces(string $storeDir): int in app/lib/OqlosConfigDsl.php returning count(self::listNamespaces($storeDir)) without mutating store files, verified in tests/test_config_dsl.php.",
+          "acceptance_criteria": [
+            "OqlosConfigDsl::countNamespaces() delegates to count(self::listNamespaces($storeDir)) cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosConfigDsl.php",
+            "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }
