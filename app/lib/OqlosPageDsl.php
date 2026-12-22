@@ -587,6 +587,35 @@ final class OqlosPageDsl
                 ],
             ],
         ];
+        $document['paths']['/?op=languages'] = [
+            'get' => [
+                'summary' => 'Autogrammar language registry (oqlos.language-registry/v1)',
+                'description' => 'Returns the OqlOS / autogrammar/* language registry SSOT JSON with SHA-256 ETag support.',
+                'operationId' => 'getLanguages',
+                'responses' => [
+                    '200' => [
+                        'description' => 'Autogrammar language registry as JSON.',
+                        'content' => [
+                            'application/json' => [
+                                'schema' => [
+                                    'type' => 'object',
+                                    'required' => ['schema', 'registryId', 'languages'],
+                                    'properties' => [
+                                        'schema' => ['type' => 'string'],
+                                        'registryId' => ['type' => 'string'],
+                                        'languages' => [
+                                            'type' => 'array',
+                                            'items' => ['type' => 'object'],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                    '304' => ['description' => 'Not modified (ETag match).'],
+                ],
+            ],
+        ];
         $document['paths']['/?op=catalog'] = [
             'get' => [
                 'summary' => 'B2B catalog export (oqlos.catalog/v1)',
@@ -1310,11 +1339,14 @@ final class OqlosPageDsl
             'x-oqlos-services' => [
                 'llms_txt' => 'https://oqlos.com/llms.txt',
                 'security_txt' => 'https://oqlos.com/.well-known/security.txt',
+                'language_registry' => 'https://oqlos.com/?op=languages',
                 'user_portal' => 'https://user.oqlos.com/',
                 'user_healthz' => 'https://user.oqlos.com/api.php?op=healthz',
                 'pay_channel' => 'https://pay.oqlos.com/',
                 'pay_healthz' => 'https://pay.oqlos.com/api.php?op=healthz',
                 'admin_studio' => 'https://admin.oqlos.com/',
+                'config_api' => 'https://api.oqlos.com/',
+                'config_api_healthz' => 'https://api.oqlos.com/healthz',
                 'company_router_providers' => 'https://api.prototypowanie.pl/api.php?op=company/providers',
             ],
         ];

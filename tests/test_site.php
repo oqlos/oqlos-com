@@ -1059,13 +1059,17 @@ try {
         ($svcUrls['user_healthz'] ?? '') === 'https://user.oqlos.com/api.php?op=healthz'
         && ($svcUrls['pay_healthz'] ?? '') === 'https://pay.oqlos.com/api.php?op=healthz'
         && ($svcUrls['company_router_providers'] ?? '') === 'https://api.prototypowanie.pl/api.php?op=company/providers'
-        && ($svcUrls['security_txt'] ?? '') === 'https://oqlos.com/.well-known/security.txt',
-        'OpenAPI x-oqlos-services includes commercial health, router, and security.txt links'
+        && ($svcUrls['security_txt'] ?? '') === 'https://oqlos.com/.well-known/security.txt'
+        && ($svcUrls['language_registry'] ?? '') === 'https://oqlos.com/?op=languages'
+        && ($svcUrls['config_api'] ?? '') === 'https://api.oqlos.com/'
+        && ($svcUrls['config_api_healthz'] ?? '') === 'https://api.oqlos.com/healthz',
+        'OpenAPI x-oqlos-services includes commercial health, router, language_registry, config_api, and security.txt links'
     );
     $openapiDoc = OqlosPageDsl::openapiDocument($validated);
     assertTrue(
-        isset($openapiDoc['paths']['/?op=packages'], $openapiDoc['paths']['/?op=healthz'], $openapiDoc['paths']['/llms.txt']),
-        'OpenAPI document includes /?op=packages path'
+        isset($openapiDoc['paths']['/?op=packages'], $openapiDoc['paths']['/?op=languages'], $openapiDoc['paths']['/?op=healthz'], $openapiDoc['paths']['/llms.txt'])
+        && ($openapiDoc['paths']['/?op=languages']['get']['operationId'] ?? '') === 'getLanguages',
+        'OpenAPI document includes /?op=packages and /?op=languages paths'
     );
     assertTrue(
         isset($openapiDoc['paths']['/?op=summary']['get']['operationId'])
@@ -1538,7 +1542,14 @@ try {
             assertTrue(is_string($sitemap) && str_contains($sitemap, '<loc>https://oqlos.com/</loc>'), 'sitemap.xml served cleanly');
 
             $llms = @file_get_contents("http://127.0.0.1:{$port}/llms.txt");
-            assertTrue(is_string($llms) && str_contains($llms, 'https://oqlos.com/') && str_contains($llms, 'https://user.oqlos.com/'), 'llms.txt served with oqlos.com and user.oqlos.com links');
+            assertTrue(
+                is_string($llms)
+                && str_contains($llms, 'https://oqlos.com/')
+                && str_contains($llms, 'https://user.oqlos.com/')
+                && str_contains($llms, 'https://api.oqlos.com/healthz')
+                && str_contains($llms, 'https://oqlos.com/?op=languages'),
+                'llms.txt served with oqlos.com, user.oqlos.com, api.oqlos.com, and language registry links'
+            );
 
             $secTxt = @file_get_contents("http://127.0.0.1:{$port}/.well-known/security.txt");
             assertTrue(is_string($secTxt) && str_contains($secTxt, 'security@oqlos.com'), 'security.txt served over HTTP');
@@ -1592,7 +1603,14 @@ try {
         );
 
         $llmsRes = $invokeLocalPhp($publicDir . '/index.php', ['op' => 'llms'], $libEnv, $sessDir);
-        assertTrue($llmsRes['status'] === 200 && str_contains($llmsRes['body'], 'https://oqlos.com/') && str_contains($llmsRes['body'], 'https://user.oqlos.com/'), 'op=llms serves llms.txt without loopback');
+        assertTrue(
+            $llmsRes['status'] === 200
+            && str_contains($llmsRes['body'], 'https://oqlos.com/')
+            && str_contains($llmsRes['body'], 'https://user.oqlos.com/')
+            && str_contains($llmsRes['body'], 'https://api.oqlos.com/healthz')
+            && str_contains($llmsRes['body'], 'https://oqlos.com/?op=languages'),
+            'op=llms serves llms.txt with api.oqlos.com and ?op=languages without loopback'
+        );
 
         $secRes = $invokeLocalPhp($publicDir . '/index.php', ['op' => 'security'], $libEnv, $sessDir);
         assertTrue($secRes['status'] === 200 && str_contains($secRes['body'], 'security@oqlos.com'), 'op=security serves security.txt without loopback');

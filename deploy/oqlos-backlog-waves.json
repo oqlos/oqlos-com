@@ -2083,7 +2083,7 @@
           "verify_command": "make test"
         },
         {
-          "id": "PLF-060",
+          "id": "PLF-062",
           "priority": "normal",
           "title": "Add OqlosAuth::isValidStateToken(string $state) OIDC state validator helper and unit tests",
           "description": "Add pure OqlosAuth::isValidStateToken(string $state): bool in app/lib/OqlosAuth.php validating base64url OIDC state tokens cleanly without touching session state, verified in tests/test_site.php.",
@@ -2104,22 +2104,7 @@
       "repo": "/home/tom/github/oqlos/oqlos-com",
       "tickets": [
         {
-          "id": "PLF-061",
-          "priority": "high",
-          "title": "Document /?op=languages and api.oqlos.com in OqlosPageDsl::openapiDocument() and x-oqlos-services with unit tests",
-          "description": "Add /?op=languages (operationId getLanguages) to OqlosPageDsl::openapiDocument() and add language_registry, config_api, and config_api_healthz URLs to x-oqlos-services in OqlosPageDsl::openapi(), verified with assertions in tests/test_site.php.",
-          "acceptance_criteria": [
-            "OqlosPageDsl::openapiDocument() exposes /?op=languages and x-oqlos-services exposes api.oqlos.com/healthz.",
-            "make test passes cleanly."
-          ],
-          "files": [
-            "app/lib/OqlosPageDsl.php",
-            "tests/test_site.php"
-          ],
-          "verify_command": "make test"
-        },
-        {
-          "id": "PLF-062",
+          "id": "PLF-063",
           "priority": "normal",
           "title": "Add OqlosConfigDsl::isValidNamespace(string $namespace) pure validator helper and unit tests",
           "description": "Add pure OqlosConfigDsl::isValidNamespace(string $namespace): bool in app/lib/OqlosConfigDsl.php checking non-empty lower/safe namespace slug syntax matching validateSlug() rules without throwing exceptions, verified in tests/test_config_dsl.php.",
@@ -2130,6 +2115,20 @@
           "files": [
             "app/lib/OqlosConfigDsl.php",
             "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-064",
+          "priority": "normal",
+          "title": "Wire OqlosPageDsl::isKnownLegalDocument() into app/public/index.php ?op=legal handler and verify tests",
+          "description": "Delegate allowlisted legal doc check in app/public/index.php ?op=legal handler to OqlosPageDsl::isKnownLegalDocument($doc) keeping identical 404 behavior for unknown/traversal docs and verifying in tests/test_site.php.",
+          "acceptance_criteria": [
+            "app/public/index.php ?op=legal calls OqlosPageDsl::isKnownLegalDocument() cleanly and make test passes."
+          ],
+          "files": [
+            "app/public/index.php",
+            "tests/test_site.php"
           ],
           "verify_command": "make test"
         }

@@ -142,9 +142,10 @@ DSL;
                 ],
             ];
             $raw = (string)@file_get_contents($base . $path, false, stream_context_create($opts));
-            $statusLine = $http_response_header[0] ?? 'HTTP/1.1 000';
+            $hdrs = $http_response_header ?? [];
+            $statusLine = $hdrs[0] ?? 'HTTP/1.1 000';
             preg_match('/\s(\d{3})\s/', $statusLine, $m);
-            return [(int)($m[1] ?? 0), $raw];
+            return [(int)($m[1] ?? 0), $raw, $hdrs];
         };
 
         try {
@@ -177,9 +178,24 @@ DSL;
             $saved2 = json_decode($body, true);
             assertTrue(is_array($saved2) && OqlosConfigDsl::computeEtag($saved2) === '"sha256:' . ($saved2['sha256'] ?? '') . '"', 'computeEtag matches API-returned digest');
 
-            // HTML view endpoint
-            [$st, $viewHtml] = $req('GET', '/v1/configs/hostguard/linux-host/view?data=' . rawurlencode('{"swap_pct":52.3}'), null, ['Authorization: Bearer ' . $token]);
+            // Conditional GET ETag -> 200 + matching ETag -> 304 on If-None-Match
+            [$st, $getBody, $getHdrs] = $req('GET', '/v1/configs/hostguard/linux-host', null, ['Authorization: Bearer ' . $token]);
+            $getHdrStr = strtolower(implode("\n", $getHdrs));
+            $expectedEtag = OqlosConfigDsl::computeEtag($saved2);
+            assertTrue($st === 200 && str_contains($getHdrStr, 'etag: ' . strtolower($expectedEtag)), 'GET config returns ETag matching computeEtag');
+            [$st304, $body304] = $req('GET', '/v1/configs/hostguard/linux-host', null, ['Authorization: Bearer ' . $token, 'If-None-Match: ' . $expectedEtag]);
+            assertTrue($st304 === 304 && $body304 === '', 'GET config honors If-None-Match 304');
+
+            // HTML view endpoint + security headers
+            [$st, $viewHtml, $viewHdrs] = $req('GET', '/v1/configs/hostguard/linux-host/view?data=' . rawurlencode('{"swap_pct":52.3}'), null, ['Authorization: Bearer ' . $token]);
+            $viewHdrStr = strtolower(implode("\n", $viewHdrs));
             assertTrue($st === 200 && str_contains($viewHtml, 'hostguard/linux-host') && str_contains($viewHtml, '52.3'), 'GET /view renders HTML with live data');
+            assertTrue(
+                str_contains($viewHdrStr, 'x-robots-tag: noindex, nofollow')
+                && str_contains($viewHdrStr, 'x-content-type-options: nosniff')
+                && str_contains($viewHdrStr, 'x-frame-options: deny'),
+                'GET /view emits noindex/nosniff/DENY security headers'
+            );
         } finally {
             proc_terminate($proc);
             proc_close($proc);
@@ -285,6 +301,9 @@ PHP;
 
         [$st, $itemBody] = $invokeCli('GET', '/v1/configs/hostguard/linux-host', $authServer);
         assertTrue($st === 200 && str_contains($itemBody, '"version":1'), 'CLI GET /v1/configs/hostguard/linux-host ok');
+
+        [$st304, $body304] = $invokeCli('GET', '/v1/configs/hostguard/linux-host', $authServer + ['HTTP_IF_NONE_MATCH' => OqlosConfigDsl::computeEtag($seeded)]);
+        assertTrue($st304 === 304 && $body304 === '', 'CLI GET config honors HTTP_IF_NONE_MATCH 304');
 
         [$st, $viewHtml] = $invokeCli(
             'GET',

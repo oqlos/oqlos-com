@@ -89,7 +89,15 @@ try {
             $verParam = $_GET['version'] ?? null;
             $ver = (is_string($verParam) && preg_match('/^[1-9]\d{0,6}$/', $verParam) === 1) ? (int)$verParam : null;
             $rec = OqlosConfigDsl::getConfig($configStoreDir, $ns, $key, $ver);
-            $sendJson(200, ['ok' => true] + $rec, ['ETag' => '"sha256:' . $rec['sha256'] . '"']);
+            $etag = OqlosConfigDsl::computeEtag($rec);
+            $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+            if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+                http_response_code(304);
+                header('Cache-Control: no-store');
+                header('ETag: ' . $etag);
+                exit;
+            }
+            $sendJson(200, ['ok' => true] + $rec, ['ETag' => $etag]);
         }
 
         if ($method === 'GET' && $sub === 'view') {
@@ -104,6 +112,11 @@ try {
             http_response_code(200);
             header('Content-Type: text/html; charset=utf-8');
             header('Cache-Control: no-store');
+            header('X-Robots-Tag: noindex, nofollow');
+            header('X-Content-Type-Options: nosniff');
+            header('X-Frame-Options: DENY');
+            header('Referrer-Policy: no-referrer');
+            header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'");
             echo OqlosConfigDsl::renderHtmlView($rec, $liveData);
             exit;
         }
@@ -154,7 +167,7 @@ try {
                 $expectedVer,
                 $ifMatch !== '' ? $ifMatch : null
             );
-            $sendJson(200, ['ok' => true] + $saved, ['ETag' => '"sha256:' . $saved['sha256'] . '"']);
+            $sendJson(200, ['ok' => true] + $saved, ['ETag' => OqlosConfigDsl::computeEtag($saved)]);
         }
 
         if ($method === 'POST' && $sub === 'rollback') {
@@ -165,7 +178,7 @@ try {
                 $sendJson(422, ['ok' => false, 'error' => 'Wymagany numer target_version >= 1.']);
             }
             $saved = OqlosConfigDsl::rollbackConfig($configStoreDir, $ns, $key, $target, $actor);
-            $sendJson(200, ['ok' => true] + $saved, ['ETag' => '"sha256:' . $saved['sha256'] . '"']);
+            $sendJson(200, ['ok' => true] + $saved, ['ETag' => OqlosConfigDsl::computeEtag($saved)]);
         }
     }
 

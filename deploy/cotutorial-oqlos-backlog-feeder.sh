@@ -47,6 +47,9 @@ for repo, defs in by_repo.items():
     sprint.setdefault("name", "Sprint 1")
     sprint.setdefault("status", "active")
     tickets = sprint.setdefault("tickets", {})
+    if any(isinstance(t, dict) and str(t.get("status") or "").lower() == "in_progress" for t in tickets.values()):
+        summary[repo] = {"open_count": 0, "added": [], "skipped": "ticket_in_progress"}
+        continue
     open_count = sum(
         1 for t in tickets.values()
         if isinstance(t, dict)
