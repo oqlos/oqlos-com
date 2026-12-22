@@ -3197,6 +3197,108 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 45,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-081",
+          "priority": "normal",
+          "title": "Add OqlosAuth::isValidPkceVerifier(string $verifier) helper and unit tests",
+          "description": "Add pure RFC 7636 validator OqlosAuth::isValidPkceVerifier(string $verifier): bool in app/lib/OqlosAuth.php strictly matching /^[A-Za-z0-9._~-]{43,128}$/ without side effects, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::isValidPkceVerifier() matches /^[A-Za-z0-9._~-]{43,128}$/ cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-082",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::countSupportedThemes() helper and unit tests",
+          "description": "Add pure OqlosPageDsl::countSupportedThemes(): int in app/lib/OqlosPageDsl.php returning count(self::THEMES) without side effects, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::countSupportedThemes() returns count(self::THEMES) cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 46,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-060",
+          "priority": "normal",
+          "title": "Add UserCatalog::countAllPackages(array $cfg) helper and unit tests",
+          "description": "Add pure UserCatalog::countAllPackages(array $cfg): int in app/lib/UserCatalog.php returning count(self::packages($cfg)) without side effects, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserCatalog::countAllPackages() returns count(self::packages($cfg)) cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserCatalog.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-061",
+          "priority": "normal",
+          "title": "Add UserCatalog::supportedCurrencies() helper and unit tests",
+          "description": "Add pure UserCatalog::supportedCurrencies(): array in app/lib/UserCatalog.php returning the canonical uppercase currency codes accepted by isValidCurrency() without side effects, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserCatalog::supportedCurrencies() matches isValidCurrency() cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserCatalog.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 47,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-057",
+          "priority": "normal",
+          "title": "Add ChannelRouterClient::countSupportedEuCountries() helper and unit tests",
+          "description": "Add pure ChannelRouterClient::countSupportedEuCountries(): int in app/lib/ChannelRouterClient.php returning count(self::supportedEuCountries()) without side effects, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::countSupportedEuCountries() delegates cleanly to supportedEuCountries() and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelRouterClient.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-058",
+          "priority": "normal",
+          "title": "Add ChannelAuth::isValidOriginUrl(string $url) helper and unit tests",
+          "description": "Add pure ChannelAuth::isValidOriginUrl(string $url): bool in app/lib/ChannelAuth.php verifying https:// or http:// scheme with non-empty host and no whitespace or control characters without side effects, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelAuth::isValidOriginUrl() validates origin URLs cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelAuth.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }

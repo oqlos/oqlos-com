@@ -18,7 +18,7 @@ mkdir -p "${RECOVERY_DIR}"
 
 echo "=== 1. Queue housekeeping (recover stale running leases + prune old completed tasks) ==="
 PYTHONPATH="${COTUTORIAL_ROOT}/src" "${COTUTORIAL_PY}" -m cotutorial.queue_cli \
-  --db "${QUEUE_DB}" --json recover --queue live:oqlos >/dev/null || true
+  --db "${QUEUE_DB}" --json recover >/dev/null || true
 PYTHONPATH="${COTUTORIAL_ROOT}/src" "${COTUTORIAL_PY}" -m cotutorial.queue_cli \
   --db "${QUEUE_DB}" --json prune --older-than-seconds 604800 --max-keep 500 >/dev/null || true
 
