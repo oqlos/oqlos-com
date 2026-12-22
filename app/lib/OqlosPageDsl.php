@@ -324,6 +324,19 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free count of the supported site themes.
+     *
+     * Returns the integer number of theme identifiers declared in the
+     * THEMES constant ('dark', 'light' and 'compact'), i.e. exactly
+     * count(self::THEMES). No state is read or mutated and the result
+     * is deterministic across repeated calls.
+     */
+    public static function countSupportedThemes(): int
+    {
+        return count(self::THEMES);
+    }
+
+    /**
      * Pure, side-effect-free normalizer for a site domain.
      *
      * Trims surrounding whitespace, lowercases the value, strips an

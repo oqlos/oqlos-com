@@ -77,6 +77,12 @@ PHP;
 };
 
 try {
+    // 0-themes. OqlosPageDsl::countSupportedThemes: pure count of the THEMES constant without side effects
+    assertTrue(is_int(OqlosPageDsl::countSupportedThemes()), 'countSupportedThemes returns an int');
+    assertTrue(OqlosPageDsl::countSupportedThemes() === count(OqlosPageDsl::THEMES), 'countSupportedThemes returns count(self::THEMES)');
+    assertTrue(OqlosPageDsl::countSupportedThemes() === 3, 'countSupportedThemes counts dark, light and compact');
+    assertTrue(OqlosPageDsl::countSupportedThemes() === OqlosPageDsl::countSupportedThemes(), 'countSupportedThemes is deterministic across repeated calls');
+
     // 0. OqlosAuth::maskEmail: pure display masking with a fixed-length mask
     assertTrue(is_string(OqlosAuth::maskEmail('tom@sapletta.com')), 'maskEmail returns a string');
     assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail keeps the first local-part character followed by a fixed *** mask');
