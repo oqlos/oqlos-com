@@ -96,6 +96,35 @@ try {
         $parsed = json_decode($body, true);
         assertTrue($st === 200 && ($parsed['devices'][0]['device_id'] ?? '') === 'sad00006d-5f30', 'Expected 200 GET /v1/devices with api-token');
         assertTrue(!str_contains($body, $tok), 'Raw token must not appear in /v1/devices');
+
+        // 8b. Runtime enforcement of per-device log isolation & explicit cross-account share on /v1/uribus/logs
+        $liveNow = time();
+        $devA = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+            'sub' => 'pa_a', 'email' => 'owner-a@heyasa.com', 'client_id' => 'cotutorial-cli',
+        ], ['device_id' => 'dev-a', 'scopes' => ['uribus.logs.write', 'uribus.logs.read'], 'days' => 10, 'reason' => 'Live HTTP A'], [], $liveNow);
+        $devB = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+            'sub' => 'pa_b', 'email' => 'agent-b@subactor.com', 'client_id' => 'cotutorial-cli',
+        ], ['device_id' => 'dev-b', 'scopes' => ['uribus.logs.write'], 'days' => 10, 'reason' => 'Live HTTP B'], [], $liveNow);
+        $tokA = (string)$devA['payload']['device_token'];
+        $tokB = (string)$devB['payload']['device_token'];
+        [$upSt, $upRaw] = $req('POST', '/v1/uribus/logs', $tokA, json_encode(['actor' => 'device:dev-b', 'logs' => ['secret-from-a']]));
+        $logIdA = (string)(json_decode($upRaw, true)['log_event_id'] ?? '');
+        assertTrue($upSt === 200 && $logIdA !== '', 'Upload from dev-a failed');
+        // dev-b spoofed actor='device:dev-b' in payload, but ingest_auth is device:dev-a so dev-b MUST be denied!
+        assertTrue($req('GET', '/v1/uribus/logs', $tokB)[0] === 403, 'dev-b without read or share must get 403');
+        assertTrue($req('GET', '/v1/uribus/logs?device_id=dev-a', $tokB)[0] === 403, 'dev-b asking for dev-a must get 403');
+        assertTrue($req('GET', '/v1/uribus/logs/' . $logIdA, $tokB)[0] === 403, 'dev-b reading dev-a record must get 403');
+        assertTrue($req('GET', '/v1/uribus/logs/' . $logIdA, $tokA)[0] === 200, 'dev-a must read own record');
+        // Grant explicit cross-account share dev-a -> dev-b
+        $liveSh = OqlosDeviceTokens::grantShare($tmp, 'dev-a', 'dev-b', ['uribus.logs.read'], 'admin:tom@sapletta.com', 'HTTP share test', 7, $liveNow);
+        assertTrue($liveSh['ok'], 'Live share grant failed');
+        [$listSt, $listRaw] = $req('GET', '/v1/uribus/logs', $tokB);
+        $listItems = json_decode($listRaw, true)['items'] ?? [];
+        assertTrue($listSt === 200 && count($listItems) === 1 && $listItems[0]['log_event_id'] === $logIdA, 'dev-b must see shared dev-a log');
+        assertTrue($req('GET', '/v1/uribus/logs/' . $logIdA, $tokB)[0] === 200, 'dev-b must read shared dev-a record');
+        // Revoke share -> immediate 403
+        assertTrue(OqlosDeviceTokens::revokeShare($tmp, (string)$liveSh['payload']['share_id'], 'admin:tom@sapletta.com', 'Done HTTP share', $liveNow + 1)['ok'], 'Live share revoke failed');
+        assertTrue($req('GET', '/v1/uribus/logs/' . $logIdA, $tokB)[0] === 403, 'Revoked share must return 403 immediately');
     } finally {
         proc_terminate($proc);
         proc_close($proc);
@@ -129,7 +158,8 @@ try {
     ], ['device_id' => 'laptop-03', 'scopes' => ['configs.read'], 'days' => 14, 'reason' => 'Laptop test'], [], $now + 52);
     assertTrue($thirdOk['ok'], 'Third device enroll failed');
     $tblShare = OqlosDeviceTokens::listTable($tmp, $now + 55);
-    assertTrue(count($tblShare['shares']) === 1 && $tblShare['shares'][0]['status'] === 'active', 'Share must survive enroll');
+    $activeShares = array_values(array_filter($tblShare['shares'], static fn($s) => $s['status'] === 'active'));
+    assertTrue(count($activeShares) === 1 && $activeShares[0]['share_id'] === $shareId, 'Share must survive enroll');
     $agentRow = array_values(array_filter($tblShare['devices'], static fn($r) => $r['device_id'] === 'esp32-agent-02'))[0];
     assertTrue(count($agentRow['effective_access']) === 2 && $agentRow['effective_access'][1]['cross_account'] === true, 'Expected effective_access with cross-account share');
 
