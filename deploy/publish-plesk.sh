@@ -59,6 +59,7 @@ ssh -o BatchMode=yes "${PLESK_HOST}" "
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosPageDsl.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosConfigDsl.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosUribusLogs.php
+  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosReadTokens.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosRenderer.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosAuth.php
   \"\${PHP_BIN}\" -l ${HTTPDOCS_DIR}/index.php
