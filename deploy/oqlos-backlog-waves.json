@@ -2618,6 +2618,211 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 37,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-075",
+          "priority": "normal",
+          "title": "Add OqlosConfigDsl::listNamespaces(string $storeDir) helper and unit tests",
+          "description": "Add read-only OqlosConfigDsl::listNamespaces(string $storeDir): array in app/lib/OqlosConfigDsl.php returning sorted unique namespaces from listConfigs($storeDir) without mutating store files, verified in tests/test_config_dsl.php.",
+          "acceptance_criteria": [
+            "OqlosConfigDsl::listNamespaces() returns sorted unique namespace strings cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosConfigDsl.php",
+            "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-076",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::isKnownSectionId(string $sectionId) helper and unit tests",
+          "description": "Add pure OqlosPageDsl::isKnownSectionId(string $sectionId): bool in app/lib/OqlosPageDsl.php strictly matching self::SECTION_IDS without side effects, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::isKnownSectionId() returns true strictly for self::SECTION_IDS and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 38,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-077",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::formatRevisionBadge(array $profile) helper and unit tests",
+          "description": "Add pure OqlosRenderer::formatRevisionBadge(array $profile): string in app/lib/OqlosRenderer.php returning normalized plain text badge 'rev {revision} · {schema}' without HTML or side effects, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::formatRevisionBadge() formats revision and schema cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-078",
+          "priority": "normal",
+          "title": "Add OqlosAuth::isValidPkceVerifier(string $verifier) helper and unit tests",
+          "description": "Add pure OqlosAuth::isValidPkceVerifier(string $verifier): bool in app/lib/OqlosAuth.php validating RFC 7636 PKCE verifier syntax (43..128 unreserved [A-Za-z0-9._~-] chars), verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::isValidPkceVerifier() enforces RFC 7636 verifier charset and length bounds cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 36,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-048",
+          "priority": "normal",
+          "title": "Add UserAuth::isSessionExpired(array $user, int $now) and wire into UserAuth::actor()",
+          "description": "Add pure UserAuth::isSessionExpired(array $user, int $now): bool in app/lib/UserAuth.php and wire into UserAuth::actor() while preserving identical session expiry semantics, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserAuth::isSessionExpired() returns true when (int)($user['exp'] ?? 0) < $now cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserAuth.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-049",
+          "priority": "normal",
+          "title": "Add UserStore::listRecentOrders(int $limit = 50) helper and unit tests",
+          "description": "Add read-only UserStore::listRecentOrders(int $limit = 50): array in app/lib/UserStore.php returning newest orders (ORDER BY created_at DESC, rowid DESC, bounded 1..200) without mutating rows, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::listRecentOrders() returns bounded recent orders newest-first cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 37,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-050",
+          "priority": "normal",
+          "title": "Add UserCatalog::isValidCurrency(string $currency) helper and unit tests",
+          "description": "Add pure UserCatalog::isValidCurrency(string $currency): bool in app/lib/UserCatalog.php accepting PLN/EUR/USD case-insensitively after trim, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserCatalog::isValidCurrency() accepts PLN/EUR/USD case-insensitively and rejects invalid codes, and make test passes."
+          ],
+          "files": [
+            "app/lib/UserCatalog.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-051",
+          "priority": "normal",
+          "title": "Add PayClient::isDirectSessionId(string $sessionId) helper and unit tests",
+          "description": "Add pure PayClient::isDirectSessionId(string $sessionId): bool in app/lib/PayClient.php checking str_starts_with($sessionId, 'pay_') && self::isValidIntentId($sessionId), verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "PayClient::isDirectSessionId() accepts pay_ session ids, rejects rpay_ and invalid ids, and make test passes."
+          ],
+          "files": [
+            "app/lib/PayClient.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 36,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-045",
+          "priority": "normal",
+          "title": "Add ChannelAuth::isSessionExpired(array $user, int $now) and wire into ChannelAuth::actor()",
+          "description": "Add pure ChannelAuth::isSessionExpired(array $user, int $now): bool in app/lib/ChannelAuth.php and wire into ChannelAuth::actor() while preserving identical expiry semantics, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelAuth::isSessionExpired() returns true when (int)($user['exp'] ?? 0) < $now cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelAuth.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-046",
+          "priority": "normal",
+          "title": "Add ChannelConfig::countPlans() helper and wire into /healthz",
+          "description": "Add pure ChannelConfig::countPlans(): int in app/lib/ChannelConfig.php returning count(self::plans()) and wire into app/public/api.php /healthz (`plans_count`), verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelConfig::countPlans() returns accurate plan count and /healthz delegates plans_count cleanly, and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelConfig.php",
+            "app/public/api.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 37,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-047",
+          "priority": "normal",
+          "title": "Add ChannelStore::hasCustomerOrders(string $email) helper and unit tests",
+          "description": "Add read-only ChannelStore::hasCustomerOrders(string $email): bool in app/lib/ChannelStore.php delegating to $this->countCustomerOrders($email) > 0 without mutating rows, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::hasCustomerOrders() returns true only for customers with orders cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-048",
+          "priority": "normal",
+          "title": "Add ChannelRouterClient::isPolishCountry(string $countryCode) and wire into localGeoFallback()",
+          "description": "Add pure ChannelRouterClient::isPolishCountry(string $countryCode): bool checking strtoupper(trim($countryCode)) === 'PL' and wire into ChannelRouterClient::localGeoFallback(), verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::isPolishCountry() accepts 'PL'/' pl ' cleanly and localGeoFallback() uses it without changing behavior, and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelRouterClient.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }

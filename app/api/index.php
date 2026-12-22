@@ -96,7 +96,7 @@ try {
             'ok' => true,
             'service' => 'api.oqlos.com',
             'schema' => OqlosConfigDsl::SCHEMA,
-            'configs_count' => count(OqlosConfigDsl::listConfigs($configStoreDir)),
+            'configs_count' => OqlosConfigDsl::countConfigs($configStoreDir),
         ]);
     }
 

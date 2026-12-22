@@ -114,6 +114,14 @@ final class OqlosAuth
         return preg_match('/^[A-Za-z0-9_-]{43}$/D', $state) === 1;
     }
 
+    /**
+     * Pure session expiry check against an injected Unix timestamp without reading the system clock.
+     */
+    public static function isSessionExpired(array $admin, int $now): bool
+    {
+        return ((int)($admin['exp'] ?? 0)) < $now;
+    }
+
     public static function actor(): ?array
     {
         self::startSession();
@@ -121,7 +129,7 @@ final class OqlosAuth
         if (!is_array($admin) || empty($admin['sub']) || empty($admin['email'])) {
             return null;
         }
-        if (((int)($admin['exp'] ?? 0)) < time()) {
+        if (self::isSessionExpired($admin, time())) {
             unset($_SESSION['admin']);
             return null;
         }

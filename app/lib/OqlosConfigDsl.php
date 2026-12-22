@@ -189,6 +189,28 @@ final class OqlosConfigDsl
         return $items;
     }
 
+    /**
+     * Read-only count of valid persisted configurations in $storeDir.
+     */
+    public static function countConfigs(string $storeDir): int
+    {
+        return count(self::listConfigs($storeDir));
+    }
+
+    /**
+     * Read-only existence check for a valid persisted configuration without throwing 404 or mutating store files.
+     */
+    public static function hasConfig(string $storeDir, string $namespace, string $key): bool
+    {
+        $ns = strtolower(trim($namespace));
+        $k = strtolower(trim($key));
+        if (!self::isValidNamespace($ns) || !self::isValidNamespace($k)) {
+            return false;
+        }
+        $doc = self::readStoreFile(self::storePath($storeDir, $ns, $k));
+        return is_array($doc) && !empty($doc['versions']) && is_array($doc['versions']);
+    }
+
     public static function getConfig(string $storeDir, string $namespace, string $key, ?int $version = null): array
     {
         $ns = self::validateSlug($namespace, 'namespace');

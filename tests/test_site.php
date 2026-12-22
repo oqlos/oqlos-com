@@ -161,6 +161,13 @@ try {
     assertTrue(str_contains($authSource, '|| !self::isAllowedEmail($email, $cfg)) {'), 'handleCallback delegates the allowlist decision to isAllowedEmail');
     assertTrue(!str_contains($authSource, "!in_array(\$email, \$cfg['allowed_emails'], true)"), 'handleCallback no longer inlines the allowed_emails in_array check');
     assertTrue(str_contains($authSource, "throw new \\RuntimeException('Brak uprawnień administratora dla tego konta.', 403);"), 'handleCallback keeps the 403 rejection for accounts outside the allowlist');
+    assertTrue(OqlosAuth::isSessionExpired(['exp' => 999], 1000) === true, 'isSessionExpired returns true when exp < now');
+    assertTrue(OqlosAuth::isSessionExpired(['exp' => 1000], 1000) === false, 'isSessionExpired returns false when exp === now');
+    assertTrue(OqlosAuth::isSessionExpired(['exp' => 1001], 1000) === false, 'isSessionExpired returns false when exp > now');
+    assertTrue(OqlosAuth::isSessionExpired([], 1000) === true, 'isSessionExpired returns true when exp is missing');
+    assertTrue(OqlosAuth::isSessionExpired(['exp' => 0], 0) === false, 'isSessionExpired returns false at boundary 0 === 0');
+    assertTrue(OqlosAuth::isSessionExpired(['exp' => 999], 1000) === OqlosAuth::isSessionExpired(['exp' => 999], 1000), 'isSessionExpired is deterministic');
+    assertTrue(str_contains($authSource, 'self::isSessionExpired($admin, time())'), 'actor() delegates session expiry check to isSessionExpired($admin, time())');
 
     // 1. Default profile validation (v2 + B2B packages)
     $profile = OqlosPageDsl::defaultProfile();

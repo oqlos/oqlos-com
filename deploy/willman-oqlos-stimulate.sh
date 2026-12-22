@@ -39,7 +39,7 @@ if last == candidates[0]:
 for repo in candidates:
     if not os.path.isdir(repo):
         continue
-    st = subprocess.run(["git", "-C", repo, "status", "--porcelain"], capture_output=True, text=True)
+    st = subprocess.run(["git", "-C", repo, "status", "--untracked-files=no", "--porcelain"], capture_output=True, text=True)
     if st.returncode != 0 or st.stdout.strip():
         continue
     cur = os.path.join(repo, ".planfile", "sprints", "current.yaml")

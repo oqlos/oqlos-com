@@ -129,8 +129,21 @@ DSL;
     }
 
     // 3. Atomic versioning, optimistic locking (409), history, rollback
+    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, 'oqllm', 'routing') === false, 'hasConfig returns false before save');
+    assertTrue(OqlosConfigDsl::countConfigs($tmpDir) === 0, 'countConfigs returns 0 on empty store');
     $v1 = OqlosConfigDsl::saveConfig($tmpDir, 'oqllm', 'routing', $dsl, null, 'admin:test@local', 'Initial');
     assertTrue($v1['version'] === 1, 'v1 version=1');
+    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, 'oqllm', 'routing') === true, 'hasConfig returns true after save');
+    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, ' OQLLM ', 'ROUTING') === true, 'hasConfig normalizes case and whitespace');
+    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, 'oqllm', 'missing') === false, 'hasConfig returns false for missing key');
+    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, '../bad', 'routing') === false, 'hasConfig returns false for invalid namespace');
+    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, '', 'routing') === false, 'hasConfig returns false for empty namespace');
+    assertTrue(OqlosConfigDsl::countConfigs($tmpDir) === 1, 'countConfigs returns 1 after saving one config');
+    assertTrue(OqlosConfigDsl::countConfigs($tmpDir . '/nonexistent') === 0, 'countConfigs returns 0 for nonexistent store dir');
+    assertTrue(
+        str_contains((string)file_get_contents(dirname(__DIR__) . '/app/api/index.php'), 'OqlosConfigDsl::countConfigs($configStoreDir)'),
+        'api/index.php /healthz delegates configs_count to OqlosConfigDsl::countConfigs'
+    );
     $v2 = OqlosConfigDsl::saveConfig($tmpDir, 'oqllm', 'routing', "default_host = nvidia\n", null, 'admin:test@local', 'Update', 1);
     assertTrue($v2['version'] === 2, 'v2 version=2');
 
