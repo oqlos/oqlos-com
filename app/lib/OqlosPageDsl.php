@@ -117,6 +117,15 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free strict membership check of a section id
+     * against the declared SECTION_IDS constant.
+     */
+    public static function isKnownSectionId(string $sectionId): bool
+    {
+        return in_array($sectionId, self::SECTION_IDS, true);
+    }
+
+    /**
      * Pure, read-only lookup of a B2B package by id within a page DSL profile.
      *
      * Returns the first package whose id matches $id exactly, or null when
@@ -234,6 +243,28 @@ final class OqlosPageDsl
     public static function countEnabledPackages(array $profile): int
     {
         return count(self::enabledPackages($profile));
+    }
+
+    /**
+     * Pure, read-only count of all well-formed B2B packages (enabled or
+     * disabled) in a page DSL profile without mutating $profile.
+     *
+     * A package counts as well-formed when it is an array with a scalar "id".
+     * Missing or non-array "packages" members and malformed entries yield 0.
+     */
+    public static function countAllPackages(array $profile): int
+    {
+        $packages = $profile['packages'] ?? null;
+        if (!is_array($packages)) {
+            return 0;
+        }
+        $count = 0;
+        foreach ($packages as $package) {
+            if (is_array($package) && isset($package['id']) && is_scalar($package['id'])) {
+                $count++;
+            }
+        }
+        return $count;
     }
 
     /**

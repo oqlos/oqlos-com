@@ -1803,6 +1803,33 @@ PHP
         'front controller ?op=legal handler delegates allowlist check to OqlosPageDsl::isKnownLegalDocument($doc)'
     );
 
+    // PLF-076: OqlosPageDsl::isKnownSectionId
+    foreach (OqlosPageDsl::SECTION_IDS as $knownSection) {
+        assertTrue(OqlosPageDsl::isKnownSectionId($knownSection) === true, "isKnownSectionId accepts {$knownSection}");
+    }
+    assertTrue(OqlosPageDsl::isKnownSectionId('') === false, 'isKnownSectionId rejects empty string');
+    assertTrue(OqlosPageDsl::isKnownSectionId('unknown') === false, 'isKnownSectionId rejects unknown section');
+    assertTrue(OqlosPageDsl::isKnownSectionId('Offer') === false, 'isKnownSectionId is case-sensitive');
+    assertTrue(OqlosPageDsl::isKnownSectionId(' offer') === false, 'isKnownSectionId rejects leading whitespace');
+
+    // PLF-080: OqlosPageDsl::countAllPackages
+    $sampleProfile = [
+        'packages' => [
+            ['id' => 'pkg-a', 'enabled' => true],
+            ['id' => 'pkg-b', 'enabled' => false],
+            ['id' => 'pkg-c'],
+            ['id' => ['nested']],
+            ['enabled' => true],
+            'not-an-array',
+            ['id' => 42, 'enabled' => false],
+        ],
+    ];
+    $sampleCopy = $sampleProfile;
+    assertTrue(OqlosPageDsl::countAllPackages($sampleProfile) === 4, 'countAllPackages counts enabled and disabled well-formed packages');
+    assertTrue($sampleProfile === $sampleCopy, 'countAllPackages does not mutate profile');
+    assertTrue(OqlosPageDsl::countAllPackages([]) === 0, 'countAllPackages returns 0 when packages missing');
+    assertTrue(OqlosPageDsl::countAllPackages(['packages' => 'bad']) === 0, 'countAllPackages returns 0 when packages not array');
+
     echo "PASS oqlos-com DSL v2, B2B offer, admin API, legal pages, and HTTP endpoints\n";
 } finally {
     array_map('unlink', glob($sessDir . '/*') ?: []);
