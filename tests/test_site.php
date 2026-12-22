@@ -188,6 +188,25 @@ try {
     assertTrue($validated === $hasSnapshot, 'hasPackage never mutates the profile');
     assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig'), 'hasPackage is deterministic across repeated calls');
 
+    // 1a-bis-i. isKnownPackageId: pure strict membership check against enabledPackageIds()
+    assertTrue(is_bool(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig')), 'isKnownPackageId returns a bool');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig') === true, 'isKnownPackageId returns true for an enabled package id');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-lab-start') === true, 'isKnownPackageId returns true for the first default package id');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-enterprise-gxp') === true, 'isKnownPackageId returns true for the quote-only enterprise package id');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'unknown-package-id') === false, 'isKnownPackageId returns false for an unknown id');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, '') === false, 'isKnownPackageId returns false for a blank id');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, '   ') === false, 'isKnownPackageId returns false for a whitespace-only id');
+    assertTrue(OqlosPageDsl::isKnownPackageId([], 'oqlos-hardware-rig') === false, 'isKnownPackageId returns false for a profile without packages');
+    assertTrue(OqlosPageDsl::isKnownPackageId($findDisabledProfile, 'oqlos-lab-start') === false, 'isKnownPackageId returns false for a defined but disabled package');
+    assertTrue(OqlosPageDsl::isKnownPackageId($findDisabledProfile, 'oqlos-hardware-rig') === true, 'isKnownPackageId still matches the remaining enabled packages of a partly disabled profile');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'OQLOS-HARDWARE-RIG') === false, 'isKnownPackageId never case folds ids');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, ' oqlos-hardware-rig') === false, 'isKnownPackageId never trims ids');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig') === in_array('oqlos-hardware-rig', OqlosPageDsl::enabledPackageIds($validated), true), 'isKnownPackageId mirrors strict membership in enabledPackageIds');
+    $isKnownSnapshot = $validated;
+    OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig');
+    assertTrue($validated === $isKnownSnapshot, 'isKnownPackageId never mutates the profile');
+    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig') === OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig'), 'isKnownPackageId is deterministic across repeated calls');
+
     // 1a-bis-ii. isKnownLegalDocument: pure strict allowlist membership check against legalDocumentNames()
     assertTrue(is_bool(OqlosPageDsl::isKnownLegalDocument('privacy')), 'isKnownLegalDocument returns a bool');
     assertTrue(OqlosPageDsl::isKnownLegalDocument('dpa') === true, 'isKnownLegalDocument accepts the dpa document id');

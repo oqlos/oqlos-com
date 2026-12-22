@@ -256,6 +256,21 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free strict membership check of a package id
+     * against the enabled B2B packages of a page DSL profile.
+     *
+     * Delegates to enabledPackageIds() and returns true exactly when $id
+     * strictly equals one of the string ids yielded there; blank, unknown
+     * and case-variant ids as well as defined-but-disabled packages yield
+     * false. No trimming or case folding is applied and the profile is
+     * never mutated.
+     */
+    public static function isKnownPackageId(array $profile, string $id): bool
+    {
+        return in_array($id, self::enabledPackageIds($profile), true);
+    }
+
+    /**
      * Pure, side-effect-free parser for revision query parameters.
      *
      * Accepts only the canonical decimal form of a positive revision in
