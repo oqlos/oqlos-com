@@ -169,6 +169,26 @@ try {
     assertTrue($validated === $hasSnapshot, 'hasPackage never mutates the profile');
     assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig'), 'hasPackage is deterministic across repeated calls');
 
+    // 1a-bis-ii. isKnownLegalDocument: pure strict allowlist membership check against legalDocumentNames()
+    assertTrue(is_bool(OqlosPageDsl::isKnownLegalDocument('privacy')), 'isKnownLegalDocument returns a bool');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('dpa') === true, 'isKnownLegalDocument accepts the dpa document id');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('privacy') === true, 'isKnownLegalDocument accepts the privacy document id');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('sla') === true, 'isKnownLegalDocument accepts the sla document id');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('terms') === true, 'isKnownLegalDocument accepts the terms document id');
+    foreach (OqlosPageDsl::legalDocumentNames() as $legalDocName) {
+        assertTrue(OqlosPageDsl::isKnownLegalDocument($legalDocName) === true, "isKnownLegalDocument accepts every legalDocumentNames entry: {$legalDocName}");
+    }
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('Privacy') === false, 'isKnownLegalDocument rejects a capitalized Privacy');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('PRIVACY') === false, 'isKnownLegalDocument rejects an uppercase PRIVACY');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument(' privacy') === false, 'isKnownLegalDocument rejects a leading-space variant without trimming');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('privacy ') === false, 'isKnownLegalDocument rejects a trailing-space variant without trimming');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('privacy.html') === false, 'isKnownLegalDocument rejects a filename-style variant');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('legal/privacy') === false, 'isKnownLegalDocument rejects a path-style variant');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('gdpr') === false, 'isKnownLegalDocument rejects an unknown document id');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('') === false, 'isKnownLegalDocument rejects an empty string');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('0') === false, 'isKnownLegalDocument rejects a numeric string absent from the allowlist');
+    assertTrue(OqlosPageDsl::isKnownLegalDocument('privacy') === OqlosPageDsl::isKnownLegalDocument('privacy'), 'isKnownLegalDocument is deterministic across repeated calls');
+
     // 1a-ter. isValidTheme: pure strict 'dark'/'light' theme check without trimming or case folding
     assertTrue(is_bool(OqlosPageDsl::isValidTheme('dark')), 'isValidTheme returns a bool');
     assertTrue(OqlosPageDsl::isValidTheme('dark') === true, 'isValidTheme accepts the exact string dark');

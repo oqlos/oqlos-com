@@ -103,6 +103,20 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free strict membership check of a legal
+     * document identifier against the canonical allowlist.
+     *
+     * Returns true exactly when $doc strictly equals one of the names
+     * yielded by legalDocumentNames(); no trimming or case folding is
+     * applied, so 'Privacy', ' privacy', 'privacy.html' and '' all
+     * yield false. No state is read or mutated.
+     */
+    public static function isKnownLegalDocument(string $doc): bool
+    {
+        return in_array($doc, self::legalDocumentNames(), true);
+    }
+
+    /**
      * Pure, read-only lookup of a B2B package by id within a page DSL profile.
      *
      * Returns the first package whose id matches $id exactly, or null when
