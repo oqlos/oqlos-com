@@ -128,6 +128,27 @@ DSL;
         assertTrue($slugMsg === 'Nieprawidłowy identyfikator key.', 'validateSlug preserves 422 message for: ' . $badSlug);
     }
 
+    // 2e. Pure key validator: OqlosConfigDsl::isValidKey() delegates to isValidNamespace() without side effects
+    foreach (['routing', 'linux-host', 'workspaces', 'shares', 'a', 'k.s-1_x', str_repeat('k', 64)] as $validKey) {
+        assertTrue(OqlosConfigDsl::isValidKey($validKey), 'isValidKey accepts: ' . $validKey);
+    }
+    foreach (['', '  ', '-lead', '.dot', 'bad key', 'sla/sh', 'ns..x', str_repeat('k', 65)] as $invalidKey) {
+        assertTrue(!OqlosConfigDsl::isValidKey($invalidKey), 'isValidKey rejects: ' . $invalidKey);
+    }
+    foreach (['oqllm', ' HostGuard ', 'bad key'] as $probeKey) {
+        assertTrue(
+            OqlosConfigDsl::isValidKey($probeKey) === OqlosConfigDsl::isValidNamespace($probeKey),
+            'isValidKey mirrors isValidNamespace for: ' . $probeKey
+        );
+    }
+    $keyProbe = 'routing';
+    assertTrue(
+        OqlosConfigDsl::isValidKey($keyProbe)
+            && OqlosConfigDsl::isValidKey($keyProbe)
+            && $keyProbe === 'routing',
+        'isValidKey is pure and deterministic (repeated calls, input unchanged)'
+    );
+
     // 3. Atomic versioning, optimistic locking (409), history, rollback
     assertTrue(OqlosConfigDsl::hasConfig($tmpDir, 'oqllm', 'routing') === false, 'hasConfig returns false before save');
     assertTrue(OqlosConfigDsl::countConfigs($tmpDir) === 0, 'countConfigs returns 0 on empty store');

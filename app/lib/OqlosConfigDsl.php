@@ -45,6 +45,16 @@ final class OqlosConfigDsl
     }
 
     /**
+     * Pure, non-throwing config key syntax check; keys share the exact slug rules
+     * of isValidNamespace() (non-empty after trim+lowercase, slug-safe characters,
+     * max 64 chars, no '..'). Performs no I/O, mutates no state, and never throws.
+     */
+    public static function isValidKey(string $key): bool
+    {
+        return self::isValidNamespace($key);
+    }
+
+    /**
      * Pure detector for credential/token prefixes in arbitrary text.
      *
      * Recognizes vendor key prefixes (sk-or-v1-, sk-live-, sk-ant-, ghp_, gho_, ghs_,
