@@ -49,6 +49,28 @@ DSL;
     }
     assertTrue($secretRejected, 'raw secret must be rejected with 422');
 
+    // 2b. Pure secret-prefix detector: OqlosConfigDsl::hasSecretPattern() (no state mutation)
+    foreach ([
+        'sk-or-v1-abc123',
+        'api_key = "sk-live-short"',
+        'ghp_shorttoken',
+        'glpat-abc123',
+        'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9',
+        'sk-0123456789abcdef0123',
+    ] as $secretSample) {
+        assertTrue(OqlosConfigDsl::hasSecretPattern($secretSample), 'hasSecretPattern detects: ' . $secretSample);
+    }
+    foreach (['', 'default_host = minis', '[thresholds] swap_pct = 85', 'model = "qwen3.5:9b"'] as $cleanSample) {
+        assertTrue(!OqlosConfigDsl::hasSecretPattern($cleanSample), 'hasSecretPattern clean sample: ' . $cleanSample);
+    }
+    $probeText = 'api_key = sk-live-zz';
+    assertTrue(
+        OqlosConfigDsl::hasSecretPattern($probeText)
+            && OqlosConfigDsl::hasSecretPattern($probeText)
+            && $probeText === 'api_key = sk-live-zz',
+        'hasSecretPattern is pure and deterministic (repeated calls, input unchanged)'
+    );
+
     // 3. Atomic versioning, optimistic locking (409), history, rollback
     $v1 = OqlosConfigDsl::saveConfig($tmpDir, 'oqllm', 'routing', $dsl, null, 'admin:test@local', 'Initial');
     assertTrue($v1['version'] === 1, 'v1 version=1');

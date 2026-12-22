@@ -19,6 +19,7 @@ final class OqlosConfigDsl
     private const SLUG_RE = '/^[a-z0-9][a-z0-9._-]{0,63}$/';
     private const MAX_DSL_BYTES = 131072; // 128 KiB
     private const SECRET_VALUE_RE = '/(-----BEGIN [A-Z ]+PRIVATE KEY-----|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})/';
+    private const SECRET_PREFIX_RE = '/(sk-or-v1-|sk-live-|sk-ant-|ghp_|gho_|ghs_|github_pat_|glpat-|Bearer\s+[A-Za-z0-9._~+\/=-]{8,})/i';
 
     public static function validateSlug(string $value, string $field): string
     {
@@ -27,6 +28,24 @@ final class OqlosConfigDsl
             throw new RuntimeException("Nieprawidłowy identyfikator {$field}.", 422);
         }
         return $slug;
+    }
+
+    /**
+     * Pure detector for credential/token prefixes in arbitrary text.
+     *
+     * Recognizes vendor key prefixes (sk-or-v1-, sk-live-, sk-ant-, ghp_, gho_, ghs_,
+     * github_pat_, glpat-), embedded Bearer tokens, and full secret values covered by
+     * SECRET_VALUE_RE. Performs no I/O and mutates no state; safe to call repeatedly.
+     */
+    public static function hasSecretPattern(string $text): bool
+    {
+        if ($text === '') {
+            return false;
+        }
+        if (preg_match(self::SECRET_VALUE_RE, $text) === 1) {
+            return true;
+        }
+        return preg_match(self::SECRET_PREFIX_RE, $text) === 1;
     }
 
     /**
