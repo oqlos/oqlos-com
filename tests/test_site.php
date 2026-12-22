@@ -143,6 +143,25 @@ try {
         assertTrue($e->getCode() === 403 && $e->getMessage() === 'Nieprawidłowy kod autoryzacji.', 'handleCallback passes a well-formed matching state through the guard and fails later on the missing code with 403');
     }
 
+    // 0-allowlist. isAllowedEmail: pure shared allowlist gate backing the handleCallback 403 rejection
+    $allowCfg = [
+        'allowed_emails' => ['info@prototypowanie.pl', 'tom@sapletta.com'],
+        'admin_emails' => ['admin@oqlos.com'],
+    ];
+    assertTrue(is_bool(OqlosAuth::isAllowedEmail('tom@sapletta.com', $allowCfg)), 'isAllowedEmail returns a bool');
+    assertTrue(OqlosAuth::isAllowedEmail('TOM@SAPLETTA.COM', $allowCfg) === true, 'isAllowedEmail matches allowed_emails case-insensitively');
+    assertTrue(OqlosAuth::isAllowedEmail('  tom@sapletta.com  ', $allowCfg) === true, 'isAllowedEmail trims the checked email before comparing');
+    assertTrue(OqlosAuth::isAllowedEmail('admin@oqlos.com', $allowCfg) === true, 'isAllowedEmail also accepts admin_emails entries');
+    assertTrue(OqlosAuth::isAllowedEmail('tom@sapletta.com.evil.example', $allowCfg) === false, 'isAllowedEmail rejects lookalike addresses');
+    assertTrue(OqlosAuth::isAllowedEmail('nobody@example.com', $allowCfg) === false, 'isAllowedEmail rejects addresses outside every allowlist');
+    assertTrue(OqlosAuth::isAllowedEmail('', $allowCfg) === false, 'isAllowedEmail rejects an empty email');
+    assertTrue(OqlosAuth::isAllowedEmail('tom@sapletta.com', ['allowed_emails' => []]) === false, 'isAllowedEmail rejects everything when the allowlists are empty');
+    assertTrue(OqlosAuth::isAllowedEmail('tom@sapletta.com', $allowCfg) === OqlosAuth::isAllowedEmail('tom@sapletta.com', $allowCfg), 'isAllowedEmail is deterministic across repeated calls');
+    $authSource = (string)file_get_contents(dirname(__DIR__) . '/app/lib/OqlosAuth.php');
+    assertTrue(str_contains($authSource, '|| !self::isAllowedEmail($email, $cfg)) {'), 'handleCallback delegates the allowlist decision to isAllowedEmail');
+    assertTrue(!str_contains($authSource, "!in_array(\$email, \$cfg['allowed_emails'], true)"), 'handleCallback no longer inlines the allowed_emails in_array check');
+    assertTrue(str_contains($authSource, "throw new \\RuntimeException('Brak uprawnień administratora dla tego konta.', 403);"), 'handleCallback keeps the 403 rejection for accounts outside the allowlist');
+
     // 1. Default profile validation (v2 + B2B packages)
     $profile = OqlosPageDsl::defaultProfile();
     $validated = OqlosPageDsl::validate($profile);

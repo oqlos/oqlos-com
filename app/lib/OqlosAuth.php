@@ -282,7 +282,7 @@ final class OqlosAuth
                 || ($info['client_id'] ?? '') !== $cfg['client_id']
                 || ($info['email_verified'] ?? false) !== true
                 || $email === ''
-                || !in_array($email, $cfg['allowed_emails'], true)) {
+                || !self::isAllowedEmail($email, $cfg)) {
                 throw new \RuntimeException('Brak uprawnień administratora dla tego konta.', 403);
             }
             session_regenerate_id(true);
