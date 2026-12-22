@@ -172,6 +172,32 @@ try {
                         ],
                     ],
                 ],
+                '/api.php?op=devices/share' => [
+                    'post' => [
+                        'summary' => 'Grant explicit read-only cross-device or cross-account data share. Requires admin session and CSRF.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Share created and recorded in audit log.'],
+                            '400' => ['description' => 'Invalid devices, scopes, TTL or reason.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '404' => ['description' => 'Source or target device not found.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=devices/share/revoke' => [
+                    'post' => [
+                        'summary' => 'Revoke an active explicit device share with an audit reason. Requires admin session and CSRF.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Share revoked and recorded in audit log.'],
+                            '400' => ['description' => 'Invalid share_id or reason.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '404' => ['description' => 'Active share not found.'],
+                        ],
+                    ],
+                ],
             ],
             'components' => [
                 'securitySchemes' => [
@@ -334,6 +360,23 @@ try {
         $deviceId = (string)($body['device_id'] ?? '');
         $reason = (string)($body['reason'] ?? '');
         $res = OqlosDeviceTokens::revoke($privateDir, $deviceId, 'admin:' . $actor['email'], $reason, time());
+        $sendJson($res['status'], $res['payload']);
+    }
+
+    if ($op === 'devices/share') {
+        $sourceId = (string)($body['source_device_id'] ?? '');
+        $targetId = (string)($body['target_device_id'] ?? '');
+        $scopes = is_array($body['scopes'] ?? null) ? $body['scopes'] : [];
+        $reason = (string)($body['reason'] ?? '');
+        $days = isset($body['days']) ? (int)$body['days'] : 30;
+        $res = OqlosDeviceTokens::grantShare($privateDir, $sourceId, $targetId, $scopes, 'admin:' . $actor['email'], $reason, $days, time());
+        $sendJson($res['status'], $res['payload']);
+    }
+
+    if ($op === 'devices/share/revoke') {
+        $shareId = (string)($body['share_id'] ?? '');
+        $reason = (string)($body['reason'] ?? '');
+        $res = OqlosDeviceTokens::revokeShare($privateDir, $shareId, 'admin:' . $actor['email'], $reason, time());
         $sendJson($res['status'], $res['payload']);
     }
 

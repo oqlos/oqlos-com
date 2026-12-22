@@ -69,6 +69,10 @@ header('X-Robots-Tag: noindex, nofollow');
     .badge-revoked { color:var(--err); font-weight:700; }
     .badge-expired { color:#fbbf24; font-weight:700; }
     .empty-msg { color:var(--muted); font-size:0.82rem; padding:8px 0; }
+    .share-form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
+    .share-form input[type="text"], .share-form input[type="number"] { background:#090d16; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:6px 9px; font-size:0.8rem; }
+    .share-form label.chk { display:inline-flex; align-items:center; gap:4px; margin:0; text-transform:none; letter-spacing:0; color:var(--text); font-weight:500; font-size:0.8rem; }
+    .eff-line { font-size:0.75rem; line-height:1.45; }
     @media (max-width: 980px) { .studio { grid-template-columns:1fr; height:auto; } iframe { height:70vh; } }
   </style>
 </head>
@@ -137,6 +141,19 @@ header('X-Robots-Tag: noindex, nofollow');
         <div class="panel-card">
           <h2><span>Urządzenia i jawne uprawnienia (<code>1 device = 1 account</code>)</span></h2>
           <div id="devicesBox" class="empty-msg">Kliknij „Odśwież tabelę”, aby pobrać stan uprawnień.</div>
+        </div>
+        <div class="panel-card">
+          <h2><span>Jawne współdzielenia między urządzeniami (odczyt)</span></h2>
+          <form id="shareForm" class="share-form">
+            <input id="shareSource" type="text" placeholder="źródłowe device_id" required>
+            <input id="shareTarget" type="text" placeholder="docelowe device_id" required>
+            <label class="chk"><input type="checkbox" value="uribus.logs.read" checked> uribus.logs.read</label>
+            <label class="chk"><input type="checkbox" value="configs.read"> configs.read</label>
+            <input id="shareDays" type="number" min="1" max="90" value="30" style="width:68px" title="Dni ważności">
+            <input id="shareReason" type="text" placeholder="powód (3–240 znaków)" required style="min-width:190px">
+            <button class="btn btn-ok" type="submit">Udostępnij</button>
+          </form>
+          <div id="sharesBox" class="empty-msg">Brak aktywnych współdzieleń.</div>
         </div>
         <div class="panel-card">
           <h2><span>Historia zmian uprawnień (audyt)</span></h2>
@@ -259,6 +276,7 @@ header('X-Robots-Tag: noindex, nofollow');
 
     async function loadDevices() {
       const devicesBox = document.getElementById('devicesBox');
+      const sharesBox = document.getElementById('sharesBox');
       const auditBox = document.getElementById('auditBox');
       const data = await api('devices');
       const rows = data.devices || [];
@@ -269,7 +287,7 @@ header('X-Robots-Tag: noindex, nofollow');
         tbl.className = 'perms';
         const thead = document.createElement('thead');
         const htr = document.createElement('tr');
-        for (const h of ['Urządzenie', 'Konto (1:1)', 'Klient', 'Uprawnienia (scopes)', 'Status', 'Prefiks', 'Powód / wygasanie', 'Akcja']) {
+        for (const h of ['Urządzenie', 'Konto (1:1)', 'Klient', 'Własne scopes', 'Efektywny dostęp (co widzi)', 'Status', 'Prefiks', 'Powód / wygasanie', 'Akcja']) {
           htr.appendChild(cell('th', h));
         }
         thead.appendChild(htr);
@@ -281,6 +299,19 @@ header('X-Robots-Tag: noindex, nofollow');
           tr.appendChild(cell('td', row.owner_email || ''));
           tr.appendChild(cell('td', row.client_id || ''));
           tr.appendChild(cell('td', (row.scopes || []).join(', ')));
+          const effTd = document.createElement('td');
+          const effList = row.effective_access || [];
+          if (effList.length === 0) {
+            effTd.textContent = 'brak';
+          } else {
+            for (const eff of effList) {
+              const label = eff.source === 'self'
+                ? 'własne: ' + (eff.scopes || []).join(', ')
+                : 'od ' + eff.device_id + ' (' + eff.owner_email + (eff.cross_account ? ', inne konto' : '') + '): ' + (eff.scopes || []).join(', ');
+              effTd.appendChild(cell('div', label, 'eff-line'));
+            }
+          }
+          tr.appendChild(effTd);
           const st = String(row.status || '');
           const cls = st === 'active' ? 'badge-active' : (st === 'revoked' ? 'badge-revoked' : 'badge-expired');
           tr.appendChild(cell('td', st, cls));
@@ -310,6 +341,54 @@ header('X-Robots-Tag: noindex, nofollow');
         tbl.appendChild(tbody);
         devicesBox.replaceChildren(tbl);
       }
+      const shareRows = data.shares || [];
+      if (shareRows.length === 0) {
+        sharesBox.replaceChildren(cell('div', 'Brak współdzieleń między urządzeniami.', 'empty-msg'));
+      } else {
+        const tbl = document.createElement('table');
+        tbl.className = 'perms';
+        const thead = document.createElement('thead');
+        const htr = document.createElement('tr');
+        for (const h of ['ID', 'Źródło', 'Odbiorca', 'Zakres', 'Scopes', 'Status', 'Powód / wygasanie', 'Akcja']) {
+          htr.appendChild(cell('th', h));
+        }
+        thead.appendChild(htr);
+        tbl.appendChild(thead);
+        const tbody = document.createElement('tbody');
+        for (const sh of shareRows) {
+          const tr = document.createElement('tr');
+          tr.appendChild(cell('td', sh.share_id || ''));
+          tr.appendChild(cell('td', (sh.source_device_id || '') + ' (' + (sh.source_owner_email || '') + ')'));
+          tr.appendChild(cell('td', (sh.target_device_id || '') + ' (' + (sh.target_owner_email || '') + ')'));
+          tr.appendChild(cell('td', sh.cross_account ? 'inne konto' : 'to samo konto'));
+          tr.appendChild(cell('td', (sh.scopes || []).join(', ')));
+          const st = String(sh.status || '');
+          const cls = st === 'active' ? 'badge-active' : (st === 'revoked' ? 'badge-revoked' : 'badge-expired');
+          tr.appendChild(cell('td', st, cls));
+          tr.appendChild(cell('td', (sh.reason || '') + (sh.expires_at_iso ? ' · do ' + sh.expires_at_iso : '')));
+          const actTd = document.createElement('td');
+          if (st === 'active') {
+            const btn = cell('button', 'Cofnij', 'btn btn-danger');
+            btn.type = 'button';
+            btn.onclick = async () => {
+              const reason = window.prompt('Podaj jawny powód cofnięcia współdzielenia (3–240 znaków):', '');
+              if (reason === null) return;
+              try {
+                await api('devices/share/revoke', 'POST', { share_id: sh.share_id, reason: reason.trim() });
+                setStatus('Cofnięto współdzielenie ' + sh.share_id, 'ok');
+                await loadDevices();
+              } catch (e) { setStatus(e.message, 'err'); }
+            };
+            actTd.appendChild(btn);
+          } else {
+            actTd.textContent = sh.revoke_reason || '—';
+          }
+          tr.appendChild(actTd);
+          tbody.appendChild(tr);
+        }
+        tbl.appendChild(tbody);
+        sharesBox.replaceChildren(tbl);
+      }
       const audit = data.audit || [];
       if (audit.length === 0) {
         auditBox.replaceChildren(cell('div', 'Brak wpisów audytu.', 'empty-msg'));
@@ -318,7 +397,7 @@ header('X-Robots-Tag: noindex, nofollow');
         tbl.className = 'perms';
         const thead = document.createElement('thead');
         const htr = document.createElement('tr');
-        for (const h of ['Czas (UTC)', 'Akcja', 'Aktor', 'Urządzenie', 'Konto', 'Scopes', 'Powód']) {
+        for (const h of ['Czas (UTC)', 'Akcja', 'Aktor', 'Urządzenie', 'Źródło', 'Konto', 'Scopes', 'Powód']) {
           htr.appendChild(cell('th', h));
         }
         thead.appendChild(htr);
@@ -330,6 +409,7 @@ header('X-Robots-Tag: noindex, nofollow');
           tr.appendChild(cell('td', ev.action || ''));
           tr.appendChild(cell('td', ev.actor || ''));
           tr.appendChild(cell('td', ev.device_id || ''));
+          tr.appendChild(cell('td', ev.source_device_id || '—'));
           tr.appendChild(cell('td', ev.owner_email || ''));
           tr.appendChild(cell('td', (ev.scopes || []).join(', ')));
           tr.appendChild(cell('td', ev.reason || ''));
@@ -339,6 +419,23 @@ header('X-Robots-Tag: noindex, nofollow');
         auditBox.replaceChildren(tbl);
       }
     }
+
+    document.getElementById('shareForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const scopes = [...e.target.querySelectorAll('input[type="checkbox"]:checked')].map(c => c.value);
+      try {
+        const res = await api('devices/share', 'POST', {
+          source_device_id: document.getElementById('shareSource').value.trim(),
+          target_device_id: document.getElementById('shareTarget').value.trim(),
+          scopes,
+          days: Number(document.getElementById('shareDays').value || 30),
+          reason: document.getElementById('shareReason').value.trim(),
+        });
+        setStatus('Utworzono współdzielenie ' + res.share_id, 'ok');
+        document.getElementById('shareReason').value = '';
+        await loadDevices();
+      } catch (err) { setStatus(err.message, 'err'); }
+    });
 
     function showTab(mode) {
       const dev = mode === 'devices';

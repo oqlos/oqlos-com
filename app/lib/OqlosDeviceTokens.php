@@ -16,9 +16,11 @@ final class OqlosDeviceTokens
     public const FILE = 'device-tokens.json';
     public const AUDIT_FILE = 'device-tokens-audit.jsonl';
     public const ALLOWED_SCOPES = ['uribus.logs.write', 'uribus.logs.read', 'configs.read'];
+    public const SHARE_SCOPES = ['uribus.logs.read', 'configs.read'];
     private const TOKEN_RE = '/^oqd_[A-Za-z0-9_-]{43}$/';
     private const PA_TOKEN_RE = '/^pa_at_[A-Za-z0-9_-]{16,128}$/';
     private const DEVICE_RE = '/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/';
+    private const SHARE_RE = '/^shr_[a-f0-9]{12}$/';
 
     public static function isDeviceToken(string $authHeader): bool
     {
@@ -161,7 +163,8 @@ final class OqlosDeviceTokens
                 'revoked_by' => null,
                 'revoke_reason' => null,
             ];
-            self::saveFile($privateDir, ['tokens' => $tokens]);
+            $shares = is_array($data['shares'] ?? null) ? $data['shares'] : [];
+            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares]);
             self::appendAudit($privateDir, [
                 'at' => $now,
                 'at_iso' => gmdate('c', $now),
@@ -220,27 +223,83 @@ final class OqlosDeviceTokens
         return null;
     }
 
-    /** @return array{devices:list<array>,audit:list<array>} */
+    /** @return array{devices:list<array>,shares:list<array>,audit:list<array>} */
     public static function listTable(string $privateDir, int $now = 0): array
     {
         $now = $now > 0 ? $now : time();
         $data = self::loadFile($privateDir);
+        $rawShares = is_array($data['shares'] ?? null) ? $data['shares'] : [];
+        $activeSharesByTarget = [];
+        $shares = [];
+        foreach (array_reverse($rawShares) as $sh) {
+            if (!is_array($sh)) {
+                continue;
+            }
+            $sStatus = ($sh['revoked_at'] ?? null) !== null
+                ? 'revoked'
+                : (((int)($sh['expires_at'] ?? 0) <= $now) ? 'expired' : 'active');
+            $entry = [
+                'share_id' => (string)($sh['share_id'] ?? ''),
+                'source_device_id' => (string)($sh['source_device_id'] ?? ''),
+                'source_owner_email' => (string)($sh['source_owner_email'] ?? ''),
+                'target_device_id' => (string)($sh['target_device_id'] ?? ''),
+                'target_owner_email' => (string)($sh['target_owner_email'] ?? ''),
+                'cross_account' => strtolower((string)($sh['source_owner_email'] ?? '')) !== strtolower((string)($sh['target_owner_email'] ?? '')),
+                'scopes' => array_values(array_map('strval', (array)($sh['scopes'] ?? []))),
+                'status' => $sStatus,
+                'granted_by' => (string)($sh['granted_by'] ?? ''),
+                'reason' => (string)($sh['reason'] ?? ''),
+                'created_at_iso' => !empty($sh['created_at']) ? gmdate('c', (int)$sh['created_at']) : null,
+                'expires_at_iso' => !empty($sh['expires_at']) ? gmdate('c', (int)$sh['expires_at']) : null,
+                'revoked_at_iso' => !empty($sh['revoked_at']) ? gmdate('c', (int)$sh['revoked_at']) : null,
+                'revoked_by' => $sh['revoked_by'] ?? null,
+                'revoke_reason' => $sh['revoke_reason'] ?? null,
+            ];
+            $shares[] = $entry;
+            if ($sStatus === 'active') {
+                $activeSharesByTarget[$entry['target_device_id']][] = [
+                    'source' => 'share',
+                    'share_id' => $entry['share_id'],
+                    'device_id' => $entry['source_device_id'],
+                    'owner_email' => $entry['source_owner_email'],
+                    'cross_account' => $entry['cross_account'],
+                    'scopes' => $entry['scopes'],
+                ];
+            }
+        }
         $devices = [];
         foreach (array_reverse(is_array($data['tokens'] ?? null) ? $data['tokens'] : []) as $row) {
             if (!is_array($row)) {
                 continue;
             }
+            $devId = (string)($row['device_id'] ?? '');
+            $ownerEmail = (string)($row['owner_email'] ?? '');
+            $scopes = array_values(array_map('strval', (array)($row['scopes'] ?? [])));
             $status = ($row['revoked_at'] ?? null) !== null
                 ? 'revoked'
                 : (((int)($row['expires_at'] ?? 0) <= $now) ? 'expired' : 'active');
+            $effective = [];
+            if ($status === 'active') {
+                $effective[] = [
+                    'source' => 'self',
+                    'device_id' => $devId,
+                    'owner_email' => $ownerEmail,
+                    'cross_account' => false,
+                    'scopes' => $scopes,
+                ];
+                foreach ($activeSharesByTarget[$devId] ?? [] as $sharedAccess) {
+                    $effective[] = $sharedAccess;
+                }
+            }
             $devices[] = [
                 'prefix' => (string)($row['prefix'] ?? ''),
-                'device_id' => (string)($row['device_id'] ?? ''),
-                'owner_email' => (string)($row['owner_email'] ?? ''),
+                'device_id' => $devId,
+                'owner_email' => $ownerEmail,
                 'client_id' => (string)($row['client_id'] ?? ''),
-                'scopes' => array_values(array_map('strval', (array)($row['scopes'] ?? []))),
+                'scopes' => $scopes,
                 'status' => $status,
                 'reason' => (string)($row['reason'] ?? ''),
+                'effective_access' => $effective,
                 'created_at_iso' => !empty($row['created_at']) ? gmdate('c', (int)$row['created_at']) : null,
                 'expires_at_iso' => !empty($row['expires_at']) ? gmdate('c', (int)$row['expires_at']) : null,
                 'revoked_at_iso' => !empty($row['revoked_at']) ? gmdate('c', (int)$row['revoked_at']) : null,
@@ -259,7 +318,224 @@ final class OqlosDeviceTokens
                 }
             }
         }
-        return ['devices' => $devices, 'audit' => $audit];
+        return ['devices' => $devices, 'shares' => $shares, 'audit' => $audit];
+    }
+
+    /**
+     * Grant explicit read-only access from source_device_id's data to target_device_id.
+     * Both devices must exist; same-account and cross-account shares are recorded explicitly.
+     *
+     * @return array{ok:bool,status:int,payload:array}
+     */
+    public static function grantShare(
+        string $privateDir,
+        string $sourceDeviceId,
+        string $targetDeviceId,
+        array $rawScopes,
+        string $actor,
+        string $reasonRaw,
+        int $days = 30,
+        int $now = 0
+    ): array {
+        $now = $now > 0 ? $now : time();
+        $sourceId = trim($sourceDeviceId);
+        $targetId = trim($targetDeviceId);
+        if (preg_match(self::DEVICE_RE, $sourceId) !== 1 || preg_match(self::DEVICE_RE, $targetId) !== 1) {
+            return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Podaj poprawne source_device_id i target_device_id.']];
+        }
+        if ($sourceId === $targetId) {
+            return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Nie można współdzielić urządzenia samego ze sobą.']];
+        }
+        if ($rawScopes === []) {
+            return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Podaj jawną listę scopes do współdzielenia (bez * i all).']];
+        }
+        $scopes = [];
+        foreach ($rawScopes as $sc) {
+            if (!is_string($sc)) {
+                return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Każdy scope musi być tekstem.']];
+            }
+            $s = strtolower(trim($sc));
+            if ($s === '*' || str_contains($s, '*') || in_array($s, ['all', 'any'], true)) {
+                return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Uprawnienia ogólne (*, all, any) są zabronione.']];
+            }
+            if (!in_array($s, self::SHARE_SCOPES, true)) {
+                return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Dozwolone współdzielone scopes: ' . implode(', ', self::SHARE_SCOPES)]];
+            }
+            $scopes[] = $s;
+        }
+        $scopes = array_values(array_unique($scopes));
+        $reason = trim((string)(preg_replace('/[\x00-\x1f\x7f]+/', ' ', $reasonRaw) ?? ''));
+        if (mb_strlen($reason, 'UTF-8') < 3 || mb_strlen($reason, 'UTF-8') > 240) {
+            return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Podaj jawny powód współdzielenia (3–240 znaków).']];
+        }
+        if ($days < 1 || $days > 90) {
+            return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Ważność współdzielenia musi mieścić się w przedziale 1–90 dni.']];
+        }
+        $lock = @fopen(rtrim($privateDir, '/') . '/.device-tokens.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            return ['ok' => false, 'status' => 500, 'payload' => ['ok' => false, 'error' => 'Nie udało się zablokować rejestru urządzeń.']];
+        }
+        try {
+            $data = self::loadFile($privateDir);
+            $tokens = is_array($data['tokens'] ?? null) ? $data['tokens'] : [];
+            $shares = is_array($data['shares'] ?? null) ? $data['shares'] : [];
+            $sourceOwner = null;
+            $targetOwner = null;
+            foreach ($tokens as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                if (($row['device_id'] ?? '') === $sourceId) {
+                    $sourceOwner = (string)($row['owner_email'] ?? '');
+                }
+                if (($row['device_id'] ?? '') === $targetId) {
+                    $targetOwner = (string)($row['owner_email'] ?? '');
+                }
+            }
+            if ($sourceOwner === null || $targetOwner === null) {
+                return ['ok' => false, 'status' => 404, 'payload' => ['ok' => false, 'error' => 'Nie znaleziono urządzenia źródłowego lub docelowego.']];
+            }
+            $shareId = 'shr_' . bin2hex(random_bytes(6));
+            $expiresAt = $now + $days * 86400;
+            $crossAccount = strtolower($sourceOwner) !== strtolower($targetOwner);
+            $shares[] = [
+                'share_id' => $shareId,
+                'source_device_id' => $sourceId,
+                'source_owner_email' => $sourceOwner,
+                'target_device_id' => $targetId,
+                'target_owner_email' => $targetOwner,
+                'scopes' => $scopes,
+                'granted_by' => $actor,
+                'reason' => $reason,
+                'created_at' => $now,
+                'expires_at' => $expiresAt,
+                'revoked_at' => null,
+                'revoked_by' => null,
+                'revoke_reason' => null,
+            ];
+            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares]);
+            self::appendAudit($privateDir, [
+                'at' => $now,
+                'at_iso' => gmdate('c', $now),
+                'actor' => $actor,
+                'action' => 'device.share_grant',
+                'share_id' => $shareId,
+                'device_id' => $targetId,
+                'source_device_id' => $sourceId,
+                'owner_email' => $targetOwner,
+                'source_owner_email' => $sourceOwner,
+                'cross_account' => $crossAccount,
+                'scopes' => $scopes,
+                'expires_at_iso' => gmdate('c', $expiresAt),
+                'reason' => $reason,
+            ]);
+            return ['ok' => true, 'status' => 200, 'payload' => [
+                'ok' => true,
+                'share_id' => $shareId,
+                'source_device_id' => $sourceId,
+                'source_owner_email' => $sourceOwner,
+                'target_device_id' => $targetId,
+                'target_owner_email' => $targetOwner,
+                'cross_account' => $crossAccount,
+                'scopes' => $scopes,
+                'expires_at_iso' => gmdate('c', $expiresAt),
+            ]];
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /** @return array{ok:bool,status:int,payload:array} */
+    public static function revokeShare(string $privateDir, string $shareId, string $actor, string $reasonRaw, int $now = 0): array
+    {
+        $now = $now > 0 ? $now : time();
+        $sid = trim($shareId);
+        if (preg_match(self::SHARE_RE, $sid) !== 1) {
+            return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Nieprawidłowy share_id.']];
+        }
+        $reason = trim((string)(preg_replace('/[\x00-\x1f\x7f]+/', ' ', $reasonRaw) ?? ''));
+        if (mb_strlen($reason, 'UTF-8') < 3 || mb_strlen($reason, 'UTF-8') > 240) {
+            return ['ok' => false, 'status' => 400, 'payload' => ['ok' => false, 'error' => 'Podaj jawny powód cofnięcia (3–240 znaków).']];
+        }
+        $lock = @fopen(rtrim($privateDir, '/') . '/.device-tokens.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            return ['ok' => false, 'status' => 500, 'payload' => ['ok' => false, 'error' => 'Nie udało się zablokować rejestru urządzeń.']];
+        }
+        try {
+            $data = self::loadFile($privateDir);
+            $tokens = is_array($data['tokens'] ?? null) ? $data['tokens'] : [];
+            $shares = is_array($data['shares'] ?? null) ? $data['shares'] : [];
+            $found = false;
+            foreach ($shares as &$sh) {
+                if (is_array($sh) && ($sh['share_id'] ?? '') === $sid && ($sh['revoked_at'] ?? null) === null) {
+                    $sh['revoked_at'] = $now;
+                    $sh['revoked_by'] = $actor;
+                    $sh['revoke_reason'] = $reason;
+                    $found = true;
+                    self::appendAudit($privateDir, [
+                        'at' => $now,
+                        'at_iso' => gmdate('c', $now),
+                        'actor' => $actor,
+                        'action' => 'device.share_revoke',
+                        'share_id' => $sid,
+                        'device_id' => (string)($sh['target_device_id'] ?? ''),
+                        'source_device_id' => (string)($sh['source_device_id'] ?? ''),
+                        'owner_email' => (string)($sh['target_owner_email'] ?? ''),
+                        'source_owner_email' => (string)($sh['source_owner_email'] ?? ''),
+                        'scopes' => array_values(array_map('strval', (array)($sh['scopes'] ?? []))),
+                        'reason' => $reason,
+                    ]);
+                    break;
+                }
+            }
+            unset($sh);
+            if (!$found) {
+                return ['ok' => false, 'status' => 404, 'payload' => ['ok' => false, 'error' => 'Brak aktywnego współdzielenia o tym identyfikatorze.']];
+            }
+            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares]);
+            return ['ok' => true, 'status' => 200, 'payload' => ['ok' => true, 'share_id' => $sid]];
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /** Check whether actorDeviceId currently has active access to dataDeviceId under scope. */
+    public static function canAccessDevice(string $privateDir, string $actorDeviceId, string $dataDeviceId, string $scope, int $now = 0): bool
+    {
+        $now = $now > 0 ? $now : time();
+        $data = self::loadFile($privateDir);
+        $actorActive = false;
+        foreach (is_array($data['tokens'] ?? null) ? $data['tokens'] : [] as $row) {
+            if (!is_array($row) || ($row['device_id'] ?? '') !== $actorDeviceId) {
+                continue;
+            }
+            if (($row['revoked_at'] ?? null) !== null || !is_int($row['expires_at'] ?? null) || $row['expires_at'] <= $now) {
+                continue;
+            }
+            $actorActive = true;
+            if ($actorDeviceId === $dataDeviceId && in_array($scope, (array)($row['scopes'] ?? []), true)) {
+                return true;
+            }
+        }
+        if (!$actorActive || $actorDeviceId === $dataDeviceId) {
+            return false;
+        }
+        foreach (is_array($data['shares'] ?? null) ? $data['shares'] : [] as $sh) {
+            if (!is_array($sh)) {
+                continue;
+            }
+            if (($sh['revoked_at'] ?? null) !== null || !is_int($sh['expires_at'] ?? null) || $sh['expires_at'] <= $now) {
+                continue;
+            }
+            if (($sh['target_device_id'] ?? '') === $actorDeviceId
+                && ($sh['source_device_id'] ?? '') === $dataDeviceId
+                && in_array($scope, (array)($sh['scopes'] ?? []), true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** @return array{ok:bool,status:int,payload:array} */
@@ -305,7 +581,8 @@ final class OqlosDeviceTokens
             if ($revokedCount === 0) {
                 return ['ok' => false, 'status' => 404, 'payload' => ['ok' => false, 'error' => 'Brak aktywnych tokenów dla tego urządzenia.']];
             }
-            self::saveFile($privateDir, ['tokens' => $tokens]);
+            $shares = is_array($data['shares'] ?? null) ? $data['shares'] : [];
+            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares]);
             return ['ok' => true, 'status' => 200, 'payload' => ['ok' => true, 'device_id' => $deviceId, 'revoked_count' => $revokedCount]];
         } finally {
             flock($lock, LOCK_UN);
@@ -317,7 +594,16 @@ final class OqlosDeviceTokens
     {
         $file = rtrim($privateDir, '/') . '/' . self::FILE;
         $data = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
-        return is_array($data) ? $data : ['tokens' => []];
+        if (!is_array($data)) {
+            return ['tokens' => [], 'shares' => []];
+        }
+        if (!is_array($data['tokens'] ?? null)) {
+            $data['tokens'] = [];
+        }
+        if (!is_array($data['shares'] ?? null)) {
+            $data['shares'] = [];
+        }
+        return $data;
     }
 
     private static function saveFile(string $privateDir, array $payload): void

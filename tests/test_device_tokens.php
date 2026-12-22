@@ -101,7 +101,45 @@ try {
         proc_close($proc);
     }
 
-    // 9. Admin API exposes OpenAPI docs and fails closed on unauthenticated device operations
+    // 9. Explicit cross-device / cross-account read-only sharing + effective access + persistence
+    $srcOk = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+        'sub' => 'pa_src', 'email' => 'tom@sapletta.com', 'client_id' => 'cotutorial-cli',
+    ], ['device_id' => 'rig-main-01', 'scopes' => ['uribus.logs.read', 'configs.read'], 'days' => 30, 'reason' => 'Urządzenie właściciela'], [], $now + 40);
+    $dstOk = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+        'sub' => 'pa_dst', 'email' => 'agent@subactor.com', 'client_id' => 'cotutorial-cli',
+    ], ['device_id' => 'esp32-agent-02', 'scopes' => ['uribus.logs.write'], 'days' => 30, 'reason' => 'Urządzenie agenta'], [], $now + 41);
+    assertTrue($srcOk['ok'] && $dstOk['ok'], 'Expected both devices enrolled');
+
+    // Reject self-share, wildcard/write share, unknown device
+    assertTrue(!OqlosDeviceTokens::grantShare($tmp, 'rig-main-01', 'rig-main-01', ['uribus.logs.read'], 'admin:tom@sapletta.com', 'self test', 7, $now + 42)['ok'], 'Expected self-share rejected');
+    assertTrue(!OqlosDeviceTokens::grantShare($tmp, 'rig-main-01', 'esp32-agent-02', ['*'], 'admin:tom@sapletta.com', 'wild test', 7, $now + 42)['ok'], 'Expected wildcard share rejected');
+    assertTrue(!OqlosDeviceTokens::grantShare($tmp, 'rig-main-01', 'esp32-agent-02', ['uribus.logs.write'], 'admin:tom@sapletta.com', 'write test', 7, $now + 42)['ok'], 'Expected write share rejected');
+    assertTrue(!OqlosDeviceTokens::grantShare($tmp, 'missing-01', 'esp32-agent-02', ['uribus.logs.read'], 'admin:tom@sapletta.com', 'missing test', 7, $now + 42)['ok'], 'Expected unknown device rejected');
+
+    assertTrue(!OqlosDeviceTokens::canAccessDevice($tmp, 'esp32-agent-02', 'rig-main-01', 'uribus.logs.read', $now + 42), 'No implicit cross-account access');
+    $sh = OqlosDeviceTokens::grantShare($tmp, 'rig-main-01', 'esp32-agent-02', ['uribus.logs.read'], 'admin:tom@sapletta.com', 'Podglad logow diagnostycznych', 14, $now + 45);
+    assertTrue($sh['ok'] && $sh['payload']['cross_account'] === true, 'Expected cross-account share created');
+    $shareId = (string)$sh['payload']['share_id'];
+    assertTrue(OqlosDeviceTokens::canAccessDevice($tmp, 'esp32-agent-02', 'rig-main-01', 'uribus.logs.read', $now + 50), 'Expected explicit read share active');
+    assertTrue(!OqlosDeviceTokens::canAccessDevice($tmp, 'esp32-agent-02', 'rig-main-01', 'configs.read', $now + 50), 'Unshared scope must stay denied');
+
+    // Enrolling another device preserves shares
+    $thirdOk = OqlosDeviceTokens::enrollFromIdentity($tmp, [
+        'sub' => 'pa_src', 'email' => 'tom@sapletta.com', 'client_id' => 'cotutorial-cli',
+    ], ['device_id' => 'laptop-03', 'scopes' => ['configs.read'], 'days' => 14, 'reason' => 'Laptop test'], [], $now + 52);
+    assertTrue($thirdOk['ok'], 'Third device enroll failed');
+    $tblShare = OqlosDeviceTokens::listTable($tmp, $now + 55);
+    assertTrue(count($tblShare['shares']) === 1 && $tblShare['shares'][0]['status'] === 'active', 'Share must survive enroll');
+    $agentRow = array_values(array_filter($tblShare['devices'], static fn($r) => $r['device_id'] === 'esp32-agent-02'))[0];
+    assertTrue(count($agentRow['effective_access']) === 2 && $agentRow['effective_access'][1]['cross_account'] === true, 'Expected effective_access with cross-account share');
+
+    $shRev = OqlosDeviceTokens::revokeShare($tmp, $shareId, 'admin:tom@sapletta.com', 'Koniec diagnostyki', $now + 60);
+    assertTrue($shRev['ok'], 'Share revoke failed');
+    assertTrue(!OqlosDeviceTokens::canAccessDevice($tmp, 'esp32-agent-02', 'rig-main-01', 'uribus.logs.read', $now + 65), 'Revoked share must fail');
+    $auditActions = array_column(OqlosDeviceTokens::listTable($tmp, $now + 65)['audit'], 'action');
+    assertTrue(in_array('device.share_grant', $auditActions, true) && in_array('device.share_revoke', $auditActions, true), 'Missing share audit events');
+
+    // 10. Admin API exposes OpenAPI docs and fails closed on unauthenticated device operations
     $adminPortSock = stream_socket_server('tcp://127.0.0.1:0');
     $adminPort = (int)substr((string)strrchr((string)stream_socket_get_name($adminPortSock, false), ':'), 1);
     fclose($adminPortSock);
@@ -117,9 +155,11 @@ try {
         for ($i = 0; $i < 60 && $adminReq('GET', '/api.php?op=healthz')[0] !== 200; $i++) usleep(50000);
         [$oaSt, $oaRaw] = $adminReq('GET', '/api.php?op=openapi');
         $oa = json_decode($oaRaw, true);
-        assertTrue($oaSt === 200 && isset($oa['paths']['/api.php?op=devices'], $oa['paths']['/api.php?op=devices/revoke']), 'Admin OpenAPI missing device paths');
+        assertTrue($oaSt === 200 && isset($oa['paths']['/api.php?op=devices'], $oa['paths']['/api.php?op=devices/revoke'], $oa['paths']['/api.php?op=devices/share'], $oa['paths']['/api.php?op=devices/share/revoke']), 'Admin OpenAPI missing device paths');
         assertTrue($adminReq('GET', '/api.php?op=devices')[0] === 401, 'Expected 401 on unauth admin devices');
         assertTrue($adminReq('POST', '/api.php?op=devices/revoke', '{}')[0] === 401, 'Expected 401 on unauth admin devices/revoke');
+        assertTrue($adminReq('POST', '/api.php?op=devices/share', '{}')[0] === 401, 'Expected 401 on unauth admin devices/share');
+        assertTrue($adminReq('POST', '/api.php?op=devices/share/revoke', '{}')[0] === 401, 'Expected 401 on unauth admin devices/share/revoke');
     } finally {
         proc_terminate($adminProc);
         proc_close($adminProc);
