@@ -31,7 +31,7 @@ verify_auth_dns() {
 }
 
 echo "=== 1. Ensuring Plesk directories exist ==="
-ssh -o BatchMode=yes "${PLESK_HOST}" "mkdir -p ${APP_LIB_DIR} ${APP_SSOT_DIR} ${HTTPDOCS_DIR}/legal ${ADMIN_DIR} ${API_DIR} ${PRIVATE_DIR}/configs ${PRIVATE_DIR}/uribus-logs && chown -R ${USER_OWNER} ${PRIVATE_DIR} && chmod 700 ${PRIVATE_DIR} ${PRIVATE_DIR}/configs ${PRIVATE_DIR}/uribus-logs"
+ssh -o BatchMode=yes "${PLESK_HOST}" "mkdir -p ${APP_LIB_DIR} ${APP_SSOT_DIR} ${HTTPDOCS_DIR}/legal ${ADMIN_DIR} ${API_DIR} ${PRIVATE_DIR}/configs ${PRIVATE_DIR}/uribus-logs ${PRIVATE_DIR}/data && chown -R ${USER_OWNER} ${PRIVATE_DIR} && chmod 700 ${PRIVATE_DIR} ${PRIVATE_DIR}/configs ${PRIVATE_DIR}/uribus-logs ${PRIVATE_DIR}/data"
 
 echo "=== 2. Syncing DSLLM page, config & auth libraries + SSOT -> ${APP_LIB_DIR}/ ==="
 rsync "${RSYNC_OPTS[@]}" "${ROOT_DIR}/app/lib/" "${PLESK_HOST}:${APP_LIB_DIR}/"
@@ -60,6 +60,7 @@ ssh -o BatchMode=yes "${PLESK_HOST}" "
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosConfigDsl.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosUribusLogs.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosReadTokens.php
+  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosDataStore.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosRenderer.php
   \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosAuth.php
   \"\${PHP_BIN}\" -l ${HTTPDOCS_DIR}/index.php
