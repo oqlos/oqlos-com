@@ -7,6 +7,7 @@ declare(strict_types=1);
  *
  * Endpoints:
  *   GET  /healthz
+ *   GET  /openapi.json
  *   GET  /v1/configs
  *   GET  /v1/configs/{namespace}/{key}
  *   GET  /v1/configs/{namespace}/{key}/view
@@ -60,6 +61,35 @@ try {
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     $path = parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
     $path = rtrim($path, '/') ?: '/';
+
+    if ($method === 'GET' && ($path === '/openapi.json' || ($path === '/' && ($_GET['op'] ?? '') === 'openapi'))) {
+        $sendJson(200, [
+            'openapi' => '3.1.0',
+            'info' => [
+                'title' => 'api.oqlos.com — OqlOS DSL Config Store API',
+                'version' => '1.0.0',
+                'description' => 'Multi-namespace versioned DSL configuration store and HTML view renderer for OqlOS.',
+            ],
+            'servers' => [['url' => 'https://api.oqlos.com']],
+            'paths' => [
+                '/healthz' => ['get' => ['summary' => 'Public health probe and config count']],
+                '/openapi.json' => ['get' => ['summary' => 'Public OpenAPI 3.1.0 specification']],
+                '/v1/configs' => ['get' => ['summary' => 'List stored namespace/key configurations', 'security' => [['bearerAuth' => []]]]],
+                '/v1/configs/{namespace}/{key}' => [
+                    'get' => ['summary' => 'Read current or historical DSL config with ETag', 'security' => [['bearerAuth' => []]]],
+                    'put' => ['summary' => 'Save versioned DSL config with If-Match optimistic lock', 'security' => [['bearerAuth' => []]]],
+                ],
+                '/v1/configs/{namespace}/{key}/view' => ['get' => ['summary' => 'Render XSS-safe HTML view with live overlay data', 'security' => [['bearerAuth' => []]]]],
+                '/v1/configs/{namespace}/{key}/history' => ['get' => ['summary' => 'List version history and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
+                '/v1/configs/{namespace}/{key}/rollback' => ['post' => ['summary' => 'Roll back config to target_version', 'security' => [['bearerAuth' => []]]]],
+            ],
+            'components' => [
+                'securitySchemes' => [
+                    'bearerAuth' => ['type' => 'http', 'scheme' => 'bearer'],
+                ],
+            ],
+        ]);
+    }
 
     if ($method === 'GET' && ($path === '/healthz' || $path === '/')) {
         $sendJson(200, [

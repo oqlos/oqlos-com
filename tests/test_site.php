@@ -149,6 +149,24 @@ try {
     assertTrue($validated['schema'] === 'dsllm.oqlos-page/2', 'schema matches dsllm.oqlos-page/2');
     assertTrue($validated['revision'] === 1, 'initial revision is 1');
     assertTrue(count($validated['packages']) === 4, 'four B2B packages present');
+    foreach (['dark', 'light', 'compact'] as $allowedTheme) {
+        $themeProfile = $profile;
+        $themeProfile['theme'] = $allowedTheme;
+        assertTrue(OqlosPageDsl::validate($themeProfile)['theme'] === $allowedTheme, 'validate accepts theme ' . $allowedTheme);
+    }
+    $badThemeThrown = false;
+    try {
+        $badThemeProfile = $profile;
+        $badThemeProfile['theme'] = 'neon';
+        OqlosPageDsl::validate($badThemeProfile);
+    } catch (\InvalidArgumentException $e) {
+        $badThemeThrown = ($e->getCode() === 422);
+    }
+    assertTrue($badThemeThrown, 'validate rejects unsupported theme neon with 422');
+    assertTrue(
+        str_contains((string)file_get_contents(dirname(__DIR__) . '/app/lib/OqlosPageDsl.php'), 'self::isValidTheme($theme)'),
+        'OqlosPageDsl::validate checks isValidTheme($theme)'
+    );
 
     // 1-escape. escapeHtml: pure public HTML escaping delegating to self::h with ENT_QUOTES | ENT_SUBSTITUTE UTF-8
     assertTrue(is_string(OqlosRenderer::escapeHtml('plain')), 'escapeHtml returns a string');

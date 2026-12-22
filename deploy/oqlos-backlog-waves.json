@@ -2413,6 +2413,108 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 35,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-069",
+          "priority": "normal",
+          "title": "Wire OqlosAuth::isAllowedEmail() into OqlosAuth::handleCallback() and verify tests",
+          "description": "Replace inline !in_array($email, $cfg['allowed_emails'], true) check in OqlosAuth::handleCallback() with !self::isAllowedEmail($email, $cfg), preserving 403 rejection behavior and verifying in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::handleCallback() delegates allowlist check to self::isAllowedEmail() and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-070",
+          "priority": "normal",
+          "title": "Add OqlosConfigDsl::hasConfig(string $storeDir, string $namespace, string $key) helper and unit tests",
+          "description": "Add read-only OqlosConfigDsl::hasConfig(string $storeDir, string $namespace, string $key): bool in app/lib/OqlosConfigDsl.php checking whether a valid persisted config exists without throwing 404 or mutating store files, verified in tests/test_config_dsl.php.",
+          "acceptance_criteria": [
+            "OqlosConfigDsl::hasConfig() returns true for saved configs, false for missing configs or invalid slugs, and make test passes."
+          ],
+          "files": [
+            "app/lib/OqlosConfigDsl.php",
+            "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 34,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-044",
+          "priority": "normal",
+          "title": "Add UserStore::countPaidOrders() helper and unit tests",
+          "description": "Add read-only UserStore::countPaidOrders(): int in app/lib/UserStore.php returning the integer count of orders with status='paid' without mutating SQLite rows, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::countPaidOrders() returns accurate count of paid orders and make test passes."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-045",
+          "priority": "normal",
+          "title": "Add PayClient::isRouterIntentId(string $intentId) helper and unit tests",
+          "description": "Add pure PayClient::isRouterIntentId(string $intentId): bool in app/lib/PayClient.php validating central router intent ids (`rpay_...`) via self::isValidIntentId($intentId) without side effects, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "PayClient::isRouterIntentId() accepts rpay_ intent ids, rejects direct pay_ and invalid ids, and make test passes."
+          ],
+          "files": [
+            "app/lib/PayClient.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 34,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-041",
+          "priority": "normal",
+          "title": "Wire ChannelRouterClient::normalizeCurrency() into ChannelRouterClient::localGeoFallback() and verify tests",
+          "description": "Use self::normalizeCurrency($currency) in ChannelRouterClient::localGeoFallback() cleanly while preserving 'PLN' default on empty or malformed currency inputs, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelRouterClient::localGeoFallback() uses normalizeCurrency() and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelRouterClient.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-042",
+          "priority": "normal",
+          "title": "Add ChannelStore::countPaidOrders() helper and unit tests",
+          "description": "Add read-only ChannelStore::countPaidOrders(): int in app/lib/ChannelStore.php returning the count of channel_orders with status='paid' without mutating rows, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::countPaidOrders() returns accurate paid order count cleanly and make test passes."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }

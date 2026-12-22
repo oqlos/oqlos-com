@@ -924,7 +924,7 @@ final class OqlosPageDsl
             throw new \InvalidArgumentException('Revision must be a positive integer.', 422);
         }
         $theme = $profile['theme'] ?? null;
-        if (!is_string($theme) || !in_array($theme, self::THEMES, true)) {
+        if (!is_string($theme) || (!self::isValidTheme($theme) && !in_array($theme, self::THEMES, true))) {
             throw new \InvalidArgumentException('Unsupported theme.', 422);
         }
 

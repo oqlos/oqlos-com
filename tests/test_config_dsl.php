@@ -216,6 +216,26 @@ DSL;
             [$st, $body] = $req('GET', '/healthz');
             assertTrue($st === 200 && str_contains($body, 'api.oqlos.com'), 'GET /healthz ok');
 
+            foreach (['/openapi.json', '/?op=openapi'] as $oaUri) {
+                [$stOa, $oaBody] = $req('GET', $oaUri);
+                $oaDoc = json_decode($oaBody, true);
+                assertTrue(
+                    $stOa === 200
+                    && is_array($oaDoc)
+                    && ($oaDoc['openapi'] ?? '') === '3.1.0'
+                    && isset(
+                        $oaDoc['paths']['/healthz'],
+                        $oaDoc['paths']['/openapi.json'],
+                        $oaDoc['paths']['/v1/configs'],
+                        $oaDoc['paths']['/v1/configs/{namespace}/{key}'],
+                        $oaDoc['paths']['/v1/configs/{namespace}/{key}/view'],
+                        $oaDoc['paths']['/v1/configs/{namespace}/{key}/history'],
+                        $oaDoc['paths']['/v1/configs/{namespace}/{key}/rollback']
+                    ),
+                    "GET {$oaUri} returns public OpenAPI 3.1.0 spec"
+                );
+            }
+
             [$st] = $req('GET', '/v1/configs');
             assertTrue($st === 401, 'GET /v1/configs requires auth');
 
@@ -317,6 +337,26 @@ PHP;
 
         [$st, $body] = $invokeCli('GET', '/healthz');
         assertTrue($st === 200 && str_contains($body, 'api.oqlos.com'), 'CLI GET /healthz ok');
+
+        foreach (['/openapi.json', '/?op=openapi'] as $oaCliUri) {
+            [$stOaCli, $oaCliBody] = $invokeCli('GET', $oaCliUri);
+            $oaCliDoc = json_decode($oaCliBody, true);
+            assertTrue(
+                $stOaCli === 200
+                && is_array($oaCliDoc)
+                && ($oaCliDoc['openapi'] ?? '') === '3.1.0'
+                && isset(
+                    $oaCliDoc['paths']['/healthz'],
+                    $oaCliDoc['paths']['/openapi.json'],
+                    $oaCliDoc['paths']['/v1/configs'],
+                    $oaCliDoc['paths']['/v1/configs/{namespace}/{key}'],
+                    $oaCliDoc['paths']['/v1/configs/{namespace}/{key}/view'],
+                    $oaCliDoc['paths']['/v1/configs/{namespace}/{key}/history'],
+                    $oaCliDoc['paths']['/v1/configs/{namespace}/{key}/rollback']
+                ),
+                "CLI GET {$oaCliUri} returns public OpenAPI 3.1.0 spec"
+            );
+        }
 
         [$st] = $invokeCli('GET', '/v1/configs');
         assertTrue($st === 401, 'CLI GET /v1/configs requires auth');
