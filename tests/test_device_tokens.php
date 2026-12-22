@@ -101,6 +101,30 @@ try {
         proc_close($proc);
     }
 
+    // 9. Admin API exposes OpenAPI docs and fails closed on unauthenticated device operations
+    $adminPortSock = stream_socket_server('tcp://127.0.0.1:0');
+    $adminPort = (int)substr((string)strrchr((string)stream_socket_get_name($adminPortSock, false), ':'), 1);
+    fclose($adminPortSock);
+    $adminEnv = ['OQLOS_PRIVATE_DIR' => $tmp, 'OQLOS_STORE_FILE' => $tmp . '/versions.json', 'PATH' => (string)getenv('PATH')];
+    $adminProc = proc_open(['php', '-S', "127.0.0.1:{$adminPort}", $root . '/app/admin/api.php'], [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $adminPipes, $root, $adminEnv);
+    $adminReq = static function (string $method, string $path, string $body = '') use ($adminPort): array {
+        $ctx = stream_context_create(['http' => ['method' => $method, 'header' => "Content-Type: application/json\r\n", 'content' => $body, 'ignore_errors' => true, 'timeout' => 5]]);
+        $raw = (string)@file_get_contents("http://127.0.0.1:{$adminPort}{$path}", false, $ctx);
+        preg_match('/\s(\d{3})\s/', ($http_response_header ?? ['HTTP/1.1 000 '])[0], $m);
+        return [(int)($m[1] ?? 0), $raw];
+    };
+    try {
+        for ($i = 0; $i < 60 && $adminReq('GET', '/api.php?op=healthz')[0] !== 200; $i++) usleep(50000);
+        [$oaSt, $oaRaw] = $adminReq('GET', '/api.php?op=openapi');
+        $oa = json_decode($oaRaw, true);
+        assertTrue($oaSt === 200 && isset($oa['paths']['/api.php?op=devices'], $oa['paths']['/api.php?op=devices/revoke']), 'Admin OpenAPI missing device paths');
+        assertTrue($adminReq('GET', '/api.php?op=devices')[0] === 401, 'Expected 401 on unauth admin devices');
+        assertTrue($adminReq('POST', '/api.php?op=devices/revoke', '{}')[0] === 401, 'Expected 401 on unauth admin devices/revoke');
+    } finally {
+        proc_terminate($adminProc);
+        proc_close($adminProc);
+    }
+
     echo "OQLOS_DEVICE_TOKENS_OK\n";
 } finally {
     foreach (glob($tmp . '/.*') ?: [] as $f) if (is_file($f)) @unlink($f);

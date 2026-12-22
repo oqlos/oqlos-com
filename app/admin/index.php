@@ -57,6 +57,18 @@ header('X-Robots-Tag: noindex, nofollow');
     .status.ok { border-color:var(--ok); color:var(--ok); }
     .status.err { border-color:var(--err); color:var(--err); }
     .hist-item { display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid var(--border); border-radius:8px; margin-bottom:6px; font-size:0.79rem; gap:8px; }
+    .btn-danger { background:#7f1d1d; border-color:#ef4444; color:#fee2e2; padding:5px 10px; font-size:0.78rem; }
+    .devices-panel { display:none; flex:1; overflow:auto; padding:18px; gap:18px; flex-direction:column; }
+    .devices-panel.open { display:flex; }
+    .panel-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; overflow-x:auto; }
+    .panel-card h2 { font-size:0.95rem; margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    table.perms { width:100%; border-collapse:collapse; font-size:0.8rem; }
+    table.perms th, table.perms td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--border); vertical-align:top; }
+    table.perms th { color:var(--accent); font-size:0.73rem; text-transform:uppercase; letter-spacing:0.05em; }
+    .badge-active { color:var(--ok); font-weight:700; }
+    .badge-revoked { color:var(--err); font-weight:700; }
+    .badge-expired { color:#fbbf24; font-weight:700; }
+    .empty-msg { color:var(--muted); font-size:0.82rem; padding:8px 0; }
     @media (max-width: 980px) { .studio { grid-template-columns:1fr; height:auto; } iframe { height:70vh; } }
   </style>
 </head>
@@ -111,10 +123,26 @@ header('X-Robots-Tag: noindex, nofollow');
     </section>
     <section class="right">
       <div class="preview-bar">
-        <span>Podgląd na żywo z <code>OqlosRenderer</code></span>
-        <button id="refreshPreviewBtn" class="btn" type="button">Odśwież podgląd z JSON</button>
+        <div class="row">
+          <button id="tabPreviewBtn" class="btn btn-primary" type="button">Podgląd strony</button>
+          <button id="tabDevicesBtn" class="btn" type="button">Urządzenia i uprawnienia</button>
+        </div>
+        <div class="row">
+          <button id="refreshPreviewBtn" class="btn" type="button">Odśwież podgląd z JSON</button>
+          <button id="refreshDevicesBtn" class="btn" type="button" hidden>Odśwież tabelę</button>
+        </div>
       </div>
       <iframe id="previewFrame" title="Podgląd oqlos.com"></iframe>
+      <div id="devicesPanel" class="devices-panel">
+        <div class="panel-card">
+          <h2><span>Urządzenia i jawne uprawnienia (<code>1 device = 1 account</code>)</span></h2>
+          <div id="devicesBox" class="empty-msg">Kliknij „Odśwież tabelę”, aby pobrać stan uprawnień.</div>
+        </div>
+        <div class="panel-card">
+          <h2><span>Historia zmian uprawnień (audyt)</span></h2>
+          <div id="auditBox" class="empty-msg">Brak wpisów audytu.</div>
+        </div>
+      </div>
     </section>
   </main>
   <script>
@@ -215,6 +243,117 @@ header('X-Robots-Tag: noindex, nofollow');
       await api('auth/logout', 'POST', {});
       location.reload();
     });
+
+    const tabPreviewBtn = document.getElementById('tabPreviewBtn');
+    const tabDevicesBtn = document.getElementById('tabDevicesBtn');
+    const refreshPreviewBtn = document.getElementById('refreshPreviewBtn');
+    const refreshDevicesBtn = document.getElementById('refreshDevicesBtn');
+    const devicesPanel = document.getElementById('devicesPanel');
+
+    function cell(tag, text, cls = '') {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      if (cls) el.className = cls;
+      return el;
+    }
+
+    async function loadDevices() {
+      const devicesBox = document.getElementById('devicesBox');
+      const auditBox = document.getElementById('auditBox');
+      const data = await api('devices');
+      const rows = data.devices || [];
+      if (rows.length === 0) {
+        devicesBox.replaceChildren(cell('div', 'Brak zarejestrowanych urządzeń.', 'empty-msg'));
+      } else {
+        const tbl = document.createElement('table');
+        tbl.className = 'perms';
+        const thead = document.createElement('thead');
+        const htr = document.createElement('tr');
+        for (const h of ['Urządzenie', 'Konto (1:1)', 'Klient', 'Uprawnienia (scopes)', 'Status', 'Prefiks', 'Powód / wygasanie', 'Akcja']) {
+          htr.appendChild(cell('th', h));
+        }
+        thead.appendChild(htr);
+        tbl.appendChild(thead);
+        const tbody = document.createElement('tbody');
+        for (const row of rows) {
+          const tr = document.createElement('tr');
+          tr.appendChild(cell('td', row.device_id || ''));
+          tr.appendChild(cell('td', row.owner_email || ''));
+          tr.appendChild(cell('td', row.client_id || ''));
+          tr.appendChild(cell('td', (row.scopes || []).join(', ')));
+          const st = String(row.status || '');
+          const cls = st === 'active' ? 'badge-active' : (st === 'revoked' ? 'badge-revoked' : 'badge-expired');
+          tr.appendChild(cell('td', st, cls));
+          tr.appendChild(cell('td', row.prefix || ''));
+          const meta = (row.reason || '') + (row.expires_at_iso ? ' · do ' + row.expires_at_iso : '');
+          tr.appendChild(cell('td', meta));
+          const actTd = document.createElement('td');
+          if (st === 'active') {
+            const btn = cell('button', 'Cofnij', 'btn btn-danger');
+            btn.type = 'button';
+            btn.onclick = async () => {
+              const reason = window.prompt('Podaj jawny powód cofnięcia (3–240 znaków):', '');
+              if (reason === null) return;
+              try {
+                await api('devices/revoke', 'POST', { device_id: row.device_id, reason: reason.trim() });
+                setStatus('Cofnięto dostęp urządzenia ' + row.device_id, 'ok');
+                await loadDevices();
+              } catch (e) { setStatus(e.message, 'err'); }
+            };
+            actTd.appendChild(btn);
+          } else {
+            actTd.textContent = row.revoke_reason || '—';
+          }
+          tr.appendChild(actTd);
+          tbody.appendChild(tr);
+        }
+        tbl.appendChild(tbody);
+        devicesBox.replaceChildren(tbl);
+      }
+      const audit = data.audit || [];
+      if (audit.length === 0) {
+        auditBox.replaceChildren(cell('div', 'Brak wpisów audytu.', 'empty-msg'));
+      } else {
+        const tbl = document.createElement('table');
+        tbl.className = 'perms';
+        const thead = document.createElement('thead');
+        const htr = document.createElement('tr');
+        for (const h of ['Czas (UTC)', 'Akcja', 'Aktor', 'Urządzenie', 'Konto', 'Scopes', 'Powód']) {
+          htr.appendChild(cell('th', h));
+        }
+        thead.appendChild(htr);
+        tbl.appendChild(thead);
+        const tbody = document.createElement('tbody');
+        for (const ev of audit) {
+          const tr = document.createElement('tr');
+          tr.appendChild(cell('td', ev.at_iso || ''));
+          tr.appendChild(cell('td', ev.action || ''));
+          tr.appendChild(cell('td', ev.actor || ''));
+          tr.appendChild(cell('td', ev.device_id || ''));
+          tr.appendChild(cell('td', ev.owner_email || ''));
+          tr.appendChild(cell('td', (ev.scopes || []).join(', ')));
+          tr.appendChild(cell('td', ev.reason || ''));
+          tbody.appendChild(tr);
+        }
+        tbl.appendChild(tbody);
+        auditBox.replaceChildren(tbl);
+      }
+    }
+
+    function showTab(mode) {
+      const dev = mode === 'devices';
+      frame.hidden = dev;
+      devicesPanel.classList.toggle('open', dev);
+      refreshPreviewBtn.hidden = dev;
+      refreshDevicesBtn.hidden = !dev;
+      tabPreviewBtn.className = dev ? 'btn' : 'btn btn-primary';
+      tabDevicesBtn.className = dev ? 'btn btn-primary' : 'btn';
+      if (dev) loadDevices().catch(e => setStatus(e.message, 'err'));
+    }
+
+    tabPreviewBtn.addEventListener('click', () => showTab('preview'));
+    tabDevicesBtn.addEventListener('click', () => showTab('devices'));
+    refreshDevicesBtn.addEventListener('click', () => loadDevices().catch(e => setStatus(e.message, 'err')));
 
     loadAll().catch(e => setStatus(e.message, 'err'));
   </script>

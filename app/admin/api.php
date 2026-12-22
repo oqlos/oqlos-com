@@ -9,14 +9,17 @@ $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/
 require_once $libDir . '/OqlosPageDsl.php';
 require_once $libDir . '/OqlosConfigDsl.php';
 require_once $libDir . '/OqlosAuth.php';
+require_once $libDir . '/OqlosDeviceTokens.php';
 require_once $libDir . '/OqlosRenderer.php';
 
 use Oqlos\Site\OqlosAuth;
 use Oqlos\Site\OqlosConfigDsl;
+use Oqlos\Site\OqlosDeviceTokens;
 use Oqlos\Site\OqlosPageDsl;
 use Oqlos\Site\OqlosRenderer;
 
 $storeFile = getenv('OQLOS_STORE_FILE') ?: '/var/www/vhosts/oqlos.com/oqlos-dsl-private/versions.json';
+$privateDir = getenv('OQLOS_PRIVATE_DIR') ?: dirname($storeFile);
 $configStoreDir = getenv('OQLOS_CONFIG_STORE_DIR') ?: (dirname($storeFile) . '/configs');
 
 $sendJson = static function (int $status, array $payload): never {
@@ -146,6 +149,29 @@ try {
                         ],
                     ],
                 ],
+                '/api.php?op=devices' => [
+                    'get' => [
+                        'summary' => 'List enrolled devices, explicit scopes (1 device = 1 account) and permission audit trail. Requires admin session.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Devices table and audit log entries without raw tokens.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=devices/revoke' => [
+                    'post' => [
+                        'summary' => 'Revoke all active tokens for a device with an explicit audit reason. Requires admin session and CSRF.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Device tokens revoked and recorded in audit log.'],
+                            '400' => ['description' => 'Invalid device_id or reason length (3-240 chars).'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '404' => ['description' => 'No active tokens found for this device.'],
+                        ],
+                    ],
+                ],
             ],
             'components' => [
                 'securitySchemes' => [
@@ -208,6 +234,9 @@ try {
         $ns = (string)($_GET['namespace'] ?? '');
         $key = (string)($_GET['key'] ?? '');
         $sendJson(200, ['ok' => true, 'items' => OqlosConfigDsl::history($configStoreDir, $ns, $key)]);
+    }
+    if ($op === 'devices' && $method === 'GET') {
+        $sendJson(200, ['ok' => true] + OqlosDeviceTokens::listTable($privateDir, time()));
     }
 
     if ($method !== 'POST') {
@@ -299,6 +328,13 @@ try {
         }
         $saved = OqlosConfigDsl::rollbackConfig($configStoreDir, $ns, $key, $target, 'admin:' . $actor['email']);
         $sendJson(200, ['ok' => true, 'config' => $saved]);
+    }
+
+    if ($op === 'devices/revoke') {
+        $deviceId = (string)($body['device_id'] ?? '');
+        $reason = (string)($body['reason'] ?? '');
+        $res = OqlosDeviceTokens::revoke($privateDir, $deviceId, 'admin:' . $actor['email'], $reason, time());
+        $sendJson($res['status'], $res['payload']);
     }
 
     $sendJson(404, ['ok' => false, 'error' => 'Nieznana operacja API.']);
