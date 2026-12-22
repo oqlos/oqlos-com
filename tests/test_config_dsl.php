@@ -89,7 +89,7 @@ DSL;
         fclose($sock);
         $port = (int)substr((string)$addr, strrpos((string)$addr, ':') + 1);
 
-        $cmd = sprintf('php -S 127.0.0.1:%d %s', $port, escapeshellarg(dirname(__DIR__) . '/app/api/index.php'));
+        $cmd = ['php', '-S', "127.0.0.1:{$port}", dirname(__DIR__) . '/app/api/index.php'];
         $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, dirname(__DIR__), $env);
         assertTrue(is_resource($proc), 'php -S started');
         $procClosed = false;

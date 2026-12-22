@@ -1846,6 +1846,258 @@
           "verify_command": "make test"
         }
       ]
+    },
+    {
+      "wave": 29,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-055",
+          "priority": "normal",
+          "title": "Add OqlosConfigDsl::hasSecretPattern(string $text) pure secret detector helper and unit tests",
+          "description": "Add pure OqlosConfigDsl::hasSecretPattern(string $text): bool in app/lib/OqlosConfigDsl.php detecting credential/token prefixes (e.g. sk-or-v1-, sk-live-, ghp_, glpat-, Bearer) without mutating state, verified in tests/test_config_dsl.php.",
+          "acceptance_criteria": [
+            "OqlosConfigDsl::hasSecretPattern() detects raw secret prefixes and returns false on safe config strings.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosConfigDsl.php",
+            "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-056",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::isKnownLegalDocument(string $doc) allowlist helper and unit tests",
+          "description": "Add pure OqlosPageDsl::isKnownLegalDocument(string $doc): bool in app/lib/OqlosPageDsl.php checking strict allowlist membership against legalDocumentNames(), verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::isKnownLegalDocument() accepts only allowlisted legal document names and rejects traversal.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 29,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-034",
+          "priority": "normal",
+          "title": "Add UserAuth::buildPkceChallenge(string $verifier) S256 helper and unit tests",
+          "description": "Add pure UserAuth::buildPkceChallenge(string $verifier): string in app/lib/UserAuth.php computing RFC 7636 S256 base64url(sha256($verifier, true)) without padding, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserAuth::buildPkceChallenge() matches RFC 7636 base64url-unpadded SHA-256 test vectors.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserAuth.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-035",
+          "priority": "normal",
+          "title": "Add UserCatalog::enabledPackageIds(array $cfg) ordered id list helper and unit tests",
+          "description": "Add pure UserCatalog::enabledPackageIds(array $cfg): array in app/lib/UserCatalog.php returning ordered package id strings from findEnabledPackages($cfg) without mutating config, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserCatalog::enabledPackageIds() returns exact ordered enabled package IDs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserCatalog.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 29,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-031",
+          "priority": "normal",
+          "title": "Add ChannelAuth::buildPkceChallenge(string $verifier) S256 helper and unit tests",
+          "description": "Add pure ChannelAuth::buildPkceChallenge(string $verifier): string in app/lib/ChannelAuth.php computing RFC 7636 S256 base64url(sha256($verifier, true)) without padding, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelAuth::buildPkceChallenge() matches RFC 7636 base64url-unpadded SHA-256 test vectors.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelAuth.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-032",
+          "priority": "normal",
+          "title": "Add ChannelConfig::formatMinorAmount(int $minor, string $currency = 'PLN') formatter helper and unit tests",
+          "description": "Add pure ChannelConfig::formatMinorAmount(int $minor, string $currency = 'PLN'): string in app/lib/ChannelConfig.php formatting minor currency units cleanly with 2 decimal places, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelConfig::formatMinorAmount() formats zero, positive, and negative minor units deterministically.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelConfig.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 30,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-057",
+          "priority": "normal",
+          "title": "Add OqlosConfigDsl::computeEtag(array $record) deterministic sha256 ETag helper and unit tests",
+          "description": "Add pure OqlosConfigDsl::computeEtag(array $record): string in app/lib/OqlosConfigDsl.php building a quoted sha256 ETag string consistently from record hash or canonical payload, verified in tests/test_config_dsl.php.",
+          "acceptance_criteria": [
+            "OqlosConfigDsl::computeEtag() returns deterministic quoted sha256 ETag values.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosConfigDsl.php",
+            "tests/test_config_dsl.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-058",
+          "priority": "normal",
+          "title": "Add OqlosRenderer::formatSummaryHeading(array $profile) plain-text title helper and unit tests",
+          "description": "Add pure OqlosRenderer::formatSummaryHeading(array $profile): string in app/lib/OqlosRenderer.php formatting a normalized plain-text brand + domain heading without HTML tags, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosRenderer::formatSummaryHeading() returns clean deterministic plain text without HTML.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosRenderer.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 30,
+      "repo": "/home/tom/github/oqlos/user",
+      "tickets": [
+        {
+          "id": "PLF-036",
+          "priority": "normal",
+          "title": "Add UserAuth::isValidCsrfFormat(string $token) helper and unit tests",
+          "description": "Add pure UserAuth::isValidCsrfFormat(string $token): bool in app/lib/UserAuth.php accepting only 32-128 hexadecimal characters without calling session_start(), verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserAuth::isValidCsrfFormat() accepts standard 48-hex CSRF tokens and rejects empty/non-hex inputs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserAuth.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-037",
+          "priority": "normal",
+          "title": "Add UserStore::countAllOrders() read-only total counter helper and unit tests",
+          "description": "Add read-only UserStore::countAllOrders(): int in app/lib/UserStore.php returning exact total row count across orders without mutating SQLite rows, verified in tests/test_user.php.",
+          "acceptance_criteria": [
+            "UserStore::countAllOrders() returns 0 on empty orders table and exact count after inserts.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/UserStore.php",
+            "tests/test_user.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 30,
+      "repo": "/home/tom/github/oqlos/pay-oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-033",
+          "priority": "normal",
+          "title": "Add ChannelAuth::isValidCsrfFormat(string $token) helper and unit tests",
+          "description": "Add pure ChannelAuth::isValidCsrfFormat(string $token): bool in app/lib/ChannelAuth.php accepting only 32-128 hexadecimal characters without calling session_start(), verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelAuth::isValidCsrfFormat() accepts standard 48-hex CSRF tokens and rejects empty/non-hex inputs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelAuth.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-034",
+          "priority": "normal",
+          "title": "Add ChannelStore::countAllOrders() read-only total counter helper and unit tests",
+          "description": "Add read-only ChannelStore::countAllOrders(): int in app/lib/ChannelStore.php returning exact total row count across channel_orders without mutating SQLite rows, verified in tests/test_channel.php.",
+          "acceptance_criteria": [
+            "ChannelStore::countAllOrders() returns 0 on empty table and exact count after inserts.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/ChannelStore.php",
+            "tests/test_channel.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
+    },
+    {
+      "wave": 31,
+      "repo": "/home/tom/github/oqlos/oqlos-com",
+      "tickets": [
+        {
+          "id": "PLF-059",
+          "priority": "normal",
+          "title": "Add OqlosPageDsl::isKnownPackageId(array $profile, string $id) enabled-only check helper and unit tests",
+          "description": "Add pure OqlosPageDsl::isKnownPackageId(array $profile, string $id): bool in app/lib/OqlosPageDsl.php checking in_array($id, self::enabledPackageIds($profile), true), verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosPageDsl::isKnownPackageId() returns true strictly for enabled packages matching id.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosPageDsl.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        },
+        {
+          "id": "PLF-060",
+          "priority": "normal",
+          "title": "Add OqlosAuth::isValidStateToken(string $state) OIDC state validator helper and unit tests",
+          "description": "Add pure OqlosAuth::isValidStateToken(string $state): bool in app/lib/OqlosAuth.php validating base64url OIDC state tokens cleanly without touching session state, verified in tests/test_site.php.",
+          "acceptance_criteria": [
+            "OqlosAuth::isValidStateToken() validates non-empty URL-safe state strings and rejects unsafe inputs.",
+            "make test passes cleanly."
+          ],
+          "files": [
+            "app/lib/OqlosAuth.php",
+            "tests/test_site.php"
+          ],
+          "verify_command": "make test"
+        }
+      ]
     }
   ]
 }
