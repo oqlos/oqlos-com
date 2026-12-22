@@ -10,5 +10,11 @@
     "router_api_url": "https://api.prototypowanie.pl",
     "default_entity": "prototypowanie.pl",
     "hmac_headers": ["X-Channel-Id", "X-Router-Timestamp", "X-Router-Signature"]
+  },
+  "intentional_behaviors": {
+    "root": "HTTP 200 PersonAuth login gate; do not expect 401 on /",
+    "api.php?op=my-sessions": "enforces HTTP 401 for unauthenticated callers",
+    "checkout/start": "checkout entrypoint exposed by pay.oqlos.com",
+    "orders/export.csv": "not served here; lives in user.oqlos.com/api.php?op=openapi"
   }
 }
