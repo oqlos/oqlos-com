@@ -17,6 +17,10 @@ declare(strict_types=1);
  *   POST /v1/uribus/logs
  *   GET  /v1/uribus/logs
  *   GET  /v1/uribus/logs/{log_event_id}
+ *   GET  /v1/data/{namespace}
+ *   GET  /v1/data/{namespace}/{key}
+ *   GET  /v1/data/{namespace}/{key}/history
+ *   PUT  /v1/data/{namespace}/{key}
  */
 
 $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/lib')
@@ -26,10 +30,12 @@ $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/
 require_once $libDir . '/OqlosConfigDsl.php';
 require_once $libDir . '/OqlosUribusLogs.php';
 require_once $libDir . '/OqlosReadTokens.php';
+require_once $libDir . '/OqlosDataStore.php';
 require_once $libDir . '/OqlosAuth.php';
 
 use Oqlos\Site\OqlosAuth;
 use Oqlos\Site\OqlosConfigDsl;
+use Oqlos\Site\OqlosDataStore;
 use Oqlos\Site\OqlosReadTokens;
 use Oqlos\Site\OqlosUribusLogs;
 
@@ -105,6 +111,12 @@ try {
                 '/v1/configs/{namespace}/{key}/view' => ['get' => ['summary' => 'Render XSS-safe HTML view with live overlay data', 'security' => [['bearerAuth' => []]]]],
                 '/v1/configs/{namespace}/{key}/history' => ['get' => ['summary' => 'List version history and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
                 '/v1/configs/{namespace}/{key}/rollback' => ['post' => ['summary' => 'Roll back config to target_version', 'security' => [['bearerAuth' => []]]]],
+                '/v1/data/{namespace}' => ['get' => ['summary' => 'List data files of one namespace (data token only)', 'security' => [['bearerAuth' => []]]]],
+                '/v1/data/{namespace}/{key}' => [
+                    'get' => ['summary' => 'Download the current or ?version=N content with ETag', 'security' => [['bearerAuth' => []]]],
+                    'put' => ['summary' => 'Save a version up to 16 MB; needs X-Content-Sha256 and If-Match or If-None-Match: *', 'security' => [['bearerAuth' => []]]],
+                ],
+                '/v1/data/{namespace}/{key}/history' => ['get' => ['summary' => 'List kept versions and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
                 '/v1/uribus/logs' => [
                     'post' => ['summary' => 'Ingest bounded redacted device URI Bus logs (uritime.uribus/v1)', 'security' => [['bearerAuth' => []]]],
                     'get' => ['summary' => 'List recent device URI Bus log envelopes (read token or PersonAuth)', 'security' => [['bearerAuth' => []]]],
@@ -161,6 +173,56 @@ try {
     }
 
     $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    if (preg_match('#^/v1/data/([^/]+)(?:/([^/]+)(/history)?)?$#', $path, $dm) === 1) {
+        $grant = OqlosDataStore::grant($privateDir, $authHeader, time());
+        if ($grant === null) {
+            $sendJson(401, ['ok' => false, 'error' => 'Wymagany ważny token danych.']);
+        }
+        if ($dm[1] !== $grant['namespace'] || ($method !== 'GET' && !$grant['write'])) {
+            $sendJson(403, ['ok' => false, 'error' => 'Token nie ma dostępu do tej operacji.']);
+        }
+        $dataDir = $privateDir . '/data';
+        $key = $dm[2] ?? '';
+        if ($method === 'GET' && $key === '') {
+            $sendJson(200, ['ok' => true, 'schema' => OqlosDataStore::SCHEMA, 'items' => OqlosDataStore::listKeys($dataDir, $dm[1])]);
+        }
+        if ($method === 'GET' && isset($dm[3])) {
+            $sendJson(200, ['ok' => true, 'schema' => OqlosDataStore::SCHEMA, 'items' => OqlosDataStore::history($dataDir, $dm[1], $key)]);
+        }
+        if ($method === 'GET') {
+            $version = $_GET['version'] ?? null;
+            if ($version !== null && (!is_string($version) || preg_match('/^[1-9]\d{0,8}$/D', $version) !== 1)) {
+                $sendJson(422, ['ok' => false, 'error' => 'Nieprawidłowy numer wersji.']);
+            }
+            [$row, $file] = OqlosDataStore::read($dataDir, $dm[1], $key, $version === null ? null : (int)$version);
+            header('Cache-Control: no-store');
+            header('ETag: "' . $row['sha256'] . '"');
+            header('X-Data-Version: ' . $row['version']);
+            if (trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === '"' . $row['sha256'] . '"') {
+                http_response_code(304);
+                exit;
+            }
+            header('Content-Type: application/octet-stream');
+            header('Content-Disposition: attachment');
+            header('X-Content-Type-Options: nosniff');
+            header('Content-Length: ' . $row['bytes']);
+            readfile($file);
+            exit;
+        }
+        if ($method === 'PUT' && $key !== '' && !isset($dm[3])) {
+            $create = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === '*';
+            $known = preg_match('/^"([0-9a-f]{64})"$/D', trim((string)($_SERVER['HTTP_IF_MATCH'] ?? '')), $em) === 1;
+            if ($create === $known) {
+                $sendJson(428, ['ok' => false, 'error' => 'Podaj If-Match z odczytanej wersji albo If-None-Match: * dla nowego pliku.']);
+            }
+            $content = (string)file_get_contents('php://input', false, null, 0, OqlosDataStore::MAX_BYTES + 1);
+            $row = OqlosDataStore::save($dataDir, $dm[1], $key, $content, (string)($_SERVER['HTTP_X_CONTENT_SHA256'] ?? ''),
+                $known ? $em[1] : '', $grant['label'], time());
+            $sendJson(200, ['ok' => true, 'schema' => OqlosDataStore::SCHEMA] + $row, ['ETag' => '"' . $row['sha256'] . '"']);
+        }
+        $sendJson(405, ['ok' => false, 'error' => 'Nieobsługiwana operacja na danych.']);
+    }
+
     if (OqlosReadTokens::isReadToken($authHeader)) {
         // Reads its own configuration only: no list, history, view, other configuration or change.
         $grant = OqlosReadTokens::grant($privateDir, $authHeader, time());
