@@ -76,6 +76,28 @@ try {
     assertTrue($table['devices'][0]['status'] === 'revoked', 'Expected revoked status in table');
     assertTrue(array_column($table['audit'], 'action') === ['device.revoke', 'device.enroll_personauth'], 'Unexpected audit sequence');
 
+    // 7b. A damaged registry stops every change and stays as it was
+    $registry = $tmp . '/' . OqlosDeviceTokens::FILE;
+    $intact = (string)file_get_contents($registry);
+    foreach (['{broken', '', '[]', '{"tokens":5}', '{"tokens":[],"shares":"x"}'] as $damaged) {
+        file_put_contents($registry, $damaged);
+        foreach ([
+            'enroll' => static fn() => OqlosDeviceTokens::enrollFromIdentity($tmp, ['sub' => 'pa_1', 'email' => 'a@example.com', 'client_id' => 'cotutorial-cli'], ['device_id' => 'dev-x', 'scopes' => ['uribus.logs.write'], 'reason' => 'test'], [], $now),
+            'revoke' => static fn() => OqlosDeviceTokens::revoke($tmp, 'sad00006d-5f30', 'admin:a', 'powód', $now),
+            'share' => static fn() => OqlosDeviceTokens::grantShare($tmp, 'dev-x', 'dev-y', ['uribus.logs.read'], 'admin:a', 'powód', 7, $now),
+            'config access' => static fn() => OqlosDeviceTokens::setConfigAccess($tmp, 'dev-x', ['alfa'], 'admin:a', 'powód', $now),
+            'grant' => static fn() => OqlosDeviceTokens::grant($tmp, 'Bearer ' . $tok, $now),
+        ] as $name => $change) {
+            $code = 0;
+            try { $change(); } catch (\RuntimeException $e) { $code = $e->getCode(); }
+            assertTrue($code === 500, "{$name} must stop on a damaged registry: {$damaged}");
+        }
+        assertTrue(file_get_contents($registry) === $damaged, 'A damaged registry must stay unchanged');
+    }
+    file_put_contents($registry, '{"tokens":[]}');
+    assertTrue(OqlosDeviceTokens::listTable($tmp, $now)['devices'] === [], 'A registry without the newer fields still opens');
+    file_put_contents($registry, $intact);
+
     // 8. HTTP front-controller fails closed on unauthenticated /v1/devices and /v1/devices/enroll-personauth
     $root = dirname(__DIR__);
     $sock = stream_socket_server('tcp://127.0.0.1:0');
@@ -242,7 +264,7 @@ try {
     foreach (glob($tmp . '/.*') ?: [] as $f) if (is_file($f)) @unlink($f);
     foreach (glob($tmp . '/*') ?: [] as $f) if (is_file($f)) @unlink($f);
     foreach (['configs', 'uribus-logs'] as $d) {
-        array_map('unlink', glob($tmp . '/' . $d . '/*') ?: []);
+        array_map('unlink', glob($tmp . '/' . $d . '/{*,.lock}', GLOB_BRACE) ?: []);
         @rmdir($tmp . '/' . $d);
     }
     @rmdir($tmp);

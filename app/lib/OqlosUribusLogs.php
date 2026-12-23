@@ -18,6 +18,26 @@ final class OqlosUribusLogs
     public const MAX_LINE_BYTES = 512;
     public const MAX_STORED_FILES = 100;
 
+    private const PASSWORD_KEY = '(?:wifi_pass|password|passwd|passphrase|pass|pwd|psk|hasło|haslo)';
+    private const SECRET_KEY = '(?:' . self::PASSWORD_KEY . '|token|secret|(?:api|private|access)[_-]?key)';
+    private const REDACTIONS = [
+        '/(Bearer\s+|Authorization["\']?\s*[=:]\s*["\']?Basic\s+)[A-Za-z0-9._~+\/=-]{6,}/iu' => '$1[REDACTED]',
+        '/sk-(?:or-v1-|live-|ant-)?[A-Za-z0-9_-]{8,}/iu' => '[REDACTED]',
+        '/(?:gh[oprsu]_|github_pat_|glpat-|xox[abprs]-|oq[dr]_|pa_at_)[A-Za-z0-9_-]{10,}/u' => '[REDACTED]',
+        '/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?/u' => '[REDACTED]',
+        '/(\?t=)[A-Za-z0-9]{4,}/iu' => '$1[REDACTED]',
+        '#(://[^\s/:@]*:)[^\s/@]+@#u' => '$1[REDACTED]@',
+        '/(;P:)(?:\\\\.|[^;\\\\])*+(;|$)/iu' => '$1[REDACTED]$2',
+        // Quoted value, also in JSON: up to its closing quote, or to the end when the line was cut.
+        '/(' . self::SECRET_KEY . '["\']?\s*[=:]\s*)"(?:[^"\\\\]|\\\\.)*+(?:"|\\\\?$)/iu' => '$1"[REDACTED]"',
+        '/(' . self::SECRET_KEY . '["\']?\s*[=:]\s*)\'(?:[^\'\\\\]|\\\\.)*+(?:\'|\\\\?$)/iu' => "$1'[REDACTED]'",
+        // JSON inside a JSON string: \"password\":\"value\"
+        '/(' . self::SECRET_KEY . '\\\\+"\s*:\s*\\\\+").*?(\\\\+"|$)/iu' => '$1[REDACTED]$2',
+        // A password without quotes may contain spaces: it ends before the next "name=" or a separator.
+        '/(' . self::PASSWORD_KEY . '["\']?\s*[=:]\s*)(?!["\']?\[REDACTED\])[^\s,;&}]++(?:\s++(?![\w.-]+\s*[=:])[^\s,;&}]++)*/iu' => '$1[REDACTED]',
+        '/(' . self::SECRET_KEY . '["\']?\s*[=:]\s*)(?!["\']?\[REDACTED\])[^\s,;&}]+/iu' => '$1[REDACTED]',
+    ];
+
     public static function loadPrivateEnv(string $privateDir): array
     {
         $path = rtrim($privateDir, '/') . '/uribus.env';
@@ -48,16 +68,22 @@ final class OqlosUribusLogs
     public static function redactLine(string $line): array
     {
         $original = $line;
-        $clean = str_replace(["\r", "\0"], '', $line);
-        $clean = preg_replace('/(Bearer\s+)[A-Za-z0-9._~+\/=-]{6,}/i', '$1[REDACTED]', $clean) ?? $clean;
-        $clean = preg_replace('/(sk-(?:or-v1-|live-|ant-)?[A-Za-z0-9_-]{8,})/i', '[REDACTED]', $clean) ?? $clean;
-        $clean = preg_replace('/(\?t=)[A-Za-z0-9]{4,}/i', '$1[REDACTED]', $clean) ?? $clean;
-        $clean = preg_replace('/((?:wifi_pass|password|pass|token|secret)\s*[=:]\s*["\']?)([^"\'\s,;&}]{1,})/i', '$1[REDACTED]', $clean) ?? $clean;
-        $clean = preg_replace('/(;P:)([^;]*)(;)/i', '$1[REDACTED]$3', $clean) ?? $clean;
-        if (strlen($clean) > self::MAX_LINE_BYTES) {
-            $clean = substr($clean, 0, self::MAX_LINE_BYTES);
+        $clean = str_replace(["\r", "\0"], '', mb_scrub($line, 'UTF-8'));
+        foreach (self::REDACTIONS as $pattern => $replacement) {
+            $next = preg_replace($pattern, $replacement, $clean);
+            if ($next === null) {
+                return ['[REDACTED]', true]; // a line that could not be checked is not stored
+            }
+            $clean = $next;
         }
+        $clean = self::cut($clean, self::MAX_LINE_BYTES);
         return [$clean, $clean !== $original];
+    }
+
+    /** Shorten to a byte limit without splitting a UTF-8 character. */
+    private static function cut(string $text, int $bytes): string
+    {
+        return mb_strcut(mb_scrub($text, 'UTF-8'), 0, $bytes, 'UTF-8');
     }
 
     public static function validateActor(string $actor): string
@@ -113,13 +139,28 @@ final class OqlosUribusLogs
     public static function ingest(string $storeDir, array $payload, string $authActor): array
     {
         self::ensureDir($storeDir);
+        // Finding a free identifier and writing under it belong together.
+        $lock = @fopen(rtrim($storeDir, '/') . '/.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            throw new \RuntimeException('Nie można zablokować magazynu logów URI Bus.', 503);
+        }
+        try {
+            return self::store($storeDir, $payload, $authActor);
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    private static function store(string $storeDir, array $payload, string $authActor): array
+    {
         $actor = self::validateActor((string)($payload['actor'] ?? 'device:unknown'));
         $node = substr(preg_replace('/[^A-Za-z0-9_.:-]/', '_', (string)($payload['node'] ?? 'unknown')) ?? 'unknown', 0, 64);
         if ($node === '') {
             $node = 'unknown';
         }
         $uri = self::validateUri((string)($payload['uri'] ?? 'proc://uribus/logs/ingest'));
-        $subject = substr(trim((string)($payload['subject'] ?? 'urt.oqlos.device.logs')), 0, 200);
+        $subject = self::cut(trim((string)($payload['subject'] ?? 'urt.oqlos.device.logs')), 200);
         if ($subject === '') {
             $subject = 'urt.oqlos.device.logs';
         }
@@ -134,20 +175,29 @@ final class OqlosUribusLogs
 
         $rawCmdId = strtolower(trim((string)($payload['command_id'] ?? '')));
         $commandId = (preg_match('/^[0-9a-f]{32}$/', $rawCmdId) === 1) ? $rawCmdId : bin2hex(random_bytes(16));
-        $short = substr($commandId, 0, 16);
-        $planEventId = 'uribus-plan-' . $short;
-        $logEventId = 'uribus-log-' . $short;
-        $target = rtrim($storeDir, '/') . '/' . $logEventId . '.json';
-
-        if (is_file($target)) {
-            $existingRaw = (string)file_get_contents($target);
-            $existing = json_decode($existingRaw, true);
-            if (is_array($existing)) {
-                $env = isset($existing['envelope']) && is_array($existing['envelope']) ? $existing['envelope'] : $existing;
+        // The second identifier serves another sender, or another command with the same beginning.
+        $free = null;
+        foreach ([$commandId, hash('sha256', $authActor . "\n" . $actor . "\n" . $commandId)] as $source) {
+            $short = substr($source, 0, 16);
+            $target = rtrim($storeDir, '/') . '/uribus-log-' . $short . '.json';
+            $existing = is_file($target) ? json_decode((string)file_get_contents($target), true) : null;
+            if (!is_array($existing)) {
+                $free ??= $short;
+                continue;
+            }
+            $env = isset($existing['envelope']) && is_array($existing['envelope']) ? $existing['envelope'] : $existing;
+            if (($env['command_id'] ?? '') === $commandId && ($env['actor'] ?? '') === $actor
+                && ($env['result']['ingest_auth'] ?? '') === $authActor) {
                 $env['replayed'] = true;
                 return $env;
             }
         }
+        if ($free === null) {
+            throw new \RuntimeException('Identyfikator command_id jest już zajęty.', 409);
+        }
+        $planEventId = 'uribus-plan-' . $free;
+        $logEventId = 'uribus-log-' . $free;
+        $target = rtrim($storeDir, '/') . '/' . $logEventId . '.json';
 
         $rawLogs = $payload['logs'] ?? [];
         if (!is_array($rawLogs)) {
@@ -177,14 +227,14 @@ final class OqlosUribusLogs
                         $meta[$mk] = $mv;
                     } elseif (is_string($mv)) {
                         [$safeVal] = self::redactLine($mv);
-                        $meta[$mk] = substr($safeVal, 0, 96);
+                        $meta[$mk] = self::cut($safeVal, 96);
                     }
                 }
             }
         }
 
         $receivedAt = gmdate('c');
-        $logsJson = (string)json_encode($cleanLogs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $logsJson = json_encode($cleanLogs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         $sha256 = hash('sha256', $logsJson);
         $bytes = strlen($logsJson);
 
@@ -216,7 +266,7 @@ final class OqlosUribusLogs
             'envelope' => $envelope,
             'logs' => $cleanLogs,
         ];
-        $encoded = (string)json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $encoded = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         $tmp = $target . '.' . getmypid() . '.tmp';
         file_put_contents($tmp, $encoded, LOCK_EX);
         @chmod($tmp, 0600);
@@ -252,6 +302,10 @@ final class OqlosUribusLogs
         $decoded = json_decode((string)file_get_contents($path), true);
         if (!is_array($decoded)) {
             throw new \RuntimeException('Uszkodzony wpis logów URI Bus.', 500);
+        }
+        // Entries stored before a rule was added are masked when read.
+        foreach (is_array($decoded['logs'] ?? null) ? $decoded['logs'] : [] as $i => $line) {
+            $decoded['logs'][$i] = self::redactLine((string)$line)[0];
         }
         return $decoded;
     }

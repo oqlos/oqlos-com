@@ -470,6 +470,38 @@ PHP;
         assertTrue($st === 200 && str_contains($histBody, '"version":1'), 'CLI GET /history ok');
     }
 
+    // A damaged configuration stops the save and keeps its file; the others stay available
+    $safe = $tmpDir . '/safety';
+    OqlosConfigDsl::saveConfig($safe, 'ok', 'k', null, ['x' => 1], 'test:a');
+    OqlosConfigDsl::saveConfig($safe, 'bad', 'k', null, ['x' => 1], 'test:a');
+    foreach (['{broken', '', '[]', '{"versions":[]}', '{"versions":[{"version":"1"}]}'] as $damaged) {
+        file_put_contents($safe . '/bad--k.json', $damaged);
+        foreach ([
+            'save' => static fn() => OqlosConfigDsl::saveConfig($safe, 'bad', 'k', null, ['x' => 2], 'test:a'),
+            'rollback' => static fn() => OqlosConfigDsl::rollbackConfig($safe, 'bad', 'k', 1, 'test:a'),
+            'read' => static fn() => OqlosConfigDsl::getConfig($safe, 'bad', 'k'),
+            'history' => static fn() => OqlosConfigDsl::history($safe, 'bad', 'k'),
+        ] as $name => $call) {
+            $code = 0;
+            try { $call(); } catch (RuntimeException $e) { $code = $e->getCode(); }
+            assertTrue($code === 500, "{$name} must stop on a damaged configuration: {$damaged}");
+        }
+        assertTrue(file_get_contents($safe . '/bad--k.json') === $damaged, 'A damaged configuration must stay unchanged');
+        assertTrue(!OqlosConfigDsl::hasConfig($safe, 'bad', 'k'), 'hasConfig does not throw');
+        assertTrue(array_column(OqlosConfigDsl::listConfigs($safe), 'namespace') === ['ok'], 'The other configuration stays listed');
+    }
+
+    // Saves made at the same time all get their own version
+    $worker = 'require $argv[1]; while (microtime(true) < (float)$argv[3]) usleep(200);'
+        . 'for ($i = 0; $i < 25; $i++) Oqlos\Site\OqlosConfigDsl::saveConfig($argv[2], "n", "k", null, ["p" => (int)$argv[4], "i" => $i], "test:a");';
+    $start = (string)(microtime(true) + 1);
+    $procs = [];
+    foreach ([1, 2, 3] as $p) {
+        $procs[] = proc_open([PHP_BINARY, '-r', $worker, '--', dirname(__DIR__) . '/app/lib/OqlosConfigDsl.php', $tmpDir . '/race', $start, (string)$p], [], $pp);
+    }
+    foreach ($procs as $p) assertTrue(proc_close($p) === 0, 'A parallel writer failed');
+    assertTrue(array_column(OqlosConfigDsl::history($tmpDir . '/race', 'n', 'k'), 'version') === range(75, 1), 'All 75 parallel saves must be kept');
+
     echo "PASS: test_config_dsl.php (all DSL store, versioning, XSS, and api.oqlos.com HTTP checks)\n";
 } finally {
     $it = new RecursiveIteratorIterator(

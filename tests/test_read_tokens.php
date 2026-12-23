@@ -65,7 +65,7 @@ try {
 } finally {
     proc_terminate($proc);
     proc_close($proc);
-    array_map('unlink', array_merge(glob($tmp . '/configs/*') ?: [], glob($tmp . '/*.json') ?: []));
+    array_map('unlink', array_merge(glob($tmp . '/configs/{*,.lock}', GLOB_BRACE) ?: [], glob($tmp . '/*.json') ?: []));
     foreach (glob($tmp . '/*', GLOB_ONLYDIR) ?: [] as $d) {
         @rmdir($d);
     }
