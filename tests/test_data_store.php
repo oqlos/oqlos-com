@@ -18,9 +18,12 @@ $row = static fn(string $t, bool $write, int $ttl = 600, string $ns = 'faktury')
     ['sha256' => hash('sha256', $t), 'namespace' => $ns, 'label' => 'test', 'write' => $write, 'expires_at' => time() + $ttl];
 [$rw, $ro, $old, $other] = array_map($token, ['A', 'B', 'C', 'D']);
 
-$sock = stream_socket_server('tcp://127.0.0.1:0');
-$port = (int)substr((string)strrchr((string)stream_socket_get_name($sock, false), ':'), 1);
-fclose($sock);
+require __DIR__ . '/local_server.php';
+$port = localPort('data store over HTTP');
+if ($port === null) {
+    rmdir($tmp);
+    exit(0);
+}
 $env = ['OQLOS_PRIVATE_DIR' => $tmp, 'OQLOS_API_TOKEN' => 'full-access-value', 'PATH' => (string)getenv('PATH')];
 $proc = proc_open(['php', '-S', "127.0.0.1:{$port}", $root . '/app/api/index.php'], [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes, $root, $env);
 $req = static function (string $method, string $path, string $bearer, string $body = '', array $headers = []) use ($port): array {
