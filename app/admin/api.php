@@ -172,6 +172,19 @@ try {
                         ],
                     ],
                 ],
+                '/api.php?op=devices/config-access' => [
+                    'post' => [
+                        'summary' => 'Replace the configuration namespaces a device with configs.read may read. Requires admin session and CSRF.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Assignment saved and recorded in audit log; an empty list removes the access.'],
+                            '400' => ['description' => 'Invalid device_id, namespaces or reason.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '404' => ['description' => 'No active device with configs.read.'],
+                        ],
+                    ],
+                ],
                 '/api.php?op=devices/share' => [
                     'post' => [
                         'summary' => 'Grant explicit read-only cross-device or cross-account data share. Requires admin session and CSRF.',
@@ -360,6 +373,15 @@ try {
         $deviceId = (string)($body['device_id'] ?? '');
         $reason = (string)($body['reason'] ?? '');
         $res = OqlosDeviceTokens::revoke($privateDir, $deviceId, 'admin:' . $actor['email'], $reason, time());
+        $sendJson($res['status'], $res['payload']);
+    }
+
+    if ($op === 'devices/config-access') {
+        if (!is_array($body['namespaces'] ?? null)) {
+            $sendJson(400, ['ok' => false, 'error' => 'Podaj listę namespaces (pusta odbiera dostęp).']);
+        }
+        $res = OqlosDeviceTokens::setConfigAccess($privateDir, (string)($body['device_id'] ?? ''), $body['namespaces'],
+            'admin:' . $actor['email'], (string)($body['reason'] ?? ''), time());
         $sendJson($res['status'], $res['payload']);
     }
 

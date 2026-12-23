@@ -160,13 +160,18 @@ try {
     }
 
     if ($method === 'GET' && $path === '/v1/devices') {
-        $authenticateApi(false);
+        if ($authenticateApi(false) === 'uribus-read-token') {
+            $sendJson(403, ['ok' => false, 'error' => 'Token odczytu logów URI Bus nie daje dostępu do rejestru urządzeń.']);
+        }
         $table = OqlosDeviceTokens::listTable($privateDir, time());
         $sendJson(200, ['ok' => true] + $table);
     }
 
     if ($method === 'POST' && preg_match('#^/v1/devices/([^/]+)/revoke$#', $path, $dmv) === 1) {
         $actor = $authenticateApi(false);
+        if ($actor === 'uribus-read-token') {
+            $sendJson(403, ['ok' => false, 'error' => 'Token odczytu logów URI Bus nie daje dostępu do rejestru urządzeń.']);
+        }
         $body = json_decode((string)file_get_contents('php://input'), true);
         if (!is_array($body)) {
             $sendJson(400, ['ok' => false, 'error' => 'Wymagane poprawne ciało JSON.']);
@@ -353,6 +358,24 @@ try {
         }
         if ($method !== 'GET' || !in_array('configs.read', $dg['scopes'], true)) {
             $sendJson(403, ['ok' => false, 'error' => 'Token urządzenia nie ma uprawnienia configs.read.']);
+        }
+        // The scope alone opens nothing: an administrator assigns namespaces to the device.
+        $allowed = OqlosDeviceTokens::configNamespaces($privateDir, $dg['device_id']);
+        $visible = array_values(array_filter(
+            OqlosConfigDsl::listConfigs($configStoreDir),
+            static fn(array $item): bool => in_array($item['namespace'], $allowed, true)
+        ));
+        if ($allowed !== [] && $path === '/v1/configs') {
+            $sendJson(200, ['ok' => true, 'schema' => OqlosConfigDsl::SCHEMA, 'items' => $visible]);
+        }
+        // The names come from the stored file, so a similar file name never opens another namespace.
+        $granted = false;
+        foreach ($visible as $item) {
+            $base = '/v1/configs/' . $item['namespace'] . '/' . $item['key'];
+            $granted = $granted || in_array($path, [$base, $base . '/view', $base . '/history'], true);
+        }
+        if (!$granted) {
+            $sendJson(403, ['ok' => false, 'error' => 'Administrator nie przypisał temu urządzeniu tej konfiguracji.']);
         }
         $actor = 'device:' . $dg['device_id'];
     } else {
