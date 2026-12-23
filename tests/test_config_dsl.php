@@ -292,6 +292,24 @@ DSL;
             assertTrue($waBad === 'Bearer error="invalid_token"', '401 with invalid token carries error="invalid_token", got: ' . $waBad);
             assertTrue(!str_contains($waBad, 'wrong-token-value'), 'WWW-Authenticate does not echo the rejected token');
 
+            // The same for every kind of token: configuration read, device, data.
+            $a43 = str_repeat('A', 43);
+            foreach ([
+                ['GET', '/v1/configs/faktury/default', 'oqr_' . $a43],
+                ['GET', '/v1/configs', 'oqd_' . $a43],
+                ['GET', '/v1/uribus/logs', 'oqd_' . $a43],
+                ['GET', '/v1/uribus/logs/x', 'oqd_' . $a43],
+                ['POST', '/v1/uribus/logs', 'oqd_' . $a43],
+                ['GET', '/v1/data/faktury', 'oqd_' . $a43],
+                ['GET', '/v1/data/faktury', ''],
+            ] as [$m, $uri, $bad]) {
+                [$stKind, $bodyKind, $hdrsKind] = $req($m, $uri, $m === 'POST' ? '{}' : null, $bad === '' ? [] : ['Authorization: Bearer ' . $bad]);
+                $want = $bad === '' ? 'Bearer' : 'Bearer error="invalid_token"';
+                $got = $headerValue($hdrsKind, 'WWW-Authenticate');
+                assertTrue($stKind === 401 && $got === $want, "{$m} {$uri} with " . substr($bad, 0, 4) . " token: expected 401 {$want}, got {$stKind} {$got}");
+                assertTrue($bad === '' || !str_contains($bodyKind . implode('', $hdrsKind), $bad), "{$m} {$uri} never echoes the token");
+            }
+
             foreach (['/openapi.json', '/?op=openapi'] as $oaUri) {
                 [$stOa, $oaBody] = $req('GET', $oaUri);
                 $oaDoc = json_decode($oaBody, true);
