@@ -13,6 +13,7 @@ Oficjalna strona WWW (**[oqlos.com](https://oqlos.com)**), katalog oferty B2B Oq
 - [ssot/](ssot/) — kanoniczna deklaracja `project.ssot.json`, `product-catalog.json`, `saas-offer.json` i `legal-policy.json`.
 - [site/legal/](site/legal/) — strony prawne (`privacy.html`, `terms.html`, `sla.html`, `dpa.html`).
 - [deploy/publish-plesk.sh](deploy/publish-plesk.sh) — wdrożenie `rsync` + `ssh` na vhost Plesk `oqlos.com` i `admin.oqlos.com`.
+  Przed zmianą skrypt kopiuje obecny kod do `oqlos-dsl-private/code-backups/` (bez konfiguracji, logów i tokenów). Gdy publikacja się nie uda, przywraca go i wypisuje `PUBLISH-ROLLBACK-OK` albo `PUBLISH-ROLLBACK-FAILED` ze ścieżką kopii. Zostaje pięć ostatnich kopii.
 
 > **Panel klienta (`user.oqlos.com`):** Realizacja zamówień B2B, wyliczanie VAT, proforma i wydawanie podpisanych uprawnień `oqlos.entitlement/v1` znajduje się w repozytorium [`oqlos/user`](https://github.com/oqlos/user).
 
