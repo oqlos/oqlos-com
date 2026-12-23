@@ -52,6 +52,9 @@ $sendJson = static function (int $status, array $payload, array $extraHeaders = 
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
+    if ($status === 401 && !isset($extraHeaders['WWW-Authenticate'])) {
+        $extraHeaders['WWW-Authenticate'] = 'Bearer';
+    }
     foreach ($extraHeaders as $hName => $hVal) {
         header($hName . ': ' . $hVal);
     }
@@ -64,9 +67,11 @@ $authenticateApi = static function (bool $allowIngestToken = false) use ($sendJs
     $readToken = trim((string)(getenv('OQLOS_URIBUS_READ_TOKEN') ?: ($uribusEnv['OQLOS_URIBUS_READ_TOKEN'] ?? '')));
     $ingestToken = trim((string)(getenv('OQLOS_URIBUS_INGEST_TOKEN') ?: ($uribusEnv['OQLOS_URIBUS_INGEST_TOKEN'] ?? '')));
     $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    $bearerGiven = '';
     if (str_starts_with($authHeader, 'Bearer ')) {
         $given = trim(substr($authHeader, 7));
         if ($given !== '') {
+            $bearerGiven = $given;
             if ($expectedToken !== '' && hash_equals($expectedToken, $given)) {
                 return 'api-token';
             }
@@ -85,7 +90,10 @@ $authenticateApi = static function (bool $allowIngestToken = false) use ($sendJs
     if ($actor !== null && !empty($actor['email'])) {
         return 'admin:' . (string)$actor['email'];
     }
-    $sendJson(401, ['ok' => false, 'error' => 'Wymagana autoryzacja (Bearer token lub sesja PersonAuth).']);
+    $wwwAuthenticate = $bearerGiven !== ''
+        ? 'Bearer error="invalid_token"'
+        : 'Bearer';
+    $sendJson(401, ['ok' => false, 'error' => 'Wymagana autoryzacja (Bearer token lub sesja PersonAuth).'], ['WWW-Authenticate' => $wwwAuthenticate]);
 };
 
 try {
