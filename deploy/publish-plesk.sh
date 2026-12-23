@@ -80,19 +80,21 @@ done
 REMOTE
 }
 
+# A closed terminal must not stop the restore.
+say() { echo "$*" >&2 || true; }
+
 CODE_CHANGED=0
 on_exit() {
   local rc=$?
   trap - EXIT
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP PIPE
   if [ "${CODE_CHANGED}" -eq 1 ]; then
     [ "${rc}" -ne 0 ] || rc=1
-    set +e
-    echo "=== Publication failed (exit ${rc}); restoring the previous version ===" >&2
+    say "=== Publication failed (exit ${rc}); restoring the previous version ==="
     if restore_code || { sleep 5; restore_code; }; then
-      echo "PUBLISH-ROLLBACK-OK: the previous version is back from ${BACKUP_FILE}" >&2
+      say "PUBLISH-ROLLBACK-OK: the previous version is back from ${BACKUP_FILE}"
     else
-      echo "PUBLISH-ROLLBACK-FAILED: the site may hold a mixed version. The previous one is in ${PLESK_HOST}:${BACKUP_FILE}" >&2
+      say "PUBLISH-ROLLBACK-FAILED: the site may hold a mixed version. The previous one is in ${PLESK_HOST}:${BACKUP_FILE}"
     fi
   fi
   exit "${rc}"
@@ -101,6 +103,7 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+trap 'exit 141' PIPE
 
 echo "=== 0. Verifying authoritative DNS before any change ==="
 verify_auth_dns "oqlos.com"

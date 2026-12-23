@@ -114,6 +114,21 @@ setup terminated
 publish 143 KILL_AT=https://api.oqlos.com/healthz
 rolled_back
 
+# The program reading the output goes away during the upload.
+setup output-closed
+mkfifo "${dir}/pipe"
+sed '/=== 3/q' <"${dir}/pipe" >/dev/null &
+rc=0
+env PATH="${TMP}/bin:${PATH}" STATE="${dir}/state" DNS_IP=192.0.2.1 ORIGIN_IP=192.0.2.1 PLESK_HOST=testhost \
+  VHOST_ROOT="${srv}" USER_OWNER="$(id -u):$(id -g)" VHOST_OWNER="$(id -u):$(id -g)" PLESK_CHECKER=/nonexistent \
+  bash "${dir}/src/deploy/publish-plesk.sh" >"${dir}/pipe" 2>&1 || rc=$?
+wait
+[ "${rc}" -ne 0 ] || fail "success reported although the output was closed"
+[ -s "${dir}/state/uploads" ] || fail "stopped before the upload"
+code_is_old
+private_untouched
+echo "ok ${CASE}"
+
 setup wrong-dns
 publish 2 DNS_IP=192.0.2.9
 code_is_old
@@ -152,4 +167,4 @@ if tar -tzf "${new}" | grep -q private; then fail "private data in the copy"; fi
 private_untouched
 echo "ok ${CASE}"
 
-echo "publish rollback: 8 cases passed"
+echo "publish rollback: 9 cases passed"
