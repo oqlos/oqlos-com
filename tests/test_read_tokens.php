@@ -22,9 +22,13 @@ $good = 'oqr_' . str_repeat('A', 43);
 $expired = 'oqr_' . str_repeat('B', 43);
 $row = static fn(string $t, int $exp): array => ['sha256' => hash('sha256', $t), 'namespace' => 'faktury', 'key' => 'default', 'label' => 'x', 'expires_at' => $exp];
 
-$sock = stream_socket_server('tcp://127.0.0.1:0');
-$port = (int)substr((string)strrchr((string)stream_socket_get_name($sock, false), ':'), 1);
-fclose($sock);
+require __DIR__ . '/local_server.php';
+$port = localPort('read tokens over HTTP');
+if ($port === null) {
+    rmdir($tmp . '/configs');
+    rmdir($tmp);
+    exit(0);
+}
 $env = ['OQLOS_PRIVATE_DIR' => $tmp, 'OQLOS_API_TOKEN' => 'full-access-value', 'OQLOS_URIBUS_READ_TOKEN' => 'log-read-value', 'PATH' => (string)getenv('PATH')];
 $proc = proc_open(['php', '-S', "127.0.0.1:{$port}", $root . '/app/api/index.php'], [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes, $root, $env);
 $req = static function (string $method, string $path, string $bearer, string $body = '') use ($port): array {
