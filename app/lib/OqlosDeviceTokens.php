@@ -21,6 +21,8 @@ final class OqlosDeviceTokens
     private const PA_TOKEN_RE = '/^pa_at_[A-Za-z0-9_-]{16,128}$/';
     private const DEVICE_RE = '/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/';
     private const SHARE_RE = '/^shr_[a-f0-9]{12}$/';
+    private const NAMESPACE_RE = '/^[a-z0-9][a-z0-9._-]{0,63}$/D';
+    private const MAX_CONFIG_NAMESPACES = 20;
 
     public static function isDeviceToken(string $authHeader): bool
     {
@@ -164,7 +166,7 @@ final class OqlosDeviceTokens
                 'revoke_reason' => null,
             ];
             $shares = is_array($data['shares'] ?? null) ? $data['shares'] : [];
-            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares]);
+            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares] + $data);
             self::appendAudit($privateDir, [
                 'at' => $now,
                 'at_iso' => gmdate('c', $now),
@@ -300,6 +302,7 @@ final class OqlosDeviceTokens
                 'status' => $status,
                 'reason' => (string)($row['reason'] ?? ''),
                 'effective_access' => $effective,
+                'config_namespaces' => $status === 'active' ? self::namespacesOf($data, $devId) : [],
                 'created_at_iso' => !empty($row['created_at']) ? gmdate('c', (int)$row['created_at']) : null,
                 'expires_at_iso' => !empty($row['expires_at']) ? gmdate('c', (int)$row['expires_at']) : null,
                 'revoked_at_iso' => !empty($row['revoked_at']) ? gmdate('c', (int)$row['revoked_at']) : null,
@@ -413,7 +416,7 @@ final class OqlosDeviceTokens
                 'revoked_by' => null,
                 'revoke_reason' => null,
             ];
-            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares]);
+            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares] + $data);
             self::appendAudit($privateDir, [
                 'at' => $now,
                 'at_iso' => gmdate('c', $now),
@@ -493,7 +496,7 @@ final class OqlosDeviceTokens
             if (!$found) {
                 return ['ok' => false, 'status' => 404, 'payload' => ['ok' => false, 'error' => 'Brak aktywnego współdzielenia o tym identyfikatorze.']];
             }
-            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares]);
+            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares] + $data);
             return ['ok' => true, 'status' => 200, 'payload' => ['ok' => true, 'share_id' => $sid]];
         } finally {
             flock($lock, LOCK_UN);
@@ -582,7 +585,8 @@ final class OqlosDeviceTokens
                 return ['ok' => false, 'status' => 404, 'payload' => ['ok' => false, 'error' => 'Brak aktywnych tokenów dla tego urządzenia.']];
             }
             $shares = is_array($data['shares'] ?? null) ? $data['shares'] : [];
-            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares]);
+            unset($data['config_access'][$deviceId]); // a device enrolled again starts without configurations
+            self::saveFile($privateDir, ['tokens' => $tokens, 'shares' => $shares] + $data);
             return ['ok' => true, 'status' => 200, 'payload' => ['ok' => true, 'device_id' => $deviceId, 'revoked_count' => $revokedCount]];
         } finally {
             flock($lock, LOCK_UN);
@@ -590,18 +594,107 @@ final class OqlosDeviceTokens
         }
     }
 
+    /**
+     * Configuration namespaces an administrator assigned to this device. The configs.read scope alone opens none,
+     * because any PersonAuth account can enroll a device with it.
+     *
+     * @return list<string>
+     */
+    public static function configNamespaces(string $privateDir, string $deviceId): array
+    {
+        return self::namespacesOf(self::loadFile($privateDir), $deviceId);
+    }
+
+    /**
+     * Replace the configuration namespaces assigned to an active device; an empty list removes the access.
+     *
+     * @return array{ok:bool,status:int,payload:array}
+     */
+    public static function setConfigAccess(string $privateDir, string $deviceId, array $rawNamespaces, string $actor, string $reasonRaw, int $now = 0): array
+    {
+        $now = $now > 0 ? $now : time();
+        $fail = static fn(int $status, string $error): array => ['ok' => false, 'status' => $status, 'payload' => ['ok' => false, 'error' => $error]];
+        if (preg_match(self::DEVICE_RE, $deviceId) !== 1) {
+            return $fail(400, 'Nieprawidłowy device_id.');
+        }
+        $namespaces = [];
+        foreach ($rawNamespaces as $ns) {
+            if (!is_string($ns) || preg_match(self::NAMESPACE_RE, $ns) !== 1 || str_contains($ns, '..')) {
+                return $fail(400, 'Podaj dokładne nazwy przestrzeni konfiguracji, bez * i all.');
+            }
+            if (in_array($ns, ['all', 'any'], true)) {
+                return $fail(400, 'Uprawnienia ogólne (*, all, any) są zabronione.');
+            }
+            $namespaces[] = $ns;
+        }
+        $namespaces = array_values(array_unique($namespaces));
+        if (count($namespaces) > self::MAX_CONFIG_NAMESPACES) {
+            return $fail(400, 'Urządzenie może mieć najwyżej ' . self::MAX_CONFIG_NAMESPACES . ' przestrzeni.');
+        }
+        $reason = trim((string)(preg_replace('/[\x00-\x1f\x7f]+/', ' ', $reasonRaw) ?? ''));
+        if (mb_strlen($reason, 'UTF-8') < 3 || mb_strlen($reason, 'UTF-8') > 240) {
+            return $fail(400, 'Podaj jawny powód zmiany (3–240 znaków).');
+        }
+        $lock = @fopen(rtrim($privateDir, '/') . '/.device-tokens.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            return $fail(500, 'Nie udało się zablokować rejestru urządzeń.');
+        }
+        try {
+            $data = self::loadFile($privateDir);
+            $owner = null;
+            foreach ($data['tokens'] as $row) {
+                if (is_array($row) && ($row['device_id'] ?? '') === $deviceId && ($row['revoked_at'] ?? null) === null
+                    && (int)($row['expires_at'] ?? 0) > $now && in_array('configs.read', (array)($row['scopes'] ?? []), true)) {
+                    $owner = (string)($row['owner_email'] ?? '');
+                }
+            }
+            if ($owner === null) {
+                return $fail(404, 'Brak aktywnego urządzenia z uprawnieniem configs.read.');
+            }
+            unset($data['config_access'][$deviceId]);
+            if ($namespaces !== []) {
+                $data['config_access'][$deviceId] = $namespaces;
+            }
+            self::saveFile($privateDir, $data);
+            self::appendAudit($privateDir, [
+                'at' => $now,
+                'at_iso' => gmdate('c', $now),
+                'actor' => $actor,
+                'action' => 'device.config_access',
+                'device_id' => $deviceId,
+                'owner_email' => $owner,
+                'scopes' => array_map(static fn(string $ns): string => 'configs.read:' . $ns, $namespaces),
+                'reason' => $reason,
+            ]);
+            return ['ok' => true, 'status' => 200, 'payload' => ['ok' => true, 'device_id' => $deviceId, 'config_namespaces' => $namespaces]];
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /** @return list<string> */
+    private static function namespacesOf(array $data, string $deviceId): array
+    {
+        $list = $data['config_access'][$deviceId] ?? null;
+        return is_array($list) ? array_values(array_filter($list, 'is_string')) : [];
+    }
+
     private static function loadFile(string $privateDir): array
     {
         $file = rtrim($privateDir, '/') . '/' . self::FILE;
         $data = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
         if (!is_array($data)) {
-            return ['tokens' => [], 'shares' => []];
+            return ['tokens' => [], 'shares' => [], 'config_access' => []];
         }
         if (!is_array($data['tokens'] ?? null)) {
             $data['tokens'] = [];
         }
         if (!is_array($data['shares'] ?? null)) {
             $data['shares'] = [];
+        }
+        if (!is_array($data['config_access'] ?? null)) {
+            $data['config_access'] = [];
         }
         return $data;
     }

@@ -5,7 +5,9 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/lib/OqlosAuth.php';
 require_once dirname(__DIR__) . '/app/lib/OqlosDeviceTokens.php';
+require_once dirname(__DIR__) . '/app/lib/OqlosConfigDsl.php';
 
+use Oqlos\Site\OqlosConfigDsl;
 use Oqlos\Site\OqlosDeviceTokens;
 
 function assertTrue(bool $cond, string $msg): void
@@ -79,7 +81,7 @@ try {
     $sock = stream_socket_server('tcp://127.0.0.1:0');
     $port = (int)substr((string)strrchr((string)stream_socket_get_name($sock, false), ':'), 1);
     fclose($sock);
-    $env = ['OQLOS_PRIVATE_DIR' => $tmp, 'OQLOS_API_TOKEN' => 'full-api-secret', 'PATH' => (string)getenv('PATH')];
+    $env = ['OQLOS_PRIVATE_DIR' => $tmp, 'OQLOS_API_TOKEN' => 'full-api-secret', 'OQLOS_URIBUS_READ_TOKEN' => 'log-read-value', 'PATH' => (string)getenv('PATH')];
     $proc = proc_open(['php', '-S', "127.0.0.1:{$port}", $root . '/app/api/index.php'], [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes, $root, $env);
     $req = static function (string $method, string $path, string $bearer = '', string $body = '') use ($port): array {
         $hdr = "Content-Type: application/json\r\n" . ($bearer !== '' ? "Authorization: Bearer {$bearer}\r\n" : '');
@@ -96,6 +98,44 @@ try {
         $parsed = json_decode($body, true);
         assertTrue($st === 200 && ($parsed['devices'][0]['device_id'] ?? '') === 'sad00006d-5f30', 'Expected 200 GET /v1/devices with api-token');
         assertTrue(!str_contains($body, $tok), 'Raw token must not appear in /v1/devices');
+
+        // 8a. The log-reading token neither lists nor revokes devices
+        assertTrue($req('GET', '/v1/devices', 'log-read-value')[0] === 403, 'The log token must not list devices');
+        OqlosDeviceTokens::enrollFromIdentity($tmp, ['sub' => 'pa_c', 'email' => 'c@example.com', 'client_id' => 'cotutorial-cli'],
+            ['device_id' => 'cfg-dev', 'scopes' => ['uribus.logs.read'], 'reason' => 'inne uprawnienie'], [], time());
+        assertTrue($req('POST', '/v1/devices/cfg-dev/revoke', 'log-read-value', '{"reason":"test"}')[0] === 403, 'The log token must not revoke');
+        assertTrue($req('GET', '/v1/uribus/logs', 'log-read-value')[0] === 200, 'The log token still reads logs');
+
+        // 8a2. configs.read opens only the namespaces an administrator assigned
+        foreach ([['alfa', 'main'], ['alfa--x', 'main'], ['beta', 'main']] as [$ns, $key]) {
+            OqlosConfigDsl::saveConfig($tmp . '/configs', $ns, $key, null, ['name' => $ns], 'test:setup');
+        }
+        assertTrue(!OqlosDeviceTokens::setConfigAccess($tmp, 'cfg-dev', ['alfa'], 'admin:a', 'bez uprawnienia')['ok'], 'configs.read is required');
+        $cfgTok = (string)OqlosDeviceTokens::enrollFromIdentity($tmp, ['sub' => 'pa_c', 'email' => 'c@example.com', 'client_id' => 'cotutorial-cli'],
+            ['device_id' => 'cfg-dev', 'scopes' => ['configs.read'], 'reason' => 'odczyt'], [], time())['payload']['device_token'];
+        $paths = ['/v1/configs', '/v1/configs/alfa/main', '/v1/configs/alfa/main/view', '/v1/configs/alfa/main/history'];
+        foreach ($paths as $p) assertTrue($req('GET', $p, $cfgTok)[0] === 403, "No assignment must refuse {$p}");
+        foreach ([['*'], ['all'], ['Alfa'], [''], ['a/b'], [1]] as $bad) {
+            assertTrue(OqlosDeviceTokens::setConfigAccess($tmp, 'cfg-dev', $bad, 'admin:a', 'zły zakres')['status'] === 400, 'Bad namespaces: ' . json_encode($bad));
+        }
+        assertTrue(OqlosDeviceTokens::setConfigAccess($tmp, 'cfg-dev', ['alfa'], 'admin:a', 'odczyt alfa')['ok'], 'Assignment failed');
+        foreach ($paths as $p) assertTrue($req('GET', $p, $cfgTok)[0] === 200, "Assigned namespace must open {$p}");
+        assertTrue(array_column(json_decode($req('GET', '/v1/configs', $cfgTok)[1], true)['items'], 'namespace') === ['alfa'], 'The list shows only assigned namespaces');
+        foreach (['/v1/configs/beta/main', '/v1/configs/beta/main/history', '/v1/configs/beta/main/view', '/v1/configs/alfa--x/main', '/v1/configs/alfa/x--main',
+                  '/v1/configs/alfa/missing', '/v1/configs/%62eta/main', '/v1/configs/BETA/main'] as $p) {
+            assertTrue($req('GET', $p, $cfgTok)[0] === 403, "Must refuse {$p}");
+        }
+        assertTrue($req('PUT', '/v1/configs/alfa/main', $cfgTok, '{"dsl":"a = 1"}')[0] === 403, 'A device never writes a configuration');
+        assertTrue(count(json_decode($req('GET', '/v1/configs', 'full-api-secret')[1], true)['items']) === 3, 'The API token still lists everything');
+        // Other registry changes keep the assignment; revoking the device removes it, also after enrolling again
+        OqlosDeviceTokens::enrollFromIdentity($tmp, ['sub' => 'pa_d', 'email' => 'd@example.com', 'client_id' => 'cotutorial-cli'],
+            ['device_id' => 'dev-d', 'scopes' => ['configs.read'], 'reason' => 'inne urządzenie'], [], time());
+        assertTrue(OqlosDeviceTokens::configNamespaces($tmp, 'cfg-dev') === ['alfa'], 'Assignment must survive another enrollment');
+        assertTrue(OqlosDeviceTokens::revoke($tmp, 'cfg-dev', 'admin:a', 'koniec')['ok'], 'Revoke failed');
+        $again = (string)OqlosDeviceTokens::enrollFromIdentity($tmp, ['sub' => 'pa_c', 'email' => 'c@example.com', 'client_id' => 'cotutorial-cli'],
+            ['device_id' => 'cfg-dev', 'scopes' => ['configs.read'], 'reason' => 'ponownie'], [], time())['payload']['device_token'];
+        assertTrue($req('GET', '/v1/configs/alfa/main', $again)[0] === 403, 'A device enrolled again starts without configurations');
+        assertTrue(in_array('device.config_access', array_column(OqlosDeviceTokens::listTable($tmp)['audit'], 'action'), true), 'Missing audit entry');
 
         // 8b. Runtime enforcement of per-device log isolation & explicit cross-account share on /v1/uribus/logs
         $liveNow = time();
@@ -188,6 +228,8 @@ try {
         assertTrue($oaSt === 200 && isset($oa['paths']['/api.php?op=devices'], $oa['paths']['/api.php?op=devices/revoke'], $oa['paths']['/api.php?op=devices/share'], $oa['paths']['/api.php?op=devices/share/revoke']), 'Admin OpenAPI missing device paths');
         assertTrue($adminReq('GET', '/api.php?op=devices')[0] === 401, 'Expected 401 on unauth admin devices');
         assertTrue($adminReq('POST', '/api.php?op=devices/revoke', '{}')[0] === 401, 'Expected 401 on unauth admin devices/revoke');
+        assertTrue(isset($oa['paths']['/api.php?op=devices/config-access']), 'Admin OpenAPI missing config access');
+        assertTrue($adminReq('POST', '/api.php?op=devices/config-access', '{}')[0] === 401, 'Expected 401 on unauth config access');
         assertTrue($adminReq('POST', '/api.php?op=devices/share', '{}')[0] === 401, 'Expected 401 on unauth admin devices/share');
         assertTrue($adminReq('POST', '/api.php?op=devices/share/revoke', '{}')[0] === 401, 'Expected 401 on unauth admin devices/share/revoke');
     } finally {
@@ -199,5 +241,9 @@ try {
 } finally {
     foreach (glob($tmp . '/.*') ?: [] as $f) if (is_file($f)) @unlink($f);
     foreach (glob($tmp . '/*') ?: [] as $f) if (is_file($f)) @unlink($f);
+    foreach (['configs', 'uribus-logs'] as $d) {
+        array_map('unlink', glob($tmp . '/' . $d . '/*') ?: []);
+        @rmdir($tmp . '/' . $d);
+    }
     @rmdir($tmp);
 }

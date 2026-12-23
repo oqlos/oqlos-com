@@ -9,6 +9,7 @@ Oficjalna strona WWW (**[oqlos.com](https://oqlos.com)**), katalog oferty B2B Oq
 - [app/lib/OqlosAuth.php](app/lib/OqlosAuth.php) — logowanie administratora do `admin.oqlos.com` przez `personauth.com` (OIDC + PKCE S256, klient `admin-oqlos-com`).
 - [app/public/index.php](app/public/index.php) — kontroler frontowy `oqlos.com` (`/` renderuje HTML, `/?op=config` zwraca aktywny DSL JSON, `/?op=openapi` zwraca OpenAPI 3.1.0, `/?op=healthz` status zdrowia).
 - [app/admin/](app/admin/) — panel Studio NL → DSL na `admin.oqlos.com` z podglądem na żywo w `<iframe>` i historią wersji.
+- [app/api/index.php](app/api/index.php) — `api.oqlos.com`: konfiguracje, dane i logi urządzeń. Urządzenie z uprawnieniem `configs.read` czyta tylko przestrzenie, które administrator przypisze mu w panelu (**Urządzenia i uprawnienia** → **Konfiguracje**). Token odczytu logów nie daje dostępu do rejestru urządzeń.
 - [ssot/](ssot/) — kanoniczna deklaracja `project.ssot.json`, `product-catalog.json`, `saas-offer.json` i `legal-policy.json`.
 - [site/legal/](site/legal/) — strony prawne (`privacy.html`, `terms.html`, `sla.html`, `dpa.html`).
 - [deploy/publish-plesk.sh](deploy/publish-plesk.sh) — wdrożenie `rsync` + `ssh` na vhost Plesk `oqlos.com` i `admin.oqlos.com`.

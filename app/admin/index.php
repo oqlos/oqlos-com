@@ -311,6 +311,11 @@ header('X-Robots-Tag: noindex, nofollow');
               effTd.appendChild(cell('div', label, 'eff-line'));
             }
           }
+          const spaces = row.config_namespaces || [];
+          const readsConfigs = row.status === 'active' && (row.scopes || []).includes('configs.read');
+          if (readsConfigs) {
+            effTd.appendChild(cell('div', 'konfiguracje: ' + (spaces.join(', ') || 'brak przypisanych'), 'eff-line'));
+          }
           tr.appendChild(effTd);
           const st = String(row.status || '');
           const cls = st === 'active' ? 'badge-active' : (st === 'revoked' ? 'badge-revoked' : 'badge-expired');
@@ -332,6 +337,22 @@ header('X-Robots-Tag: noindex, nofollow');
               } catch (e) { setStatus(e.message, 'err'); }
             };
             actTd.appendChild(btn);
+            if (readsConfigs) {
+              const cfg = cell('button', 'Konfiguracje', 'btn');
+              cfg.type = 'button';
+              cfg.onclick = async () => {
+                const list = window.prompt('Przestrzenie konfiguracji dla ' + row.device_id + ' (' + row.owner_email + '), po przecinku. Puste pole odbiera dostęp:', spaces.join(', '));
+                if (list === null) return;
+                const reason = window.prompt('Podaj jawny powód zmiany (3–240 znaków):', '');
+                if (reason === null) return;
+                try {
+                  await api('devices/config-access', 'POST', { device_id: row.device_id, namespaces: list.split(',').map(s => s.trim()).filter(Boolean), reason: reason.trim() });
+                  setStatus('Zmieniono dostęp do konfiguracji urządzenia ' + row.device_id, 'ok');
+                  await loadDevices();
+                } catch (e) { setStatus(e.message, 'err'); }
+              };
+              actTd.appendChild(cfg);
+            }
           } else {
             actTd.textContent = row.revoke_reason || '—';
           }
