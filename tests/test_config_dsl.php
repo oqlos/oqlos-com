@@ -270,6 +270,28 @@ DSL;
             [$st, $body] = $req('GET', '/healthz');
             assertTrue($st === 200 && str_contains($body, 'api.oqlos.com'), 'GET /healthz ok');
 
+            // 401 responses must include WWW-Authenticate: Bearer (no token value, invalid_token for bad token)
+            $headerValue = static function (array $hdrs, string $name): string {
+                foreach ($hdrs as $h) {
+                    if (stripos($h, $name . ':') === 0) {
+                        return trim(substr($h, strlen($name) + 1));
+                    }
+                }
+                return '';
+            };
+
+            [$st401, $body401, $hdrs401] = $req('GET', '/v1/configs');
+            assertTrue($st401 === 401, 'GET /v1/configs without auth returns 401');
+            $wa401 = $headerValue($hdrs401, 'WWW-Authenticate');
+            assertTrue($wa401 === 'Bearer', '401 without token carries WWW-Authenticate: Bearer, got: ' . $wa401);
+            assertTrue(!str_contains($wa401, $token), 'WWW-Authenticate never echoes a token value');
+
+            [$stBad, $bodyBad, $hdrsBad] = $req('GET', '/v1/configs', null, ['Authorization: Bearer wrong-token-value']);
+            assertTrue($stBad === 401, 'GET /v1/configs with invalid token returns 401');
+            $waBad = $headerValue($hdrsBad, 'WWW-Authenticate');
+            assertTrue($waBad === 'Bearer error="invalid_token"', '401 with invalid token carries error="invalid_token", got: ' . $waBad);
+            assertTrue(!str_contains($waBad, 'wrong-token-value'), 'WWW-Authenticate does not echo the rejected token');
+
             foreach (['/openapi.json', '/?op=openapi'] as $oaUri) {
                 [$stOa, $oaBody] = $req('GET', $oaUri);
                 $oaDoc = json_decode($oaBody, true);
