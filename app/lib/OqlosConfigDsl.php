@@ -176,8 +176,12 @@ final class OqlosConfigDsl
         }
         $items = [];
         foreach (glob(rtrim($storeDir, '/') . '/*.json') ?: [] as $file) {
-            $doc = self::readStoreFile($file);
-            if ($doc === null || empty($doc['versions']) || !is_array($doc['versions'])) {
+            try {
+                $doc = self::readStoreFile($file);
+            } catch (RuntimeException) {
+                continue; // one damaged configuration does not hide the others
+            }
+            if ($doc === null) {
                 continue;
             }
             $latest = end($doc['versions']);
@@ -234,8 +238,11 @@ final class OqlosConfigDsl
         if (!self::isValidNamespace($ns) || !self::isValidNamespace($k)) {
             return false;
         }
-        $doc = self::readStoreFile(self::storePath($storeDir, $ns, $k));
-        return is_array($doc) && !empty($doc['versions']) && is_array($doc['versions']);
+        try {
+            return self::readStoreFile(self::storePath($storeDir, $ns, $k)) !== null;
+        } catch (RuntimeException) {
+            return false;
+        }
     }
 
     public static function getConfig(string $storeDir, string $namespace, string $key, ?int $version = null): array
@@ -322,12 +329,42 @@ final class OqlosConfigDsl
         }
 
         $canonicalDsl = self::formatDslText($parsed);
-        $digest = hash('sha256', $canonicalDsl);
 
         if (!is_dir($storeDir) && !mkdir($storeDir, 0750, true) && !is_dir($storeDir)) {
             throw new RuntimeException('Nie można utworzyć katalogu konfiguracji DSL.', 500);
         }
         $file = self::storePath($storeDir, $ns, $k);
+        // Reading the current version, checking it and writing the next one belong together.
+        $lock = @fopen(rtrim($storeDir, '/') . '/.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            throw new RuntimeException('Nie można zablokować magazynu konfiguracji DSL.', 503);
+        }
+        try {
+            $entry = self::appendVersion($file, $ns, $k, $canonicalDsl, $parsed, $actor, $note, $expectedVersion, $ifMatchSha256);
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+        return [
+            'schema' => self::SCHEMA,
+            'namespace' => $ns,
+            'key' => $k,
+        ] + $entry;
+    }
+
+    /** Runs under the store lock taken by saveConfig(). */
+    private static function appendVersion(
+        string $file,
+        string $ns,
+        string $k,
+        string $canonicalDsl,
+        array $parsed,
+        string $actor,
+        string $note,
+        ?int $expectedVersion,
+        ?string $ifMatchSha256
+    ): array {
+        $digest = hash('sha256', $canonicalDsl);
         $existing = self::readStoreFile($file);
         $versions = is_array($existing['versions'] ?? null) ? $existing['versions'] : [];
         $current = $versions !== [] ? end($versions) : null;
@@ -368,12 +405,7 @@ final class OqlosConfigDsl
             'versions' => $versions,
         ];
         self::writeStoreFileAtomic($file, $payload);
-
-        return [
-            'schema' => self::SCHEMA,
-            'namespace' => $ns,
-            'key' => $k,
-        ] + $entry;
+        return $entry;
     }
 
     public static function rollbackConfig(
@@ -492,12 +524,14 @@ final class OqlosConfigDsl
         if (!is_file($file)) {
             return null;
         }
-        $raw = file_get_contents($file);
-        if (!is_string($raw) || $raw === '') {
-            return null;
+        $decoded = json_decode((string)@file_get_contents($file), true);
+        $versions = is_array($decoded) ? ($decoded['versions'] ?? null) : null;
+        $latest = is_array($versions) && $versions !== [] ? end($versions) : null;
+        if (!is_array($latest) || !is_int($latest['version'] ?? null) || !is_string($latest['sha256'] ?? null)) {
+            // Never treated as a new configuration: the next save would erase its history.
+            throw new RuntimeException('Zapisana konfiguracja jest uszkodzona. Niczego nie zmieniono.', 500);
         }
-        $decoded = json_decode($raw, true);
-        return is_array($decoded) ? $decoded : null;
+        return $decoded;
     }
 
     private static function writeStoreFileAtomic(string $file, array $payload): void

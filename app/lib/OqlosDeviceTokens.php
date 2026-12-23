@@ -683,18 +683,16 @@ final class OqlosDeviceTokens
     private static function loadFile(string $privateDir): array
     {
         $file = rtrim($privateDir, '/') . '/' . self::FILE;
-        $data = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
-        if (!is_array($data)) {
+        if (!is_file($file)) {
             return ['tokens' => [], 'shares' => [], 'config_access' => []];
         }
-        if (!is_array($data['tokens'] ?? null)) {
-            $data['tokens'] = [];
+        $data = json_decode((string)@file_get_contents($file), true);
+        if (is_array($data)) {
+            $data += ['shares' => [], 'config_access' => []]; // absent in files written before these fields existed
         }
-        if (!is_array($data['shares'] ?? null)) {
-            $data['shares'] = [];
-        }
-        if (!is_array($data['config_access'] ?? null)) {
-            $data['config_access'] = [];
+        if (!is_array($data) || !is_array($data['tokens'] ?? null) || !is_array($data['shares']) || !is_array($data['config_access'])) {
+            // Never treated as an empty registry: the next change would erase every device and share.
+            throw new \RuntimeException('Rejestr urządzeń jest uszkodzony. Niczego nie zmieniono.', 500);
         }
         return $data;
     }
