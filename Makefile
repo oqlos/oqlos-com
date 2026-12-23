@@ -4,11 +4,12 @@
 test:
 	@set -e; for t in $(sort $(wildcard tests/test_*.php)); do echo "php $$t"; php "$$t"; done
 	@set -e; for t in $(sort $(wildcard tests/test_*.py)); do echo "python3 $$t"; python3 "$$t"; done
+	@set -e; for t in $(sort $(wildcard tests/test_*.sh)); do echo "bash $$t"; bash "$$t"; done
 
 lint:
 	@set -e; for f in $$(find app tests -name '*.php' | sort); do php -l "$$f"; done
 	@set -e; for f in $(sort $(wildcard ssot/*.json)); do python3 -m json.tool "$$f" >/dev/null; echo "ok $$f"; done
-	@set -e; for f in $(sort $(wildcard deploy/*.sh)); do bash -n "$$f"; echo "ok $$f"; done
+	@set -e; for f in $(sort $(wildcard deploy/*.sh tests/*.sh)); do bash -n "$$f"; echo "ok $$f"; done
 
 validate: lint
 	PYTHONPATH=/home/tom/github/wellmanifest/project-ssot/src python3 -m project_ssot validate ssot/project.ssot.json

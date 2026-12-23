@@ -11,9 +11,12 @@ API_DIR="${VHOST_ROOT}/api.oqlos.com"
 APP_LIB_DIR="${VHOST_ROOT}/oqlos-dsl-app/lib"
 APP_SSOT_DIR="${VHOST_ROOT}/oqlos-dsl-app/ssot"
 PRIVATE_DIR="${VHOST_ROOT}/oqlos-dsl-private"
+BACKUP_DIR="${PRIVATE_DIR}/code-backups"
+BACKUP_FILE="${BACKUP_DIR}/publish-$(date -u +%Y%m%dT%H%M%SZ)-$$.tgz"
+KEEP_BACKUPS=5
 USER_OWNER="${USER_OWNER:-oqlos.com_xnieydjbaw:psacln}"
 VHOST_OWNER="${VHOST_OWNER:-oqlos.com_xnieydjbaw:psaserv}"
-PLESK_CHECKER="/home/tom/github/wellmanifest/plesk/tools/check_projects.py"
+PLESK_CHECKER="${PLESK_CHECKER:-/home/tom/github/wellmanifest/plesk/tools/check_projects.py}"
 
 RSYNC_OPTS=(-rlvz --no-owner --no-group --omit-dir-times --delete)
 
@@ -30,8 +33,86 @@ verify_auth_dns() {
   echo "DNS authoritative OK (${host} -> ${ORIGIN_IP} on apollo/rita NS)"
 }
 
+# A short network problem must not undo a good publication.
+fetch() {
+  curl -4 --max-time 10 --retry 2 --retry-delay 2 --retry-connrefused "$@"
+}
+
+# Copies the published code only: configurations, logs and tokens stay out.
+backup_code() {
+  ssh -o BatchMode=yes "${PLESK_HOST}" bash -s -- "${VHOST_ROOT}" "${BACKUP_DIR}" "${BACKUP_FILE}" <<'REMOTE'
+set -euo pipefail
+umask 077
+mkdir -p "$2"
+tar -C "$1" -czf "$3" oqlos-dsl-app httpdocs admin.oqlos.com api.oqlos.com
+tar -tzf "$3" >/dev/null
+REMOTE
+}
+
+# Certificate validation files and Plesk's own PHP settings are never published,
+# so they are not restored either.
+restore_code() {
+  ssh -o BatchMode=yes "${PLESK_HOST}" bash -s -- "${VHOST_ROOT}" "${BACKUP_DIR}" "${BACKUP_FILE}" <<'REMOTE'
+set -euo pipefail
+umask 077
+work="$(mktemp -d "$2/restore.XXXXXX")"
+trap 'rm -rf -- "${work:?}"' EXIT
+tar -C "${work}" -xpzf "$3"
+for dir in oqlos-dsl-app httpdocs admin.oqlos.com api.oqlos.com; do
+  test -d "${work}/${dir}"
+done
+opts=(-a --checksum --delete --exclude=.well-known/acme-challenge/ --exclude=.well-known/pki-validation/ --exclude=.php-ini --exclude=.php-version)
+for dir in oqlos-dsl-app httpdocs admin.oqlos.com api.oqlos.com; do
+  rsync "${opts[@]}" "${work}/${dir}/" "$1/${dir}/"
+  left="$(rsync "${opts[@]}" --dry-run --itemize-changes "${work}/${dir}/" "$1/${dir}/")"
+  test -z "${left}"
+done
+REMOTE
+}
+
+prune_backups() {
+  ssh -o BatchMode=yes "${PLESK_HOST}" bash -s -- "${BACKUP_DIR}" "${KEEP_BACKUPS}" <<'REMOTE'
+set -euo pipefail
+cd "$1"
+ls -1 | grep -E '^publish-[0-9]{8}T[0-9]{6}Z-[0-9]+\.tgz$' | sort -r | tail -n "+$(($2 + 1))" | while IFS= read -r old; do
+  rm -f -- "${old}"
+done
+REMOTE
+}
+
+CODE_CHANGED=0
+on_exit() {
+  local rc=$?
+  trap - EXIT
+  trap '' INT TERM HUP
+  if [ "${CODE_CHANGED}" -eq 1 ]; then
+    [ "${rc}" -ne 0 ] || rc=1
+    set +e
+    echo "=== Publication failed (exit ${rc}); restoring the previous version ===" >&2
+    if restore_code || { sleep 5; restore_code; }; then
+      echo "PUBLISH-ROLLBACK-OK: the previous version is back from ${BACKUP_FILE}" >&2
+    else
+      echo "PUBLISH-ROLLBACK-FAILED: the site may hold a mixed version. The previous one is in ${PLESK_HOST}:${BACKUP_FILE}" >&2
+    fi
+  fi
+  exit "${rc}"
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+echo "=== 0. Verifying authoritative DNS before any change ==="
+verify_auth_dns "oqlos.com"
+verify_auth_dns "admin.oqlos.com"
+verify_auth_dns "api.oqlos.com"
+
 echo "=== 1. Ensuring Plesk directories exist ==="
 ssh -o BatchMode=yes "${PLESK_HOST}" "mkdir -p ${APP_LIB_DIR} ${APP_SSOT_DIR} ${HTTPDOCS_DIR}/legal ${ADMIN_DIR} ${API_DIR} ${PRIVATE_DIR}/configs ${PRIVATE_DIR}/uribus-logs ${PRIVATE_DIR}/data && chown -R ${USER_OWNER} ${PRIVATE_DIR} && chmod 700 ${PRIVATE_DIR} ${PRIVATE_DIR}/configs ${PRIVATE_DIR}/uribus-logs ${PRIVATE_DIR}/data"
+
+echo "=== 1b. Copying the current version -> ${BACKUP_FILE} ==="
+backup_code
+CODE_CHANGED=1
 
 echo "=== 2. Syncing DSLLM page, config & auth libraries + SSOT -> ${APP_LIB_DIR}/ ==="
 rsync "${RSYNC_OPTS[@]}" "${ROOT_DIR}/app/lib/" "${PLESK_HOST}:${APP_LIB_DIR}/"
@@ -47,6 +128,7 @@ rsync "${RSYNC_OPTS[@]}" --exclude='.php-ini' --exclude='.php-version' --exclude
 
 echo "=== 5. Removing Plesk placeholder index.html & enforcing ownership ==="
 ssh -o BatchMode=yes "${PLESK_HOST}" "
+  set -e
   rm -f ${HTTPDOCS_DIR}/index.html ${ADMIN_DIR}/index.html ${API_DIR}/index.html
   chown ${VHOST_OWNER} ${HTTPDOCS_DIR} ${ADMIN_DIR} ${API_DIR}
   chmod 750 ${HTTPDOCS_DIR} ${ADMIN_DIR} ${API_DIR}
@@ -56,73 +138,61 @@ ssh -o BatchMode=yes "${PLESK_HOST}" "
   find ${VHOST_ROOT}/oqlos-dsl-app ${HTTPDOCS_DIR} ${ADMIN_DIR} ${API_DIR} -mindepth 1 -type d -exec chmod 755 {} +
   PHP_BIN=/opt/plesk/php/8.3/bin/php
   if [ ! -x \"\${PHP_BIN}\" ]; then PHP_BIN=php; fi
-  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosPageDsl.php
-  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosConfigDsl.php
-  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosUribusLogs.php
-  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosReadTokens.php
-  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosDataStore.php
-  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosRenderer.php
-  \"\${PHP_BIN}\" -l ${APP_LIB_DIR}/OqlosAuth.php
-  \"\${PHP_BIN}\" -l ${HTTPDOCS_DIR}/index.php
-  \"\${PHP_BIN}\" -l ${API_DIR}/index.php
-  \"\${PHP_BIN}\" -l ${ADMIN_DIR}/index.php
-  \"\${PHP_BIN}\" -l ${ADMIN_DIR}/api.php
-  \"\${PHP_BIN}\" -l ${ADMIN_DIR}/auth-callback.php
+  for f in ${APP_LIB_DIR}/*.php ${HTTPDOCS_DIR}/*.php ${API_DIR}/*.php ${ADMIN_DIR}/*.php; do
+    \"\${PHP_BIN}\" -l \"\${f}\"
+  done
 "
 
-echo "=== 6. Verifying authoritative DNS, TLS & live HTTPS (oqlos.com + admin.oqlos.com + api.oqlos.com) ==="
+echo "=== 6. Verifying TLS & live HTTPS (oqlos.com + admin.oqlos.com + api.oqlos.com) ==="
 sleep 2
-verify_auth_dns "oqlos.com"
-verify_auth_dns "admin.oqlos.com"
-verify_auth_dns "api.oqlos.com"
 
-OQL_HDRS="$(curl -4 --max-time 10 -sfI https://oqlos.com/ | tr -d '\r')"
+OQL_HDRS="$(fetch -sfI https://oqlos.com/ | tr -d '\r')"
 printf '%s\n' "${OQL_HDRS}" | sed -n '1,8p'
 printf '%s\n' "${OQL_HDRS}" | grep -qi '^content-security-policy:'
 printf '%s\n' "${OQL_HDRS}" | grep -qi '^strict-transport-security:'
 printf '%s\n' "${OQL_HDRS}" | grep -qi '^link:.*rel="service-desc"'
 printf '%s\n' "${OQL_HDRS}" | grep -qi '^link:.*rel="alternate"'
 echo "CSP + HSTS + discovery Link headers verified on https://oqlos.com/"
-curl -4 --max-time 10 -sf https://oqlos.com/ | grep -o "<!-- oqlos-dsl [^>]*-->"
-curl -4 --max-time 10 -sf https://oqlos.com/?op=healthz
+fetch -sf https://oqlos.com/ | grep -o "<!-- oqlos-dsl [^>]*-->"
+fetch -sf https://oqlos.com/?op=healthz
 echo ""
-curl -4 --max-time 10 -sf https://oqlos.com/?op=packages | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema']=='dsllm.oqlos-page/2' and len(d['packages'])>=4; print('packages enabled:', [p['id'] for p in d['packages']])"
-curl -4 --max-time 10 -sf https://oqlos.com/?op=languages | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema']=='oqlos.language-registry/v1' and len(d['languages'])>=15; print('languages registered:', len(d['languages']))"
-curl -4 --max-time 10 -sf https://api.oqlos.com/healthz | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['ok'] and d['service']=='api.oqlos.com'; print('api.oqlos.com healthz:', d)"
-curl -4 --max-time 10 -sf https://api.oqlos.com/openapi.json | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0' and '/v1/configs' in d.get('paths',{}); print('api.oqlos.com openapi:', d['openapi'], 'paths:', len(d['paths']))"
-API_UNAUTH="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' https://api.oqlos.com/v1/configs)"
+fetch -sf https://oqlos.com/?op=packages | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema']=='dsllm.oqlos-page/2' and len(d['packages'])>=4; print('packages enabled:', [p['id'] for p in d['packages']])"
+fetch -sf https://oqlos.com/?op=languages | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema']=='oqlos.language-registry/v1' and len(d['languages'])>=15; print('languages registered:', len(d['languages']))"
+fetch -sf https://api.oqlos.com/healthz | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['ok'] and d['service']=='api.oqlos.com'; print('api.oqlos.com healthz:', d)"
+fetch -sf https://api.oqlos.com/openapi.json | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0' and '/v1/configs' in d.get('paths',{}); print('api.oqlos.com openapi:', d['openapi'], 'paths:', len(d['paths']))"
+API_UNAUTH="$(fetch -so /dev/null -w '%{http_code}' https://api.oqlos.com/v1/configs)"
 test "${API_UNAUTH}" = "401"
 echo "api.oqlos.com unauth configs -> HTTP ${API_UNAUTH}"
-curl -4 --max-time 10 -sf https://oqlos.com/?op=config | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema'] in ('dsllm.oqlos-page/1','dsllm.oqlos-page/2'); print('config rev:', d['revision'], d['schema'])"
-curl -4 --max-time 10 -sf https://oqlos.com/?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0'; assert '/llms.txt' in d.get('paths',{}) and '/?op=packages' in d.get('paths',{}); assert 'x-oqlos-services' in d; print('openapi:', d['openapi'], 'services:', len(d['x-oqlos-services']))"
+fetch -sf https://oqlos.com/?op=config | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['schema'] in ('dsllm.oqlos-page/1','dsllm.oqlos-page/2'); print('config rev:', d['revision'], d['schema'])"
+fetch -sf https://oqlos.com/?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0'; assert '/llms.txt' in d.get('paths',{}) and '/?op=packages' in d.get('paths',{}); assert 'x-oqlos-services' in d; print('openapi:', d['openapi'], 'services:', len(d['x-oqlos-services']))"
 for legal in privacy terms sla dpa; do
-  code="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' "https://oqlos.com/legal/${legal}.html")"
+  code="$(fetch -so /dev/null -w '%{http_code}' "https://oqlos.com/legal/${legal}.html")"
   test "${code}" = "200"
   echo "legal/${legal}.html -> HTTP ${code}"
 done
-curl -4 --max-time 10 -sf "https://oqlos.com/?op=legal&doc=privacy&format=json" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['doc']=='privacy' and d['bytes']>100; print('legal metadata json ok:', d['doc'], d['bytes'])"
+fetch -sf "https://oqlos.com/?op=legal&doc=privacy&format=json" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['doc']=='privacy' and d['bytes']>100; print('legal metadata json ok:', d['doc'], d['bytes'])"
 for seo in robots.txt sitemap.xml llms.txt .well-known/security.txt; do
-  code="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' "https://oqlos.com/${seo}")"
+  code="$(fetch -so /dev/null -w '%{http_code}' "https://oqlos.com/${seo}")"
   test "${code}" = "200"
   echo "${seo} -> HTTP ${code}"
 done
-curl -4 --max-time 10 -sf https://oqlos.com/llms.txt | grep -q "user.oqlos.com"
-curl -4 --max-time 10 -sf https://oqlos.com/.well-known/security.txt | grep -q "security@oqlos.com"
-curl -4 --max-time 10 -sfI "https://oqlos.com/?op=config" | tr -d '\r' | grep -qi '^etag:'
+fetch -sf https://oqlos.com/llms.txt | grep "user.oqlos.com" >/dev/null
+fetch -sf https://oqlos.com/.well-known/security.txt | grep "security@oqlos.com" >/dev/null
+fetch -sfI "https://oqlos.com/?op=config" | tr -d '\r' | grep -i '^etag:' >/dev/null
 
-ADM_HDRS="$(curl -4 --max-time 10 -sfI https://admin.oqlos.com/ | tr -d '\r')"
+ADM_HDRS="$(fetch -sfI https://admin.oqlos.com/ | tr -d '\r')"
 printf '%s\n' "${ADM_HDRS}" | sed -n '1,6p'
 printf '%s\n' "${ADM_HDRS}" | grep -qi '^content-security-policy:'
 printf '%s\n' "${ADM_HDRS}" | grep -qi '^strict-transport-security:'
 printf '%s\n' "${ADM_HDRS}" | grep -qi '^x-robots-tag:.*noindex'
 echo "CSP + HSTS + X-Robots-Tag verified on https://admin.oqlos.com/"
-curl -4 --max-time 10 -sf https://admin.oqlos.com/api.php?op=healthz | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['ok'] and d['uptime_check'] is True and isinstance(d['revision'], int); print('admin healthz:', d)"
-curl -4 --max-time 10 -sf https://admin.oqlos.com/api.php?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0' and '/api.php?op=config' in d.get('paths',{}); print('admin openapi:', d['openapi'])"
-ADMIN_UNAUTH="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' https://admin.oqlos.com/api.php?op=config)"
+fetch -sf https://admin.oqlos.com/api.php?op=healthz | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['ok'] and d['uptime_check'] is True and isinstance(d['revision'], int); print('admin healthz:', d)"
+fetch -sf https://admin.oqlos.com/api.php?op=openapi | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['openapi']=='3.1.0' and '/api.php?op=config' in d.get('paths',{}); print('admin openapi:', d['openapi'])"
+ADMIN_UNAUTH="$(fetch -so /dev/null -w '%{http_code}' https://admin.oqlos.com/api.php?op=config)"
 test "${ADMIN_UNAUTH}" = "401"
 echo "admin.oqlos.com unauth config -> HTTP ${ADMIN_UNAUTH}"
-ADMIN_AUTH_LOC="$(curl -4 --max-time 10 -s -o /dev/null -D - https://admin.oqlos.com/api.php?op=auth/login | awk '/^[Ll]ocation:/{print $2}' | tr -d '\r')"
-ADMIN_AUTH_CODE="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' "${ADMIN_AUTH_LOC}")"
+ADMIN_AUTH_LOC="$(fetch -s -o /dev/null -D - https://admin.oqlos.com/api.php?op=auth/login | awk '/^[Ll]ocation:/{print $2}' | tr -d '\r')"
+ADMIN_AUTH_CODE="$(fetch -so /dev/null -w '%{http_code}' "${ADMIN_AUTH_LOC}")"
 test "${ADMIN_AUTH_CODE}" = "200"
 echo "admin.oqlos.com PersonAuth authorize -> HTTP ${ADMIN_AUTH_CODE}"
 
@@ -144,5 +214,8 @@ if [ -f "${PLESK_CHECKER}" ]; then
     fi
   fi
 fi
+
+CODE_CHANGED=0
+prune_backups || echo "NOTICE: old code copies in ${BACKUP_DIR} were not removed" >&2
 
 echo "=== Published https://oqlos.com/ and https://admin.oqlos.com/ successfully ==="
