@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+DEPLOY_DIR="$(cd "$(dirname "$0")" && pwd)"
 RECOVERY_DIR="/home/tom/github/oqlos/oqlos-com/.subactor/recovery"
 LOCK_FILE="${RECOVERY_DIR}/oqlos-auto-promote.lock"
 STATUS_FILE="${RECOVERY_DIR}/auto-promote-status.json"
@@ -26,7 +27,7 @@ restore_koru_lane() {
 }
 trap restore_koru_lane EXIT
 
-RESULTS_JSON="$(python3 - "${KORU_PY}" <<'PYEOF'
+RESULTS_JSON="$(python3 - "${KORU_PY}" "${DEPLOY_DIR}" <<'PYEOF'
 import json
 import re
 import subprocess
@@ -35,6 +36,12 @@ import yaml
 from pathlib import Path
 
 koru_py = sys.argv[1]
+sys.path.insert(0, sys.argv[2])
+from koru_propose import propose
+
+# Patches for these repositories go to the Validator as pull requests.
+# They are never pushed to main or published from here.
+through_pull_request = {"/home/tom/github/oqlos/oqlos-com"}
 repos = [
     "/home/tom/github/oqlos/oqlos-com",
     "/home/tom/github/oqlos/user",
@@ -76,6 +83,12 @@ def verify_seccomp(repo: str):
     )
     return run([koru_py, "-c", code], cwd=repo)
 
+def verify_all(path: str):
+    for name, res in (("make test", run(["make", "-C", path, "test"])), ("sandbox", verify_seccomp(path))):
+        if res.returncode != 0:
+            return f"{name}: {(res.stderr or res.stdout)[-300:]}"
+    return ""
+
 report = {}
 for repo in repos:
     p = Path(repo)
@@ -95,7 +108,15 @@ for repo in repos:
         report[repo] = {"status": "skipped_ticket_in_progress"}
         continue
 
-    run(["git", "-C", repo, "fetch", "origin", "main"])
+    fetched = run(["git", "-C", repo, "fetch", "origin", "main"])
+    if repo in through_pull_request:
+        if run(["git", "-C", repo, "branch", "--show-current"]).stdout.strip() != "main":
+            report[repo] = {"status": "skipped_primary_not_on_main"}
+            continue
+        moved = run(["git", "-C", repo, "merge", "--ff-only", "origin/main"])
+        if fetched.returncode != 0 or moved.returncode != 0:
+            report[repo] = {"status": "main_not_updated", "error": (fetched.stderr + moved.stderr)[-400:]}
+            continue
     behind_res = run(["git", "-C", repo, "rev-list", "--count", "main..origin/main"])
     if behind_res.returncode == 0 and int(behind_res.stdout.strip() or "0") > 0:
         rb = run(["git", "-C", repo, "rebase", "origin/main"])
@@ -133,6 +154,9 @@ for repo in repos:
         continue
 
     eligible.sort(key=lambda item: item["ticket_id"])
+    if repo in through_pull_request:
+        report[repo] = propose(repo, eligible, verify_all)
+        continue
     stopped_koru = False
     if repo.endswith("/oqlos-com") and run(["systemctl", "--user", "is-active", "--quiet", "koru-lane-oqlos-web.service"]).returncode == 0:
         run(["systemctl", "--user", "stop", "koru-lane-oqlos-web.service"])

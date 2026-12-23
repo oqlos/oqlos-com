@@ -110,3 +110,8 @@ Dla wielogodzinnej realizacji zaległych i przyszłych zadań bez udziału czło
    - Dedykowana, odizolowana gniazdem (`KORU_AUTOPILOT_SOCKET=/run/user/1000/koru-autopilot-oqlos-web.sock`, `--agent-lane none`) i dławiona zasobowo (`CPUQuota=35%`, `Nice=15`, `IOWeight=10`) linia wykonawcza na przypiętym runtime Koru + SubLLM (`SUBLLM_POLICY_FILE=/home/tom/.config/subactor/coding-agent-subllm-oqllm-zai-20261218.toml`, `SUBLLM_PROVIDER_ORDER=oqllm,zai` przez lokalne proxy `oqllm-proxy :11437` z zapasowym `zai`), przetwarzająca lokalne tickety `.planfile/` z `max_attempts: 4` i `retain_terminal_days: 7` oraz weryfikacją `make test`.
 4. **Willman (`willman-hub.service` + `willman-oqlos-stimulate.timer` co 45 min):**
    - Skrypt [`deploy/willman-oqlos-stimulate.sh`](../deploy/willman-oqlos-stimulate.sh) wykonuje `willman stimulate` na `/home/tom/github/oqlos` oraz (przy `5-min load < 40`) jedną ograniczoną iterację przypiętego `koru --queue --max-iterations 1` z polityką `coding-agent-subllm-oqllm-zai-20261218.toml` (`oqllm,zai`) na pierwszym czystym repozytorium (`user`, `pay-oqlos-com`), zapisując pokwitowanie atomowo w `.subactor/recovery/willman-stimulate-last.json`.
+
+### Droga poprawek Koru do strony
+- `oqlos-com`: [`deploy/koru-oqlos-auto-promote.sh`](../deploy/koru-oqlos-auto-promote.sh) otwiera PR dla Validatora, po jednym naraz. Nie wysyła niczego do `main` i nie publikuje strony. Po scaleniu usuwa scalony worktree, a publikację uruchamia operator (`make publish`).
+- `user` i `pay-oqlos-com`: ten sam skrypt nadal wysyła poprawki prosto do `main` i publikuje je.
+- Wynik ostatniego przebiegu: `.subactor/recovery/auto-promote-status.json`.
