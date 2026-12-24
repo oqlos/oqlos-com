@@ -97,6 +97,13 @@ try {
     $path = parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
     $path = rtrim($path, '/') ?: '/';
 
+    // Reject oversized request bodies up front so nothing is silently truncated into a
+    // misleading invalid-JSON error. /v1/data endpoints allow up to 16 MB separately.
+    $requestBodyLimit = 262144; // 256 KB
+    if (!str_starts_with($path, '/v1/data/') && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $requestBodyLimit) {
+        $sendJson(413, ['ok' => false, 'error' => 'Przekroczony limit rozmiaru treści żądania (256 KB).']);
+    }
+
     if ($method === 'GET' && ($path === '/openapi.json' || ($path === '/' && ($_GET['op'] ?? '') === 'openapi'))) {
         $sendJson(200, [
             'openapi' => '3.1.0',
