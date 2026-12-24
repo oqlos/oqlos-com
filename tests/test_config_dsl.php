@@ -270,6 +270,48 @@ DSL;
             [$st, $body] = $req('GET', '/healthz');
             assertTrue($st === 200 && str_contains($body, 'api.oqlos.com'), 'GET /healthz ok');
 
+            // Request bodies over 256 KB (262145 bytes) must fail fast with 413 naming the limit
+            // instead of being silently truncated into a misleading invalid-JSON error.
+            $bigBody = static function (int $size, bool $json): string {
+                if ($json) {
+                    $head = '{"pad":"';
+                    $tail = '"}';
+                    return $head . str_repeat('x', $size - strlen($head) - strlen($tail)) . $tail;
+                }
+                return str_repeat('x', $size);
+            };
+            $bearerHeaders = ['Authorization: Bearer ' . $token];
+            [$listStBefore, $listBefore] = $req('GET', '/v1/configs', null, $bearerHeaders);
+            [$histStBefore, $histBefore] = $req('GET', '/v1/configs/reqbodylimit/probe/history', null, $bearerHeaders);
+            foreach ([
+                ['PUT', '/v1/configs/reqbodylimit/probe', 'application/json', true],
+                ['PUT', '/v1/configs/reqbodylimit/probe', 'text/plain', false],
+                ['POST', '/v1/configs/reqbodylimit/probe/rollback', 'application/json', true],
+                ['POST', '/v1/configs/reqbodylimit/probe/rollback', 'text/plain', false],
+            ] as [$bigMethod, $bigPath, $bigCtype, $bigIsJson]) {
+                [$bigSt, $bigResp] = $req(
+                    $bigMethod,
+                    $bigPath,
+                    $bigBody(262145, $bigIsJson),
+                    array_merge($bearerHeaders, ['Content-Type: ' . $bigCtype])
+                );
+                assertTrue($bigSt === 413, $bigMethod . ' ' . $bigCtype . ' body of 262145 bytes must return 413, got ' . $bigSt);
+                assertTrue(str_contains($bigResp, '256'), '413 error message must state the 256 KB limit');
+            }
+            [$listStAfter, $listAfter] = $req('GET', '/v1/configs', null, $bearerHeaders);
+            [$histStAfter, $histAfter] = $req('GET', '/v1/configs/reqbodylimit/probe/history', null, $bearerHeaders);
+            assertTrue($listStAfter === $listStBefore && $listAfter === $listBefore, 'config list is unchanged after 413 responses');
+            assertTrue($histStAfter === $histStBefore && $histAfter === $histBefore, 'history is unchanged after 413 responses');
+            // A body of exactly 262144 bytes (equal to the limit) must still be processed normally, not rejected with 413.
+            foreach ([
+                ['PUT', '/v1/configs/reqbodylimit/probe', 'application/json', true],
+                ['PUT', '/v1/configs/reqbodylimit/probe', 'text/plain', false],
+                ['POST', '/v1/configs/reqbodylimit/probe/rollback', 'application/json', true],
+            ] as [$eqMethod, $eqPath, $eqCtype, $eqIsJson]) {
+                [$eqSt] = $req($eqMethod, $eqPath, $bigBody(262144, $eqIsJson), array_merge($bearerHeaders, ['Content-Type: ' . $eqCtype]));
+                assertTrue($eqSt !== 413, $eqMethod . ' ' . $eqCtype . ' body of exactly 262144 bytes must not return 413, got ' . $eqSt);
+            }
+
             // 401 responses must include WWW-Authenticate: Bearer (no token value, invalid_token for bad token)
             $headerValue = static function (array $hdrs, string $name): string {
                 foreach ($hdrs as $h) {
