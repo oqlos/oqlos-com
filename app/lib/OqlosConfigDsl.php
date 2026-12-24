@@ -188,6 +188,10 @@ final class OqlosConfigDsl
             if (!is_array($latest)) {
                 continue;
             }
+            // Only the file that a read would open, so a configuration is never listed twice.
+            if ($file !== self::storePath($storeDir, (string)($doc['namespace'] ?? ''), (string)($doc['key'] ?? ''))) {
+                continue;
+            }
             $items[] = [
                 'namespace' => (string)$doc['namespace'],
                 'key' => (string)$doc['key'],
@@ -333,13 +337,13 @@ final class OqlosConfigDsl
         if (!is_dir($storeDir) && !mkdir($storeDir, 0750, true) && !is_dir($storeDir)) {
             throw new RuntimeException('Nie można utworzyć katalogu konfiguracji DSL.', 500);
         }
-        $file = self::storePath($storeDir, $ns, $k);
         // Reading the current version, checking it and writing the next one belong together.
         $lock = @fopen(rtrim($storeDir, '/') . '/.lock', 'c');
         if ($lock === false || !flock($lock, LOCK_EX)) {
             throw new RuntimeException('Nie można zablokować magazynu konfiguracji DSL.', 503);
         }
         try {
+            $file = self::storePath($storeDir, $ns, $k);
             $entry = self::appendVersion($file, $ns, $k, $canonicalDsl, $parsed, $actor, $note, $expectedVersion, $ifMatchSha256);
         } finally {
             flock($lock, LOCK_UN);
@@ -514,9 +518,25 @@ final class OqlosConfigDsl
             . '</body></html>';
     }
 
+    /**
+     * The file of one configuration: namespace--key.json when that name can be split in only one way.
+     *
+     * a--b/c and a/b--c would share a--b--c.json, so such pairs use namespace~key.json; "~" is not
+     * allowed in a namespace or key. A pair that already owns a file with the earlier name keeps it.
+     */
     private static function storePath(string $storeDir, string $ns, string $key): string
     {
-        return rtrim($storeDir, '/') . '/' . $ns . '--' . $key . '.json';
+        $dir = rtrim($storeDir, '/') . '/';
+        $earlier = $dir . $ns . '--' . $key . '.json';
+        if (preg_match_all('/-(?=-)/', $ns . '--' . $key) === 1) {
+            return $earlier;
+        }
+        $file = $dir . $ns . '~' . $key . '.json';
+        if (is_file($file) || !is_file($earlier)) {
+            return $file;
+        }
+        $doc = self::readStoreFile($earlier); // a damaged file stops here: its owner is unknown
+        return ($doc['namespace'] ?? null) === $ns && ($doc['key'] ?? null) === $key ? $earlier : $file;
     }
 
     private static function readStoreFile(string $file): ?array
