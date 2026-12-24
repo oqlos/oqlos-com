@@ -420,8 +420,8 @@ final class OqlosConfigDsl
             $storeDir,
             $namespace,
             $key,
-            $target['dsl_text'],
             null,
+            $target['data'], // versions saved earlier may hold text without quotes in dsl_text
             $actor,
             "Rollback do wersji {$targetVersion}"
         );
@@ -537,7 +537,7 @@ final class OqlosConfigDsl
     private static function writeStoreFileAtomic(string $file, array $payload): void
     {
         $tmp = $file . '.tmp.' . bin2hex(random_bytes(6));
-        $encoded = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $encoded = json_encode($payload, JSON_PRESERVE_ZERO_FRACTION | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         if (!is_string($encoded) || file_put_contents($tmp, $encoded . "\n", LOCK_EX) === false) {
             throw new RuntimeException('Nie udało się zapisać pliku konfiguracji DSL.', 500);
         }
@@ -561,7 +561,7 @@ final class OqlosConfigDsl
         if (preg_match('/^-?\d+$/', $raw) === 1) {
             return (int)$raw;
         }
-        if (preg_match('/^-?\d+\.\d+$/', $raw) === 1) {
+        if (preg_match('/^-?\d+\.\d+(e[+-]\d+)?$/', $raw) === 1) {
             return (float)$raw;
         }
         if (($raw !== '' && ($raw[0] === '"' || $raw[0] === '[' || $raw[0] === '{'))) {
@@ -581,14 +581,17 @@ final class OqlosConfigDsl
         if ($val === null) {
             return 'null';
         }
-        if (is_int($val) || is_float($val)) {
+        if (is_int($val)) {
             return (string)$val;
         }
+        if (is_float($val)) {
+            return is_finite($val) ? (string)json_encode($val, JSON_PRESERVE_ZERO_FRACTION) : (string)$val;
+        }
         if (is_array($val)) {
-            return (string)json_encode($val, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            return (string)json_encode($val, JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         }
         $s = (string)$val;
-        if ($s === '' || preg_match('/[\s#="\'\[\]{}]/', $s) === 1 || in_array($s, ['true', 'false', 'null'], true)) {
+        if ($s === '' || preg_match('/[\s#="\'\[\]{}]/', $s) === 1 || self::parseScalarOrJson($s) !== $s) {
             return (string)json_encode($s, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         }
         return $s;

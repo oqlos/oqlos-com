@@ -59,7 +59,7 @@ $sendJson = static function (int $status, array $payload, array $extraHeaders = 
     foreach ($extraHeaders as $hName => $hVal) {
         header($hName . ': ' . $hVal);
     }
-    echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    echo json_encode($payload, JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
 };
 
