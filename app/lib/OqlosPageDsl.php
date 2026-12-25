@@ -329,6 +329,16 @@ final class OqlosPageDsl
      * serialize instead of overwriting each other's revisions. The lock
      * is always released in finally - also after errors and exceptions -
      * so a failed save never blocks the next one.
+     *
+     * The version journal stores the e-mail address of the acting
+     * administrator, so every writer keeps the state files private: the
+     * lock file is chmod'd to 0600 right after it is opened, the whole
+     * operation runs under umask 0177 so the temporary file and every
+     * newly created state file end up 0600 even under umask 000, and
+     * versions.json is chmod'd to 0600 again after the operation so an
+     * existing journal with wider permissions (e.g. 0644) is re-hardened
+     * by the next save or rollback. The ambient umask is restored in
+     * finally.
      */
     public static function withStateLock(string $stateDir, callable $operation)
     {
@@ -340,13 +350,21 @@ final class OqlosPageDsl
         if ($handle === false) {
             throw new \RuntimeException('cannot open state lock: ' . $lockPath);
         }
+        @chmod($lockPath, 0600);
         if (!flock($handle, LOCK_EX)) {
             fclose($handle);
             throw new \RuntimeException('cannot acquire state lock: ' . $lockPath);
         }
+        $previousUmask = umask(0177);
         try {
-            return $operation();
+            $result = $operation();
+            $versionsPath = self::versionsPath($stateDir);
+            if (is_file($versionsPath)) {
+                @chmod($versionsPath, 0600);
+            }
+            return $result;
         } finally {
+            umask($previousUmask);
             flock($handle, LOCK_UN);
             fclose($handle);
         }

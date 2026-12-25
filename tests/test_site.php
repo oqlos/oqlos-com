@@ -212,6 +212,37 @@ PHP;
     file_put_contents($lockJournalPath, $lockGoodJournal);
     $lockRecoverySave = OqlosPageDsl::saveRevision($lockStateDir, '{"schema":"' . OqlosPageDsl::SCHEMA . '"}', 74);
     assertTrue(($lockRecoverySave['status'] ?? 0) === 200 && ($lockRecoverySave['revision'] ?? 0) === 75, 'the next correct save succeeds after the errors, proving the state lock was released');
+    // 0-private-modes. saveRevision/rollbackRevision keep versions.json and versions.lock at 0600
+    $permStateDir = $tmpDir . '/perm-state';
+    $permJournalPath = OqlosPageDsl::versionsPath($permStateDir);
+    $permLockPath = OqlosPageDsl::stateLockPath($permStateDir);
+    $permFileMode = static function (string $path): int {
+        clearstatcache();
+        return fileperms($path) & 0777;
+    };
+    $permOldUmask = umask(0);
+    try {
+        $permSave1 = OqlosPageDsl::saveRevision($permStateDir, '{"schema":"' . OqlosPageDsl::SCHEMA . '","seq":1}', 0);
+        assertTrue(($permSave1['status'] ?? 0) === 200 && ($permSave1['revision'] ?? -1) === 1, 'the first save under umask 000 stores revision 1');
+        assertTrue($permFileMode($permJournalPath) === 0600, 'versions.json is 0600 after the first save even under umask 000');
+        assertTrue($permFileMode($permLockPath) === 0600, 'versions.lock is 0600 even under umask 000');
+        $permSave2 = OqlosPageDsl::saveRevision($permStateDir, '{"schema":"' . OqlosPageDsl::SCHEMA . '","seq":2}', 1);
+        assertTrue(($permSave2['status'] ?? 0) === 200 && ($permSave2['revision'] ?? -1) === 2, 'the second save under umask 000 stores revision 2');
+        assertTrue($permFileMode($permJournalPath) === 0600, 'versions.json is still 0600 after the second save');
+        $permRollback = OqlosPageDsl::rollbackRevision($permStateDir, 1, 2);
+        assertTrue(($permRollback['status'] ?? 0) === 200 && ($permRollback['revision'] ?? -1) === 1, 'rollback under umask 000 truncates the journal to revision 1');
+        assertTrue($permFileMode($permJournalPath) === 0600, 'versions.json is still 0600 after the rollback');
+        chmod($permJournalPath, 0644);
+        chmod($permLockPath, 0644);
+        assertTrue($permFileMode($permJournalPath) === 0644 && $permFileMode($permLockPath) === 0644, 'the test loosens versions.json and versions.lock to 0644');
+        $permSave3 = OqlosPageDsl::saveRevision($permStateDir, '{"schema":"' . OqlosPageDsl::SCHEMA . '","seq":3}', 1);
+        assertTrue(($permSave3['status'] ?? 0) === 200 && ($permSave3['revision'] ?? -1) === 2, 'the save over a 0644 journal succeeds');
+        assertTrue($permFileMode($permJournalPath) === 0600, 'an existing versions.json with 0644 is re-hardened to 0600 by the next save');
+        assertTrue($permFileMode($permLockPath) === 0600, 'versions.lock with 0644 is re-hardened to 0600 by the next save');
+        assertTrue(array_values(array_diff(scandir($permStateDir), ['.', '..', 'versions.json', 'versions.lock'])) === [], 'no temporary file is left in the state dir after saves and rollbacks');
+    } finally {
+        umask($permOldUmask);
+    }
     // 0-themes. OqlosPageDsl::countSupportedThemes: pure count of the THEMES constant without side effects
     assertTrue(is_int(OqlosPageDsl::countSupportedThemes()), 'countSupportedThemes returns an int');
     assertTrue(OqlosPageDsl::countSupportedThemes() === count(OqlosPageDsl::THEMES), 'countSupportedThemes returns count(self::THEMES)');
