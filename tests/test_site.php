@@ -111,6 +111,19 @@ try {
     assertTrue(OqlosPageDsl::countSupportedThemes() === 3, 'countSupportedThemes counts dark, light and compact');
     assertTrue(OqlosPageDsl::countSupportedThemes() === OqlosPageDsl::countSupportedThemes(), 'countSupportedThemes is deterministic across repeated calls');
 
+    // 0-normalize-theme. OqlosPageDsl::normalizeTheme: pure whitespace/case normalization defaulting everything else to dark
+    assertTrue(is_string(OqlosPageDsl::normalizeTheme('dark')), 'normalizeTheme returns a string');
+    assertTrue(OqlosPageDsl::normalizeTheme('dark') === 'dark', 'normalizeTheme keeps the canonical dark theme verbatim');
+    assertTrue(OqlosPageDsl::normalizeTheme('light') === 'light', 'normalizeTheme keeps the canonical light theme verbatim');
+    assertTrue(OqlosPageDsl::normalizeTheme('  dark  ') === 'dark', 'normalizeTheme trims surrounding whitespace');
+    assertTrue(OqlosPageDsl::normalizeTheme('LIGHT') === 'light', 'normalizeTheme lowercases the raw input');
+    assertTrue(OqlosPageDsl::normalizeTheme(' Dark ') === 'dark', 'normalizeTheme trims and lowercases in a single pass');
+    assertTrue(OqlosPageDsl::normalizeTheme('compact') === 'dark', 'normalizeTheme defaults the unsupported compact theme to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('') === 'dark', 'normalizeTheme defaults the empty string to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('   ') === 'dark', 'normalizeTheme defaults whitespace-only input to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('neon') === 'dark', 'normalizeTheme defaults an unknown theme to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('dark') === OqlosPageDsl::normalizeTheme('dark'), 'normalizeTheme is deterministic across repeated calls');
+
     // 0-enabled-packages. OqlosPageDsl::enabledPackages: pure re-indexed listing of the enabled B2B packages
     assertTrue(OqlosPageDsl::enabledPackages([]) === [], 'enabledPackages returns an empty list when the packages member is missing');
     assertTrue(OqlosPageDsl::enabledPackages(['packages' => []]) === [], 'enabledPackages returns an empty list for an empty packages member');
