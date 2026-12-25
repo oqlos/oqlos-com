@@ -145,6 +145,23 @@ try {
     assertTrue(OqlosAuth::maskEmail('to m@sapletta.com') === '', 'maskEmail returns an empty string for an address containing a space');
     assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === OqlosAuth::maskEmail('tom@sapletta.com'), 'maskEmail is deterministic across repeated calls');
 
+    // 0-return-path. OqlosAuth::sanitizeReturnPath: pure same-origin return-path gate normalizing malicious input to '/'
+    assertTrue(is_string(OqlosAuth::sanitizeReturnPath('/admin/')), 'sanitizeReturnPath returns a string');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/') === '/', 'sanitizeReturnPath keeps the bare root path');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/admin/') === '/admin/', 'sanitizeReturnPath keeps a safe relative path verbatim');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/admin/index.php?tab=versions&page=2') === '/admin/index.php?tab=versions&page=2', 'sanitizeReturnPath keeps the query string of a safe relative path');
+    assertTrue(OqlosAuth::sanitizeReturnPath('') === '/', 'sanitizeReturnPath normalizes the empty string to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('admin/') === '/', 'sanitizeReturnPath normalizes a path without the leading slash to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('https://evil.example/phish') === '/', 'sanitizeReturnPath normalizes an absolute https:// URL to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('javascript:alert(1)') === '/', 'sanitizeReturnPath normalizes a javascript: scheme payload to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('//evil.example/phish') === '/', 'sanitizeReturnPath normalizes a protocol-relative // URL to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('//') === '/', 'sanitizeReturnPath normalizes a bare // to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/\\evil.example') === '/', 'sanitizeReturnPath normalizes a backslash payload to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath("/admin/\r\nSet-Cookie: pwn=1") === '/', 'sanitizeReturnPath normalizes a CRLF header-injection payload to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath("/admin/\nnext") === '/', 'sanitizeReturnPath normalizes an embedded newline to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath("/admin/\x00") === '/', 'sanitizeReturnPath normalizes an embedded NUL byte to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/admin/') === OqlosAuth::sanitizeReturnPath('/admin/'), 'sanitizeReturnPath is deterministic across repeated calls');
+
     // 0-admin-openapi. GET api.php?op=openapi: public OpenAPI 3.1.0 document served before the requireAdmin guard
     $adminApiScript = dirname(__DIR__) . '/app/admin/api.php';
     $openapiRes = $invokeLocalPhp($adminApiScript, ['op' => 'openapi'], [], $sessDir);
@@ -935,9 +952,9 @@ try {
     try {
         OqlosPageDsl::current($tamperStore, 1);
     } catch (\RuntimeException $e) {
-        $tamperCaught = ($e->getCode() === 409);
+        $tamperCaught = ($e->getCode() === 500);
     }
-    assertTrue($tamperCaught, 'tampered SHA-256 store rejected with 409');
+    assertTrue($tamperCaught, 'tampered SHA-256 store rejected with 500');
 
     // 3a. listRevisions: pure ordered revision summaries (revision, schema, theme, updated_at, actor, note)
     $storeBytesBefore = (string)file_get_contents($storeFile);

@@ -339,6 +339,14 @@ final class OqlosAuth
         }
     }
 
+    /**
+     * Pure post-login return-path gate for the Location header: keeps
+     * safe same-origin relative paths that begin with a single '/'
+     * verbatim and normalizes every unsafe input to '/': the empty
+     * string, paths without a leading slash, '//' protocol-relative
+     * URLs, scheme payloads such as https: or javascript:, backslashes
+     * and control characters including CR/LF.
+     */
     public static function sanitizeReturnPath(string $path): string
     {
         if ($path === ''
