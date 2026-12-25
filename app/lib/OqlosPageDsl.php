@@ -302,6 +302,187 @@ final class OqlosPageDsl
     }
 
     /**
+     * Path of the exclusive lock file guarding the versioned page DSL
+     * state in $stateDir. Every writer (save and rollback) serializes on
+     * this single lock file.
+     */
+    public static function stateLockPath(string $stateDir): string
+    {
+        return rtrim($stateDir, '/\\') . '/versions.lock';
+    }
+
+    /**
+     * Path of the version journal that stores every saved page DSL
+     * revision together with its SHA-256 sum.
+     */
+    public static function versionsPath(string $stateDir): string
+    {
+        return rtrim($stateDir, '/\\') . '/versions.json';
+    }
+
+    /**
+     * Executes $operation while holding the exclusive state lock of
+     * $stateDir (flock LOCK_EX on versions.lock).
+     *
+     * The whole read -> check -> write cycle of a save or a rollback
+     * runs inside this one critical section, so concurrent writers
+     * serialize instead of overwriting each other's revisions. The lock
+     * is always released in finally - also after errors and exceptions -
+     * so a failed save never blocks the next one.
+     */
+    public static function withStateLock(string $stateDir, callable $operation)
+    {
+        if (!is_dir($stateDir) && !@mkdir($stateDir, 0700, true) && !is_dir($stateDir)) {
+            throw new \RuntimeException('cannot create state dir: ' . $stateDir);
+        }
+        $lockPath = self::stateLockPath($stateDir);
+        $handle = @fopen($lockPath, 'c');
+        if ($handle === false) {
+            throw new \RuntimeException('cannot open state lock: ' . $lockPath);
+        }
+        if (!flock($handle, LOCK_EX)) {
+            fclose($handle);
+            throw new \RuntimeException('cannot acquire state lock: ' . $lockPath);
+        }
+        try {
+            return $operation();
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
+
+    /**
+     * Reads and integrity-checks the version journal. MUST only be
+     * called while holding the state lock. A missing journal yields an
+     * empty one; a corrupt journal (invalid JSON, a malformed row or a
+     * stored profile whose SHA-256 no longer matches) throws
+     * RuntimeException so the failing save reports an error and never
+     * rewrites the corrupted file.
+     */
+    private static function loadVersionsLocked(string $stateDir): array
+    {
+        $path = self::versionsPath($stateDir);
+        if (!is_file($path)) {
+            return ['schema' => self::SCHEMA, 'revisions' => []];
+        }
+        $data = json_decode((string)file_get_contents($path), true);
+        if (!is_array($data) || !isset($data['revisions']) || !is_array($data['revisions'])) {
+            throw new \RuntimeException('corrupt version journal: ' . $path);
+        }
+        foreach ($data['revisions'] as $row) {
+            if (!is_array($row) || !isset($row['revision'], $row['profile'], $row['sha256'])
+                || !is_scalar($row['revision']) || !is_string($row['profile']) || !is_string($row['sha256'])) {
+                throw new \RuntimeException('corrupt version journal row: ' . $path);
+            }
+            if (!hash_equals(hash('sha256', $row['profile']), $row['sha256'])) {
+                throw new \RuntimeException('version journal checksum mismatch: ' . $path);
+            }
+        }
+        return $data;
+    }
+
+    /**
+     * Atomically persists the version journal (tmp file + rename). MUST
+     * only be called while holding the state lock.
+     */
+    private static function storeVersionsLocked(string $stateDir, array $versions): void
+    {
+        $path = self::versionsPath($stateDir);
+        $tmp = $path . '.tmp.' . getmypid();
+        $json = json_encode($versions, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if ($json === false || file_put_contents($tmp, $json . "\n") === false) {
+            throw new \RuntimeException('cannot write version journal: ' . $tmp);
+        }
+        if (!@rename($tmp, $path)) {
+            @unlink($tmp);
+            throw new \RuntimeException('cannot replace version journal: ' . $path);
+        }
+    }
+
+    /**
+     * Highest revision number stored in a loaded journal; 0 when the
+     * journal is still empty.
+     */
+    private static function currentRevisionLocked(array $versions): int
+    {
+        $count = count($versions['revisions']);
+        return $count === 0 ? 0 : (int)$versions['revisions'][$count - 1]['revision'];
+    }
+
+    /**
+     * Saves one profile revision under a single exclusive state lock.
+     *
+     * The complete read -> optimistic check -> append -> write cycle runs
+     * inside one flock section, so concurrent saves can no longer
+     * overwrite each other. Returns ['status' => 200, 'revision' => N]
+     * on success, ['status' => 409, 'revision' => C] when
+     * $expectedRevision is stale (C is the actual current revision and
+     * no new revision is created) and ['status' => 500, 'error' => ...]
+     * when the journal on disk is corrupt; a corrupt journal is never
+     * repaired or rewritten, so its SHA-256 stays identical.
+     */
+    public static function saveRevision(string $stateDir, string $profileJson, int $expectedRevision): array
+    {
+        try {
+            return self::withStateLock($stateDir, static function () use ($stateDir, $profileJson, $expectedRevision): array {
+                if (!is_array(json_decode($profileJson, true))) {
+                    return ['status' => 422, 'error' => 'profile is not a JSON object'];
+                }
+                $versions = self::loadVersionsLocked($stateDir);
+                $current = self::currentRevisionLocked($versions);
+                if ($expectedRevision !== $current) {
+                    return ['status' => 409, 'revision' => $current];
+                }
+                $next = $current + 1;
+                $versions['revisions'][] = [
+                    'revision' => $next,
+                    'profile' => $profileJson,
+                    'sha256' => hash('sha256', $profileJson),
+                ];
+                self::storeVersionsLocked($stateDir, $versions);
+                return ['status' => 200, 'revision' => $next];
+            });
+        } catch (\RuntimeException $e) {
+            return ['status' => 500, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Rolls the journal back to $targetRevision under the same exclusive
+     * state lock as saveRevision(): the read -> check -> truncate ->
+     * write cycle is one critical section, a stale $expectedRevision
+     * yields 409 without touching the journal and a corrupt journal
+     * yields 500 while staying byte-identical on disk.
+     */
+    public static function rollbackRevision(string $stateDir, int $targetRevision, int $expectedRevision): array
+    {
+        try {
+            return self::withStateLock($stateDir, static function () use ($stateDir, $targetRevision, $expectedRevision): array {
+                $versions = self::loadVersionsLocked($stateDir);
+                $current = self::currentRevisionLocked($versions);
+                if ($expectedRevision !== $current) {
+                    return ['status' => 409, 'revision' => $current];
+                }
+                if ($targetRevision < 0 || $targetRevision > $current) {
+                    return ['status' => 422, 'error' => 'target revision out of range'];
+                }
+                $kept = [];
+                foreach ($versions['revisions'] as $row) {
+                    if ((int)$row['revision'] <= $targetRevision) {
+                        $kept[] = $row;
+                    }
+                }
+                $versions['revisions'] = $kept;
+                self::storeVersionsLocked($stateDir, $versions);
+                return ['status' => 200, 'revision' => $targetRevision];
+            });
+        } catch (\RuntimeException $e) {
+            return ['status' => 500, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
      * Pure, side-effect-free parser for revision query parameters.
      *
      * Accepts only the canonical decimal form of a positive revision in
