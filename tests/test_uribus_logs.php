@@ -93,13 +93,46 @@ try {
     assertTrue(str_contains(OqlosUribusLogs::redactLine('wifi_password=Kot7 i pies rssi=-60')[0], 'rssi=-60'), 'The next value stays');
     foreach (['{"event":"boot","fw":"0.4.2","rst":"POWERON"}', 'heap_free=7700000 psram=8386279', 'Temperatura płytki: 41,5 °C', 'wifi connected ip=10.0.0.7 rssi=-61', 'GET http://10.0.0.7:8080/status 200',
               'token_count=5 tokens: 12', 'keyboard ready; key=enter', 'auth token expired, retrying in 5 s', 'time 12:30:01 ch:2', 'basic settings loaded'] as $line) {
-        assertTrue(OqlosUribusLogs::redactLine($line) === [$line, false], "Ordinary line must not change: {$line}");
+        assertTrue(OqlosUribusLogs::redactLine($line) === [$line, false, false], "Ordinary line must not change: {$line}");
     }
 
     // Entries stored before these rules are masked when read
     $old = $tmp . '/uribus-log-' . str_repeat('d', 16) . '.json';
     file_put_contents($old, json_encode(['envelope' => $a, 'logs' => ['psk=Kot7abc']]));
     assertTrue(OqlosUribusLogs::getRecord($tmp, 'uribus-log-' . str_repeat('d', 16))['logs'] === ['psk=[REDACTED]'], 'An old entry is masked when read');
+
+    // dropped_lines and truncated_lines are always in the answer; the existing fields keep their values
+    $ingestN = static fn(string $dev, array $logs): array => OqlosUribusLogs::ingest($tmp, ['actor' => 'device:' . $dev, 'logs' => $logs], 'device:' . $dev);
+    $linesN = static fn(int $n): array => array_map(static fn(int $i): string => 'line ' . $i, range(1, $n));
+
+    $c200 = $ingestN('cnt200', $linesN(200));
+    assertTrue($c200['result']['accepted_lines'] === 200 && $c200['result']['dropped_lines'] === 0, '200 lines: dropped_lines=0');
+    $c201 = $ingestN('cnt201', $linesN(201));
+    assertTrue($c201['result']['accepted_lines'] === 200 && $c201['result']['dropped_lines'] === 1, '201 lines: accepted_lines=200 and dropped_lines=1');
+    $c250 = $ingestN('cnt250', $linesN(250));
+    assertTrue($c250['result']['accepted_lines'] === 200 && $c250['result']['dropped_lines'] === 50, '250 lines: accepted_lines=200 and dropped_lines=50');
+    $rec250 = OqlosUribusLogs::getRecord($tmp, $c250['log_event_id']);
+    $encoded250 = json_encode($rec250['logs'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    assertTrue(count($rec250['logs']) === 200 && $rec250['logs'][0] === 'line 1' && $rec250['logs'][199] === 'line 200', 'Exactly the first 200 lines are stored');
+    assertTrue($c250['result']['stored_sha256'] === hash('sha256', $encoded250) && $c250['result']['bytes'] === strlen($encoded250), 'stored_sha256 and bytes keep their meaning');
+
+    $t512 = $ingestN('t512', [str_repeat('a', 512), 'short']);
+    assertTrue($t512['result']['truncated_lines'] === 0, 'A 512-byte line: truncated_lines=0');
+    $t513 = $ingestN('t513', [str_repeat('b', 513)]);
+    assertTrue($t513['result']['truncated_lines'] === 1, 'A 513-byte line: truncated_lines grows by 1');
+    $tpl = $ingestN('tpl', [str_repeat('ż', 300)]);
+    assertTrue($tpl['result']['truncated_lines'] === 1, 'A Polish line above the limit: truncated_lines grows by 1');
+    $tmix = $ingestN('tmix', [str_repeat('a', 512), str_repeat('b', 513), str_repeat('ż', 300), 'short']);
+    assertTrue($tmix['result']['truncated_lines'] === 2 && $tmix['result']['accepted_lines'] === 4, 'Only the lines above the limit count');
+    $plStored = OqlosUribusLogs::getRecord($tmp, $tpl['log_event_id'])['logs'][0];
+    assertTrue(strlen($plStored) === 512 && $plStored === str_repeat('ż', 256), 'A cut Polish line keeps whole characters');
+
+    foreach ([$env, $env2, $c200, $c201, $c250, $t512, $t513, $tpl] as $r) {
+        assertTrue(array_key_exists('dropped_lines', $r['result']) && array_key_exists('truncated_lines', $r['result']), 'dropped_lines and truncated_lines are always present');
+        foreach (['accepted_lines', 'redacted_lines', 'stored_sha256', 'bytes', 'received_at', 'ingest_auth', 'meta'] as $k) {
+            assertTrue(array_key_exists($k, $r['result']), "The existing field result.{$k} stays");
+        }
+    }
 
     echo "ALL_URIBUS_LOG_TESTS_PASSED\n";
 } finally {
