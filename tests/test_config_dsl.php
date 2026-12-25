@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/lib/OqlosConfigDsl.php';
 require_once dirname(__DIR__) . '/app/lib/OqlosAuth.php';
 require_once dirname(__DIR__) . '/app/lib/OqlosDeviceTokens.php';
+require_once __DIR__ . '/local_server.php';
 
 use Oqlos\Site\OqlosConfigDsl;
 use Oqlos\Site\OqlosAuth;
@@ -181,14 +182,18 @@ DSL;
         $headProc = null;
         $headPort = 0;
         for ($headAttempt = 1; $headAttempt <= 3; $headAttempt++) {
-            $headPort = random_int(41000, 59999);
+            $headPort = localPort('HEAD over HTTP');
+            if ($headPort === null) {
+                break;
+            }
             $headCmd = sprintf(
-                '%s -S 127.0.0.1:%d %s',
+                'exec %s -S 127.0.0.1:%d %s',
                 escapeshellarg(PHP_BINARY),
                 $headPort,
                 escapeshellarg(dirname(__DIR__) . '/app/api/index.php')
             );
             $headProc = proc_open($headCmd, $headSpec, $headPipes, dirname(__DIR__), $headEnv);
+            stopServerAtExit($headProc);
             if (!is_resource($headProc)) {
                 $headProc = null;
                 continue;
@@ -409,14 +414,18 @@ DSL;
         $pgServerProc = null;
         $pgServerPort = 0;
         for ($pgAttempt = 1; $pgAttempt <= 5; $pgAttempt++) {
-            $pgServerPort = random_int(41000, 59999);
+            $pgServerPort = localPort('listing parameters over HTTP');
+            if ($pgServerPort === null) {
+                break;
+            }
             $pgCmd = sprintf(
-                '%s -S 127.0.0.1:%d %s',
+                'exec %s -S 127.0.0.1:%d %s',
                 escapeshellarg(PHP_BINARY),
                 $pgServerPort,
                 escapeshellarg(dirname(__DIR__) . '/app/api/index.php')
             );
             $pgServerProc = proc_open($pgCmd, $pgSpec, $pgPipes, dirname(__DIR__), $pgHttpEnv);
+            stopServerAtExit($pgServerProc);
             if (!is_resource($pgServerProc)) {
                 $pgServerProc = null;
                 continue;
@@ -510,109 +519,61 @@ DSL;
                 }
 
                 // A device token sees only its assigned namespaces, also with namespace,
-                // limit and cursor. The enrollment and assignment calls below are
-                // best-effort against the local token store; the pure mirror above always
-                // asserts the same composition.
-                $pgDevToken = null;
-                $pgDevId = 'pg-dev-1';
-                try {
-                    $pgEnroll = OqlosDeviceTokens::enrollFromIdentity(
-                        $pgHttpPrivate,
-                        ['sub' => 'pager-sub', 'email' => 'pager-device@example.pl'],
-                        ['device_id' => $pgDevId, 'label' => 'pager test device', 'scopes' => ['configs.read']],
-                        OqlosAuth::config(),
-                        time()
+                // limit and cursor.
+                $pgEnroll = OqlosDeviceTokens::enrollFromIdentity(
+                    $pgHttpPrivate,
+                    ['sub' => 'pager-sub', 'email' => 'pager-device@example.pl', 'client_id' => 'cotutorial-cli'],
+                    ['device_id' => 'pg-dev-1', 'scopes' => ['configs.read'], 'days' => 10, 'reason' => 'listing test'],
+                    [],
+                    time()
+                );
+                assertTrue($pgEnroll['ok'] === true, 'the test device is enrolled');
+                $pgDevToken = (string)$pgEnroll['payload']['device_token'];
+                assertTrue($pgFetch($pgBase . '/v1/configs?limit=2', ['Authorization: Bearer ' . $pgDevToken])[0] === 403, 'a device without a namespace gets 403');
+                $pgAccess = OqlosDeviceTokens::setConfigAccess($pgHttpPrivate, 'pg-dev-1', ['pager-a'], 'admin:tester', 'listing test', time());
+                assertTrue($pgAccess['ok'] === true, 'the administrator assigns one namespace');
+                $pgDevAuth = ['Authorization: Bearer ' . $pgDevToken];
+                $pgDevHttpIds = [];
+                $pgDevHttpCursor = null;
+                $pgDevHttpPages = 0;
+                do {
+                    $pgDevUrl = $pgBase . '/v1/configs?limit=2'
+                        . ($pgDevHttpCursor !== null ? '&cursor=' . rawurlencode($pgDevHttpCursor) : '');
+                    [$pgDevStatus, $pgDevBody] = $pgFetch($pgDevUrl, $pgDevAuth);
+                    $pgDevJson = json_decode($pgDevBody, true);
+                    assertTrue(
+                        $pgDevStatus === 200 && is_array($pgDevJson) && is_array($pgDevJson['items'] ?? null),
+                        'device token page responds 200 with an items list'
                     );
-                    if (is_array($pgEnroll) && ($pgEnroll['status'] ?? 500) < 300 && is_array($pgEnroll['payload'] ?? null)) {
-                        if (is_string($pgEnroll['payload']['device_id'] ?? null) && $pgEnroll['payload']['device_id'] !== '') {
-                            $pgDevId = $pgEnroll['payload']['device_id'];
-                        }
-                        foreach ([
-                            $pgEnroll['payload']['token'] ?? null,
-                            $pgEnroll['payload']['device_token'] ?? null,
-                            $pgEnroll['payload']['device']['token'] ?? null,
-                        ] as $pgTokenCandidate) {
-                            if (is_string($pgTokenCandidate) && $pgTokenCandidate !== '') {
-                                $pgDevToken = $pgTokenCandidate;
-                                break;
-                            }
-                        }
+                    foreach ($pgDevJson['items'] as $pgItem) {
+                        assertTrue($pgItem['namespace'] === 'pager-a', 'device token page never leaves the assigned namespace');
+                        $pgDevHttpIds[] = $pgItem['namespace'] . '/' . $pgItem['key'];
                     }
-                } catch (Throwable $pgEnrollError) {
-                    $pgDevToken = null;
-                }
-                $pgDevAssigned = false;
-                if ($pgDevToken !== null) {
-                    foreach (['setConfigNamespaces', 'assignConfigNamespaces', 'saveConfigNamespaces'] as $pgSetter) {
-                        if (!is_callable([OqlosDeviceTokens::class, $pgSetter])) {
-                            continue;
-                        }
-                        foreach ([
-                            [$pgHttpPrivate, $pgDevId, ['pager-a']],
-                            [$pgHttpPrivate, $pgDevId, ['pager-a'], 'tester'],
-                            [$pgHttpPrivate, $pgDevId, ['pager-a'], 'tester', time()],
-                        ] as $pgSetterArgs) {
-                            try {
-                                OqlosDeviceTokens::$pgSetter(...$pgSetterArgs);
-                            } catch (Throwable $pgSetterError) {
-                                continue;
-                            }
-                            if (OqlosDeviceTokens::configNamespaces($pgHttpPrivate, $pgDevId) === ['pager-a']) {
-                                $pgDevAssigned = true;
-                                break;
-                            }
-                        }
-                        if ($pgDevAssigned) {
-                            break;
-                        }
-                    }
-                }
-                if ($pgDevToken === null || !$pgDevAssigned) {
-                    fwrite(STDERR, "SKIP: HTTP device-token listing scoping (offline enrollment/assignment unavailable)\n");
-                } else {
-                    $pgDevAuth = ['Authorization: Bearer ' . $pgDevToken];
-                    $pgDevHttpIds = [];
-                    $pgDevHttpCursor = null;
-                    $pgDevHttpPages = 0;
-                    do {
-                        $pgDevUrl = $pgBase . '/v1/configs?limit=2'
-                            . ($pgDevHttpCursor !== null ? '&cursor=' . rawurlencode($pgDevHttpCursor) : '');
-                        [$pgDevStatus, $pgDevBody] = $pgFetch($pgDevUrl, $pgDevAuth);
-                        $pgDevJson = json_decode($pgDevBody, true);
-                        assertTrue(
-                            $pgDevStatus === 200 && is_array($pgDevJson) && is_array($pgDevJson['items'] ?? null),
-                            'device token page responds 200 with an items list'
-                        );
-                        foreach ($pgDevJson['items'] as $pgItem) {
-                            assertTrue($pgItem['namespace'] === 'pager-a', 'device token page never leaves the assigned namespace');
-                            $pgDevHttpIds[] = $pgItem['namespace'] . '/' . $pgItem['key'];
-                        }
-                        $pgDevHttpPages++;
-                        assertTrue($pgDevHttpPages <= 10, 'device token cursor walk terminates');
-                        $pgDevHttpCursor = $pgDevJson['cursor'] ?? null;
-                    } while ($pgDevHttpCursor !== null);
-                    assertTrue(
-                        $pgDevHttpIds === ['pager-a/k1', 'pager-a/k2', 'pager-a/k3', 'pager-a/k4'],
-                        'device token cursor walk covers exactly the assigned namespace'
-                    );
-                    [$pgDevNsStatus, $pgDevNsBody] = $pgFetch($pgBase . '/v1/configs?namespace=pager-a&limit=2', $pgDevAuth);
-                    $pgDevNsJson = json_decode($pgDevNsBody, true);
-                    assertTrue(
-                        $pgDevNsStatus === 200
-                            && count(is_array($pgDevNsJson['items'] ?? null) ? $pgDevNsJson['items'] : []) === 2
-                            && ($pgDevNsJson['items'][0]['namespace'] ?? '') === 'pager-a'
-                            && isset($pgDevNsJson['cursor']),
-                        'device token honors namespace and limit inside the assignment'
-                    );
-                    [$pgDevOutStatus, $pgDevOutBody] = $pgFetch($pgBase . '/v1/configs?namespace=pager-b&limit=2', $pgDevAuth);
-                    $pgDevOutJson = json_decode($pgDevOutBody, true);
-                    assertTrue(
-                        $pgDevOutStatus === 200
-                            && ($pgDevOutJson['items'] ?? null) === []
-                            && !array_key_exists('cursor', (array)$pgDevOutJson),
-                        'device token cannot list an unassigned namespace even when asking explicitly'
-                    );
-                }
+                    $pgDevHttpPages++;
+                    assertTrue($pgDevHttpPages <= 10, 'device token cursor walk terminates');
+                    $pgDevHttpCursor = $pgDevJson['cursor'] ?? null;
+                } while ($pgDevHttpCursor !== null);
+                assertTrue(
+                    $pgDevHttpIds === ['pager-a/k1', 'pager-a/k2', 'pager-a/k3', 'pager-a/k4'],
+                    'device token cursor walk covers exactly the assigned namespace'
+                );
+                [$pgDevNsStatus, $pgDevNsBody] = $pgFetch($pgBase . '/v1/configs?namespace=pager-a&limit=2', $pgDevAuth);
+                $pgDevNsJson = json_decode($pgDevNsBody, true);
+                assertTrue(
+                    $pgDevNsStatus === 200
+                        && count(is_array($pgDevNsJson['items'] ?? null) ? $pgDevNsJson['items'] : []) === 2
+                        && ($pgDevNsJson['items'][0]['namespace'] ?? '') === 'pager-a'
+                        && isset($pgDevNsJson['cursor']),
+                    'device token honors namespace and limit inside the assignment'
+                );
+                [$pgDevOutStatus, $pgDevOutBody] = $pgFetch($pgBase . '/v1/configs?namespace=pager-b&limit=2', $pgDevAuth);
+                $pgDevOutJson = json_decode($pgDevOutBody, true);
+                assertTrue(
+                    $pgDevOutStatus === 200
+                        && ($pgDevOutJson['items'] ?? null) === []
+                        && !array_key_exists('cursor', (array)$pgDevOutJson),
+                    'device token cannot list an unassigned namespace even when asking explicitly'
+                );
             } finally {
                 proc_terminate($pgServerProc);
                 proc_close($pgServerProc);
@@ -744,15 +705,19 @@ DSL;
         ];
         $httpPipes = [];
         for ($httpAttempt = 1; $httpAttempt <= 5; $httpAttempt++) {
-            $httpServerPort = random_int(41000, 59999);
+            $httpServerPort = localPort('admin sessions over HTTP');
+            if ($httpServerPort === null) {
+                break;
+            }
             $httpCmd = sprintf(
-                '%s -d session.save_handler=files -d session.save_path=%s -d session.serialize_handler=php -S 127.0.0.1:%d %s',
+                'exec %s -d session.save_handler=files -d session.save_path=%s -d session.serialize_handler=php -S 127.0.0.1:%d %s',
                 escapeshellarg(PHP_BINARY),
                 escapeshellarg($httpSessDir),
                 $httpServerPort,
                 escapeshellarg(dirname(__DIR__) . '/app/api/index.php')
             );
             $httpServerProc = proc_open($httpCmd, $httpSpec, $httpPipes, dirname(__DIR__), $httpEnv);
+            stopServerAtExit($httpServerProc);
             if (!is_resource($httpServerProc)) {
                 $httpServerProc = null;
                 continue;
