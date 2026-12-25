@@ -12,7 +12,8 @@ declare(strict_types=1);
  *   GET  /v1/configs/{namespace}/{key}
  *   GET  /v1/configs/{namespace}/{key}/view
  *   GET  /v1/configs/{namespace}/{key}/history
- *   PUT  /v1/configs/{namespace}/{key}
+ *   PUT  /v1/configs/{namespace}/{key}    (If-None-Match: * = create-only, 412 when it already exists)
+ *   POST /v1/configs/{namespace}/{key}    (alias of PUT with the same If-None-Match: * semantics)
  *   POST /v1/configs/{namespace}/{key}/rollback
  *   POST /v1/uribus/logs
  *   GET  /v1/uribus/logs
@@ -119,7 +120,8 @@ try {
                 '/v1/configs' => ['get' => ['summary' => 'List stored namespace/key configurations', 'security' => [['bearerAuth' => []]]]],
                 '/v1/configs/{namespace}/{key}' => [
                     'get' => ['summary' => 'Read current or historical DSL config with ETag', 'security' => [['bearerAuth' => []]]],
-                    'put' => ['summary' => 'Save versioned DSL config with If-Match optimistic lock', 'security' => [['bearerAuth' => []]]],
+                    'put' => ['summary' => 'Save versioned DSL config with If-Match optimistic lock or If-None-Match: * create-only', 'security' => [['bearerAuth' => []]]],
+                    'post' => ['summary' => 'Alias of PUT (If-Match optimistic lock or If-None-Match: * create-only)', 'security' => [['bearerAuth' => []]]],
                 ],
                 '/v1/configs/{namespace}/{key}/view' => ['get' => ['summary' => 'Render XSS-safe HTML view with live overlay data', 'security' => [['bearerAuth' => []]]]],
                 '/v1/configs/{namespace}/{key}/history' => ['get' => ['summary' => 'List version history and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
