@@ -12,6 +12,61 @@ require_once $libDir . '/OqlosRenderer.php';
 use Oqlos\Site\OqlosPageDsl;
 use Oqlos\Site\OqlosRenderer;
 
+if (!function_exists('oqlos_etag_for')) {
+    /**
+     * Deterministic strong ETag for a fixed response body (quoted SHA-256 prefix).
+     * Pure function of the body bytes only: no time, session or mutable state involved.
+     */
+    function oqlos_etag_for(string $body): string
+    {
+        return '"' . substr(hash('sha256', $body), 0, 24) . '"';
+    }
+}
+
+if (!function_exists('oqlos_etag_matches')) {
+    /**
+     * Pure If-None-Match evaluation: the exact ETag, its weak W/ form, any
+     * comma-separated list containing it and the * wildcard all revalidate.
+     */
+    function oqlos_etag_matches(string $ifNoneMatch, string $etag): bool
+    {
+        $ifNoneMatch = trim($ifNoneMatch);
+        if ($ifNoneMatch === '') {
+            return false;
+        }
+        if ($ifNoneMatch === '*') {
+            return true;
+        }
+        foreach (explode(',', $ifNoneMatch) as $candidate) {
+            $candidate = trim($candidate);
+            if ($candidate === $etag || $candidate === 'W/' . $etag) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+if (!function_exists('oqlos_serve_with_etag')) {
+    /**
+     * Serve a fixed body with its deterministic SHA-256 ETag, honoring HTTP_IF_NONE_MATCH
+     * with 304 Not Modified; the 304 path emits no body and touches no mutable state.
+     */
+    function oqlos_serve_with_etag(string $body, string $contentType): void
+    {
+        $etag = oqlos_etag_for($body);
+        header('Content-Type: ' . $contentType);
+        header('Cache-Control: public, max-age=60, must-revalidate');
+        header('ETag: ' . $etag);
+        if (oqlos_etag_matches(trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')), $etag)) {
+            http_response_code(304);
+            exit;
+        }
+        echo $body;
+        exit;
+    }
+}
+
 $storeFile = getenv('OQLOS_STORE_FILE') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-private')
     ? dirname(__DIR__) . '/oqlos-dsl-private/versions.json'
     : null);
@@ -57,17 +112,7 @@ try {
         if (!is_string($json)) {
             throw new \RuntimeException('Failed to encode config JSON.', 500);
         }
-        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
-        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: public, max-age=60, must-revalidate');
-        header('ETag: ' . $etag);
-        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
-            http_response_code(304);
-            exit;
-        }
-        echo $json;
-        exit;
+        oqlos_serve_with_etag($json, 'application/json; charset=utf-8');
     }
     if ($op === 'languages') {
         $langFile = dirname(__DIR__, 2) . '/ssot/language-registry.json';
@@ -153,24 +198,29 @@ try {
         exit;
     }
     if ($op === 'openapi') {
+        $openapiDocument = OqlosPageDsl::openapiDocument(OqlosPageDsl::current($storeFile));
+        if (!isset($openapiDocument['paths']['/.well-known/security.txt'])) {
+            $openapiDocument['paths']['/.well-known/security.txt'] = [
+                'get' => [
+                    'summary' => 'security.txt (RFC 9116)',
+                    'description' => 'Vulnerability disclosure contact for oqlos.com; also exposed via ?op=security.',
+                    'responses' => [
+                        '200' => [
+                            'description' => 'RFC 9116 security.txt document.',
+                            'content' => ['text/plain' => ['schema' => ['type' => 'string']]],
+                        ],
+                    ],
+                ],
+            ];
+        }
         $json = json_encode(
-            OqlosPageDsl::openapiDocument(OqlosPageDsl::current($storeFile)),
+            $openapiDocument,
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         );
         if (!is_string($json)) {
             throw new \RuntimeException('Failed to encode OpenAPI JSON.', 500);
         }
-        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
-        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: public, max-age=60, must-revalidate');
-        header('ETag: ' . $etag);
-        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
-            http_response_code(304);
-            exit;
-        }
-        echo $json;
-        exit;
+        oqlos_serve_with_etag($json, 'application/json; charset=utf-8');
     }
     if ($op === 'summary') {
         header('Content-Type: text/plain; charset=utf-8');
