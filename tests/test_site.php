@@ -111,6 +111,24 @@ try {
     assertTrue(OqlosPageDsl::countSupportedThemes() === 3, 'countSupportedThemes counts dark, light and compact');
     assertTrue(OqlosPageDsl::countSupportedThemes() === OqlosPageDsl::countSupportedThemes(), 'countSupportedThemes is deterministic across repeated calls');
 
+    // 0-security. RFC 9116 security.txt asset, ?op=security fallback and the OpenAPI path listing
+    $securityTxtPath = dirname(__DIR__) . '/app/public/.well-known/security.txt';
+    assertTrue(is_file($securityTxtPath), 'security.txt asset exists under app/public/.well-known');
+    $securityTxt = is_file($securityTxtPath) ? (string)file_get_contents($securityTxtPath) : '';
+    assertTrue(str_contains($securityTxt, 'Contact: mailto:security@oqlos.com'), 'security.txt carries the RFC 9116 Contact field');
+    assertTrue(str_contains($securityTxt, 'Expires: '), 'security.txt carries the RFC 9116 Expires field');
+    assertTrue(str_contains($securityTxt, 'Preferred-Languages: pl, en'), 'security.txt prefers Polish and English');
+    assertTrue(str_contains($securityTxt, 'Canonical: https://oqlos.com/.well-known/security.txt'), 'security.txt declares its canonical URL');
+    assertTrue(str_contains($securityTxt, 'Policy: https://oqlos.com/legal/sla.html'), 'security.txt links the security policy at /legal/sla.html');
+    $securityResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'security'], [], $sessDir);
+    assertTrue($securityResp['status'] === 200, '?op=security answers with HTTP 200');
+    assertTrue(str_contains($securityResp['body'], 'Contact: mailto:security@oqlos.com'), '?op=security serves the security.txt contact line');
+    assertTrue(str_contains($securityResp['body'], 'Policy: https://oqlos.com/legal/sla.html'), '?op=security serves the security.txt policy line');
+    assertTrue(trim($securityResp['body']) === trim($securityTxt), '?op=security streams the exact security.txt asset');
+    $openapiResp = $invokeLocalPhp(dirname(__DIR__) . '/app/public/index.php', ['op' => 'openapi'], [], $sessDir);
+    assertTrue($openapiResp['status'] === 200, '?op=openapi answers with HTTP 200');
+    assertTrue(str_contains($openapiResp['body'], '/.well-known/security.txt'), 'OpenAPI document lists the /.well-known/security.txt path');
+
     // 0. OqlosAuth::maskEmail: pure display masking with a fixed-length mask
     assertTrue(is_string(OqlosAuth::maskEmail('tom@sapletta.com')), 'maskEmail returns a string');
     assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail keeps the first local-part character followed by a fixed *** mask');
