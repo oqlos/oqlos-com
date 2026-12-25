@@ -111,6 +111,32 @@ try {
     assertTrue(OqlosPageDsl::countSupportedThemes() === 3, 'countSupportedThemes counts dark, light and compact');
     assertTrue(OqlosPageDsl::countSupportedThemes() === OqlosPageDsl::countSupportedThemes(), 'countSupportedThemes is deterministic across repeated calls');
 
+    // 0-enabled-packages. OqlosPageDsl::enabledPackages: pure re-indexed listing of the enabled B2B packages
+    assertTrue(OqlosPageDsl::enabledPackages([]) === [], 'enabledPackages returns an empty list when the packages member is missing');
+    assertTrue(OqlosPageDsl::enabledPackages(['packages' => []]) === [], 'enabledPackages returns an empty list for an empty packages member');
+    assertTrue(OqlosPageDsl::enabledPackages(['packages' => 'not-a-list']) === [], 'enabledPackages returns an empty list when the packages member is not a list');
+    $epProfile = [
+        'schema' => OqlosPageDsl::SCHEMA,
+        'packages' => [
+            ['id' => 'pkg-a', 'enabled' => true, 'name' => 'A'],
+            'not-a-package',
+            ['name' => 'No Id'],
+            ['id' => ['nested'], 'enabled' => true],
+            ['id' => 'pkg-b', 'enabled' => false, 'name' => 'B'],
+            ['id' => 'pkg-c', 'name' => 'C'],
+            ['id' => 'pkg-d', 'enabled' => true, 'name' => 'D'],
+        ],
+    ];
+    $epSnapshot = $epProfile;
+    $epList = OqlosPageDsl::enabledPackages($epProfile);
+    assertTrue(is_array($epList), 'enabledPackages returns an array');
+    assertTrue(array_keys($epList) === [0, 1, 2], 'enabledPackages re-indexes the surviving packages from 0');
+    assertTrue(array_column($epList, 'id') === ['pkg-a', 'pkg-c', 'pkg-d'], 'enabledPackages keeps enabled and flag-less packages in order while skipping disabled and malformed entries');
+    assertTrue($epList[1] === ['id' => 'pkg-c', 'name' => 'C'], 'enabledPackages defaults the enabled flag to true when absent and returns payloads identical to their stored entries');
+    assertTrue($epProfile === $epSnapshot, 'enabledPackages never mutates the profile');
+    assertTrue(OqlosPageDsl::enabledPackages($epProfile) === $epList, 'enabledPackages is deterministic across repeated calls');
+    assertTrue(count(OqlosPageDsl::enabledPackages(['packages' => OqlosPageDsl::defaultPackages()])) === 4, 'enabledPackages keeps all four enabled default packages');
+
     // 0-security. RFC 9116 security.txt asset, ?op=security fallback and the OpenAPI path listing
     $securityTxtPath = dirname(__DIR__) . '/app/public/.well-known/security.txt';
     assertTrue(is_file($securityTxtPath), 'security.txt asset exists under app/public/.well-known');
