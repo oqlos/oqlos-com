@@ -262,6 +262,18 @@ PHP;
     assertTrue($openapiResp['status'] === 200, '?op=openapi answers with HTTP 200');
     assertTrue(str_contains($openapiResp['body'], '/.well-known/security.txt'), 'OpenAPI document lists the /.well-known/security.txt path');
 
+    // 0-robots. OqlosRenderer::renderRobotsTxt: pure robots.txt with fixed directives and a cleanly sanitized sitemap host
+    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com') === "User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: https://oqlos.com/sitemap.xml\n", 'renderRobotsTxt emits User-agent: *, Allow: /, Disallow: /admin/ and the sitemap URL for a bare domain');
+    assertTrue(substr_count(OqlosRenderer::renderRobotsTxt('oqlos.com'), "\n") === 4, 'renderRobotsTxt emits exactly four newline-terminated directive lines');
+    assertTrue(OqlosRenderer::renderRobotsTxt('https://OQLOS.com/') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt strips the scheme, trailing path and casing from the domain');
+    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com:443/admin/') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt drops the port and path from the domain');
+    assertTrue(OqlosRenderer::renderRobotsTxt('  oqlos.com  ') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt trims surrounding whitespace before sanitizing');
+    assertTrue(OqlosRenderer::renderRobotsTxt("oqlos.com\r\nDisallow: /") === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt refuses directives injected through CR/LF in the domain');
+    assertTrue(OqlosRenderer::renderRobotsTxt("oqlos.com\nSitemap: https://evil.example/x") === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt drops everything after the first non-hostname character');
+    assertTrue(str_contains(OqlosRenderer::renderRobotsTxt('example.test'), 'Sitemap: https://example.test/sitemap.xml'), 'renderRobotsTxt builds the sitemap URL from the sanitized lowercase host');
+    assertTrue(OqlosRenderer::renderRobotsTxt('') === "User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: https:///sitemap.xml\n", 'renderRobotsTxt keeps the fixed four-directive layout even for an empty domain');
+    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt is deterministic across repeated calls');
+
     // 0. OqlosAuth::maskEmail: pure display masking with a fixed-length mask
     assertTrue(is_string(OqlosAuth::maskEmail('tom@sapletta.com')), 'maskEmail returns a string');
     assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail keeps the first local-part character followed by a fixed *** mask');
