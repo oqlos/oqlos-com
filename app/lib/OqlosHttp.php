@@ -21,7 +21,7 @@ final class OqlosHttp
         return false;
     }
 
-    /** The methods described in OpenAPI paths for one address, e.g. "GET, PUT", or "" for an unknown address. */
+    /** The methods described in OpenAPI paths for one address, e.g. "GET, HEAD, PUT", or "" for an unknown address. */
     public static function allowedMethods(array $paths, string $path): string
     {
         $found = [];
@@ -30,7 +30,10 @@ final class OqlosHttp
                 $found += array_change_key_case($operations, CASE_UPPER);
             }
         }
-        return implode(', ', array_values(array_intersect(['GET', 'POST', 'PUT', 'DELETE'], array_keys($found))));
+        if (isset($found['GET'])) {
+            $found['HEAD'] = true; // answered like GET, without the content
+        }
+        return implode(', ', array_values(array_intersect(['GET', 'HEAD', 'POST', 'PUT', 'DELETE'], array_keys($found))));
     }
 
     /** The HTTP status of an exception; an error without an HTTP code is a 500. */
