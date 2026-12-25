@@ -334,26 +334,54 @@ final class OqlosConfigDsl
 
         $canonicalDsl = self::formatDslText($parsed);
 
-        if (!is_dir($storeDir) && !mkdir($storeDir, 0750, true) && !is_dir($storeDir)) {
-            throw new RuntimeException('Nie można utworzyć katalogu konfiguracji DSL.', 500);
-        }
-        // Reading the current version, checking it and writing the next one belong together.
-        $lock = @fopen(rtrim($storeDir, '/') . '/.lock', 'c');
-        if ($lock === false || !flock($lock, LOCK_EX)) {
-            throw new RuntimeException('Nie można zablokować magazynu konfiguracji DSL.', 503);
-        }
+        // Temporary and target files must end up 0600 and the store directory 0700,
+        // so the umask is tightened to 0077 for the whole critical section: every
+        // file created below (lock, temporary, JSON) stays private even under umask 000.
+        $prevUmask = umask(0077);
         try {
-            $file = self::storePath($storeDir, $ns, $k);
-            $entry = self::appendVersion($file, $ns, $k, $canonicalDsl, $parsed, $actor, $note, $expectedVersion, $ifMatchSha256);
+            if (!is_dir($storeDir) && !mkdir($storeDir, 0700, true) && !is_dir($storeDir)) {
+                throw new RuntimeException('Nie można utworzyć katalogu konfiguracji DSL.', 500);
+            }
+            self::ensurePrivatePermissions($storeDir, 0700);
+            // Reading the current version, checking it and writing the next one belong together.
+            $lock = @fopen(rtrim($storeDir, '/') . '/.lock', 'c');
+            if ($lock === false || !flock($lock, LOCK_EX)) {
+                throw new RuntimeException('Nie można zablokować magazynu konfiguracji DSL.', 503);
+            }
+            self::ensurePrivatePermissions(rtrim($storeDir, '/') . '/.lock', 0600);
+            try {
+                $file = self::storePath($storeDir, $ns, $k);
+                $entry = self::appendVersion($file, $ns, $k, $canonicalDsl, $parsed, $actor, $note, $expectedVersion, $ifMatchSha256);
+                self::ensurePrivatePermissions($file, 0600);
+            } finally {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
         } finally {
-            flock($lock, LOCK_UN);
-            fclose($lock);
+            umask($prevUmask);
         }
         return [
             'schema' => self::SCHEMA,
             'namespace' => $ns,
             'key' => $k,
         ] + $entry;
+    }
+
+    /**
+     * Best-effort on-disk permission hardening for the DSL configuration store:
+     * temporary and target files are kept at 0600 and the store directory at 0700,
+     * so no other account on the server can read configuration contents, even for
+     * files created before this rule or under a permissive inherited umask.
+     * Never throws; a failed chmod must not break the otherwise atomic, locked write.
+     */
+    private static function ensurePrivatePermissions(string $path, int $mode): void
+    {
+        if (!file_exists($path)) {
+            return;
+        }
+        if (@chmod($path, $mode)) {
+            clearstatcache(true, $path);
+        }
     }
 
     /** Runs under the store lock taken by saveConfig(). */

@@ -208,6 +208,53 @@ DSL;
     assertTrue(OqlosConfigDsl::computeEtag(['dsl_text' => $v1['dsl_text']]) === $etagV1, 'computeEtag from canonical dsl_text matches record digest');
     assertTrue(OqlosConfigDsl::computeEtag($v2) === '"sha256:' . hash('sha256', OqlosConfigDsl::formatDslText($v2['data'])) . '"', 'computeEtag consistent with canonical payload digest');
 
+    // 3c. Private on-disk permissions: files 0600, store directory 0700, no temp leftovers
+    $permStore = $tmpDir . '/perm-store';
+    $permConfigFile = static function (string $storeDir): string {
+        $jsonFiles = glob(rtrim($storeDir, '/') . '/*.json') ?: [];
+        assertTrue(count($jsonFiles) === 1, 'exactly one JSON config file expected in permission store');
+        return (string)$jsonFiles[0];
+    };
+    $permLeftovers = static function (string $storeDir): array {
+        return array_values(array_filter(
+            scandir($storeDir) ?: [],
+            static fn(string $entry): bool => $entry !== '.' && $entry !== '..' && $entry !== '.lock' && !str_ends_with($entry, '.json')
+        ));
+    };
+    $permPrevUmask = umask(000);
+    try {
+        OqlosConfigDsl::saveConfig($permStore, 'hostguard', 'linux-host', "[thresholds]\nswap_pct = 85\n", null, 'admin:test@local', 'Perm v1');
+        clearstatcache();
+        assertTrue((fileperms($permStore) & 0777) === 0700, 'store directory is 0700 under umask 000');
+        $permFile = $permConfigFile($permStore);
+        assertTrue((fileperms($permFile) & 0777) === 0600, 'config file is 0600 after first save under umask 000');
+        assertTrue($permLeftovers($permStore) === [], 'no temporary file remains after first save');
+
+        OqlosConfigDsl::saveConfig($permStore, 'hostguard', 'linux-host', "[thresholds]\nswap_pct = 90\n", null, 'admin:test@local', 'Perm v2');
+        clearstatcache();
+        assertTrue((fileperms($permFile) & 0777) === 0600, 'config file stays 0600 after second save');
+
+        OqlosConfigDsl::rollbackConfig($permStore, 'hostguard', 'linux-host', 1, 'admin:test@local');
+        clearstatcache();
+        assertTrue((fileperms($permFile) & 0777) === 0600, 'config file stays 0600 after rollback');
+
+        chmod($permFile, 0644);
+        clearstatcache(true, $permFile);
+        assertTrue((fileperms($permFile) & 0777) === 0644, 'precondition: existing config file loosened to 0644');
+        OqlosConfigDsl::saveConfig($permStore, 'hostguard', 'linux-host', "[thresholds]\nswap_pct = 95\n", null, 'admin:test@local', 'Perm tighten');
+        clearstatcache(true, $permFile);
+        assertTrue((fileperms($permFile) & 0777) === 0600, 'existing 0644 config file becomes 0600 after next save');
+        assertTrue($permLeftovers($permStore) === [], 'no temporary file remains after final save');
+    } finally {
+        umask($permPrevUmask);
+        foreach (scandir($permStore) ?: [] as $permEntry) {
+            if ($permEntry !== '.' && $permEntry !== '..') {
+                @unlink($permStore . '/' . $permEntry);
+            }
+        }
+        @rmdir($permStore);
+    }
+
     // 4. XSS-safe HTML view rendering with live data
     $html = OqlosConfigDsl::renderHtmlView(
         $v3,
