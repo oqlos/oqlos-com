@@ -65,6 +65,7 @@ final class OqlosUribusLogs
         return $values;
     }
 
+    /** @return array{0: string, 1: bool, 2: bool} the stored line, whether it changed, whether the MAX_LINE_BYTES cut shortened it */
     public static function redactLine(string $line): array
     {
         $original = $line;
@@ -72,12 +73,12 @@ final class OqlosUribusLogs
         foreach (self::REDACTIONS as $pattern => $replacement) {
             $next = preg_replace($pattern, $replacement, $clean);
             if ($next === null) {
-                return ['[REDACTED]', true]; // a line that could not be checked is not stored
+                return ['[REDACTED]', true, false]; // a line that could not be checked is not stored
             }
             $clean = $next;
         }
-        $clean = self::cut($clean, self::MAX_LINE_BYTES);
-        return [$clean, $clean !== $original];
+        $cut = self::cut($clean, self::MAX_LINE_BYTES);
+        return [$cut, $cut !== $original, $cut !== $clean];
     }
 
     /** Shorten to a byte limit without splitting a UTF-8 character. */
@@ -189,6 +190,10 @@ final class OqlosUribusLogs
             if (($env['command_id'] ?? '') === $commandId && ($env['actor'] ?? '') === $actor
                 && ($env['result']['ingest_auth'] ?? '') === $authActor) {
                 $env['replayed'] = true;
+                // Entries stored before these counters existed report zeros.
+                if (isset($env['result']) && is_array($env['result'])) {
+                    $env['result'] += ['dropped_lines' => 0, 'truncated_lines' => 0];
+                }
                 return $env;
             }
         }
@@ -205,15 +210,20 @@ final class OqlosUribusLogs
         }
         $cleanLogs = [];
         $redactedCount = 0;
+        $truncatedCount = 0;
+        $droppedCount = max(0, count($rawLogs) - self::MAX_LINES);
         foreach (array_slice(array_values($rawLogs), 0, self::MAX_LINES) as $entry) {
             if (is_array($entry)) {
                 $text = (string)json_encode($entry, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             } else {
                 $text = (string)$entry;
             }
-            [$safe, $wasRedacted] = self::redactLine($text);
+            [$safe, $wasRedacted, $wasTruncated] = self::redactLine($text);
             if ($wasRedacted) {
                 $redactedCount++;
+            }
+            if ($wasTruncated) {
+                $truncatedCount++;
             }
             $cleanLogs[] = $safe;
         }
@@ -253,7 +263,9 @@ final class OqlosUribusLogs
             'uri' => $uri,
             'result' => [
                 'accepted_lines' => count($cleanLogs),
+                'dropped_lines' => $droppedCount,
                 'redacted_lines' => $redactedCount,
+                'truncated_lines' => $truncatedCount,
                 'stored_sha256' => $sha256,
                 'bytes' => $bytes,
                 'received_at' => $receivedAt,
