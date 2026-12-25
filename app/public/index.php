@@ -153,8 +153,23 @@ try {
         exit;
     }
     if ($op === 'openapi') {
+        $openapiDocument = OqlosPageDsl::openapiDocument(OqlosPageDsl::current($storeFile));
+        if (!isset($openapiDocument['paths']['/.well-known/security.txt'])) {
+            $openapiDocument['paths']['/.well-known/security.txt'] = [
+                'get' => [
+                    'summary' => 'security.txt (RFC 9116)',
+                    'description' => 'Vulnerability disclosure contact for oqlos.com; also exposed via ?op=security.',
+                    'responses' => [
+                        '200' => [
+                            'description' => 'RFC 9116 security.txt document.',
+                            'content' => ['text/plain' => ['schema' => ['type' => 'string']]],
+                        ],
+                    ],
+                ],
+            ];
+        }
         $json = json_encode(
-            OqlosPageDsl::openapiDocument(OqlosPageDsl::current($storeFile)),
+            $openapiDocument,
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         );
         if (!is_string($json)) {
