@@ -86,7 +86,7 @@ $authenticateApi = static function (bool $allowIngestToken = false) use ($sendJs
             }
         }
     }
-    $actor = OqlosAuth::actor();
+    $actor = OqlosAuth::hasSessionCookie() ? OqlosAuth::actor() : null;
     if ($actor !== null && !empty($actor['email'])) {
         return 'admin:' . (string)$actor['email'];
     }
