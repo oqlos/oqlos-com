@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/lib/OqlosConfigDsl.php';
+require_once dirname(__DIR__) . '/app/lib/OqlosAuth.php';
 
 use Oqlos\Site\OqlosConfigDsl;
+use Oqlos\Site\OqlosAuth;
 
 function assertTrue(bool $cond, string $msg): void
 {
@@ -148,6 +150,199 @@ DSL;
             && $keyProbe === 'routing',
         'isValidKey is pure and deterministic (repeated calls, input unchanged)'
     );
+
+    // 2f. Lazy admin sessions: the server-side session must be started only for clients
+    //      that present the admin session cookie oqlos_admin_sid, so anonymous API
+    //      requests never create a session file nor receive a Set-Cookie header.
+    assertTrue(OqlosAuth::hasSessionCookie([]) === false, 'hasSessionCookie([]) is false');
+    assertTrue(OqlosAuth::hasSessionCookie(['other' => 'x']) === false, 'hasSessionCookie ignores unrelated cookies');
+    assertTrue(OqlosAuth::hasSessionCookie(['oqlos_admin_sid' => '']) === false, 'hasSessionCookie rejects an empty sid');
+    assertTrue(OqlosAuth::hasSessionCookie(['oqlos_admin_sid' => 'abc123']) === true, 'hasSessionCookie accepts the admin sid cookie');
+    $cookieProbe = ['oqlos_admin_sid' => 'abc123'];
+    assertTrue(
+        OqlosAuth::hasSessionCookie($cookieProbe)
+            && OqlosAuth::hasSessionCookie($cookieProbe)
+            && $cookieProbe === ['oqlos_admin_sid' => 'abc123'],
+        'hasSessionCookie is pure and deterministic (repeated calls, input unchanged)'
+    );
+    assertTrue(
+        str_contains((string)file_get_contents(dirname(__DIR__) . '/app/api/index.php'), 'OqlosAuth::hasSessionCookie() ? OqlosAuth::actor() : null'),
+        'api/index.php resolves the PersonAuth session only when its cookie was sent'
+    );
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    $cliSessDir = $tmpDir . '/auth-sessions-cli';
+    mkdir($cliSessDir, 0700, true);
+    $prevCookies = $_COOKIE;
+    $prevSavePath = session_save_path();
+    $prevSaveHandler = (string)ini_get('session.save_handler');
+    try {
+        ini_set('session.save_handler', 'files');
+        session_save_path($cliSessDir);
+        $_COOKIE = [];
+        $anonActor = OqlosAuth::actor();
+        assertTrue($anonActor === null, 'actor() without cookie and token is null');
+        assertTrue(session_status() !== PHP_SESSION_ACTIVE, 'actor() must not start a session when the client sent no cookie');
+        assertTrue((glob($cliSessDir . '/sess_*') ?: []) === [], 'actor() without cookie creates no session file');
+        $seedSid = bin2hex(random_bytes(16));
+        session_id($seedSid);
+        session_start();
+        $_SESSION['admin'] = ['sub' => 'test-sub', 'email' => 'info@prototypowanie.pl', 'exp' => time() + 3600];
+        $_SESSION['csrf'] = bin2hex(random_bytes(24));
+        session_write_close();
+        $_COOKIE = ['oqlos_admin_sid' => $seedSid];
+        session_id($seedSid);
+        $adminActor = OqlosAuth::actor();
+        assertTrue(
+            is_array($adminActor) && ($adminActor['email'] ?? '') === 'info@prototypowanie.pl',
+            'actor() restores the admin from a presented session cookie'
+        );
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        $unknownSid = str_repeat('f', 32);
+        $_COOKIE = ['oqlos_admin_sid' => $unknownSid];
+        session_id($unknownSid);
+        $unknownActor = OqlosAuth::actor();
+        assertTrue($unknownActor === null, 'actor() is null for an unknown session cookie');
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        // The admin panel keeps its PersonAuth login flow: csrfToken() still opens a
+        // brand-new session for a browser that sent no cookie at all.
+        $_COOKIE = [];
+        $adminCsrf = OqlosAuth::csrfToken();
+        assertTrue(OqlosAuth::isValidCsrfFormat($adminCsrf), 'admin panel csrfToken() still issues a token without any cookie');
+        assertTrue(session_status() === PHP_SESSION_ACTIVE, 'admin panel login session still starts as before');
+        session_write_close();
+    } finally {
+        $_COOKIE = $prevCookies;
+        if (is_string($prevSavePath)) {
+            session_save_path($prevSavePath);
+        }
+        ini_set('session.save_handler', $prevSaveHandler);
+        foreach (glob($cliSessDir . '/*') ?: [] as $cliLeftover) {
+            @unlink($cliLeftover);
+        }
+        @rmdir($cliSessDir);
+    }
+    // 2g. HTTP-level laziness against the real API front controller: anonymous calls
+    //      return 401 without Set-Cookie and without creating a session file, an
+    //      invalid Bearer token behaves the same, a valid admin cookie returns 200
+    //      and an unknown session cookie returns 401.
+    $httpSessDir = $tmpDir . '/auth-sessions-http';
+    $httpPrivateDir = $tmpDir . '/private-http';
+    $httpConfigDir = $tmpDir . '/configs-http';
+    $httpServerProc = null;
+    $httpServerPort = 0;
+    $fetchHttp = static function (string $url, array $reqHeaders = []): array {
+        $ctx = stream_context_create(['http' => [
+            'method' => 'GET',
+            'timeout' => 5,
+            'ignore_errors' => true,
+            'header' => implode("\r\n", $reqHeaders),
+        ]]);
+        unset($http_response_header);
+        $respBody = (string)@file_get_contents($url, false, $ctx);
+        $respHeaders = isset($http_response_header) ? $http_response_header : [];
+        $respStatus = isset($respHeaders[0]) && preg_match('#^HTTP/\S+\s+(\d{3})#', (string)$respHeaders[0], $statusMatch) === 1
+            ? (int)$statusMatch[1] : 0;
+        $respSetCookie = false;
+        foreach ($respHeaders as $respHeader) {
+            if (stripos((string)$respHeader, 'Set-Cookie:') === 0) {
+                $respSetCookie = true;
+            }
+        }
+        return [$respStatus, $respSetCookie, $respBody];
+    };
+    if (!function_exists('proc_open')) {
+        fwrite(STDERR, "SKIP: HTTP admin-session laziness tests (proc_open unavailable)\n");
+    } else {
+        mkdir($httpSessDir, 0700, true);
+        mkdir($httpPrivateDir, 0700, true);
+        mkdir($httpConfigDir, 0700, true);
+        $httpEnv = [
+            'OQLOS_PRIVATE_DIR' => $httpPrivateDir,
+            'OQLOS_CONFIG_STORE_DIR' => $httpConfigDir,
+            'OQLOS_URIBUS_LOG_DIR' => $tmpDir . '/uribus-http',
+            'OQLOS_LIB_DIR' => dirname(__DIR__) . '/app/lib',
+        ];
+        $httpSpec = [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $tmpDir . '/http-server.out', 'a'],
+            2 => ['file', $tmpDir . '/http-server.err', 'a'],
+        ];
+        $httpPipes = [];
+        for ($httpAttempt = 1; $httpAttempt <= 5; $httpAttempt++) {
+            $httpServerPort = random_int(41000, 59999);
+            $httpCmd = sprintf(
+                '%s -d session.save_handler=files -d session.save_path=%s -d session.serialize_handler=php -S 127.0.0.1:%d %s',
+                escapeshellarg(PHP_BINARY),
+                escapeshellarg($httpSessDir),
+                $httpServerPort,
+                escapeshellarg(dirname(__DIR__) . '/app/api/index.php')
+            );
+            $httpServerProc = proc_open($httpCmd, $httpSpec, $httpPipes, dirname(__DIR__), $httpEnv);
+            if (!is_resource($httpServerProc)) {
+                $httpServerProc = null;
+                continue;
+            }
+            $httpUp = false;
+            $httpDeadline = microtime(true) + 8.0;
+            while (microtime(true) < $httpDeadline) {
+                [$probeStatus] = $fetchHttp('http://127.0.0.1:' . $httpServerPort . '/healthz');
+                if ($probeStatus === 200) {
+                    $httpUp = true;
+                    break;
+                }
+                if (!proc_get_status($httpServerProc)['running']) {
+                    break;
+                }
+                usleep(100000);
+            }
+            if ($httpUp) {
+                break;
+            }
+            proc_terminate($httpServerProc);
+            proc_close($httpServerProc);
+            $httpServerProc = null;
+        }
+        if ($httpServerProc === null) {
+            fwrite(STDERR, "SKIP: HTTP admin-session laziness tests (local server did not start)\n");
+        } else {
+            $httpBase = 'http://127.0.0.1:' . $httpServerPort;
+            [$anonStatus, $anonSetCookie] = $fetchHttp($httpBase . '/v1/configs');
+            $anonSessFiles = glob($httpSessDir . '/sess_*') ?: [];
+            [$badStatus, $badSetCookie] = $fetchHttp($httpBase . '/v1/configs', ['Authorization: Bearer definitely-invalid-token']);
+            $badSessFiles = glob($httpSessDir . '/sess_*') ?: [];
+            $httpSid = bin2hex(random_bytes(16));
+            $httpAdmin = ['sub' => 'http-sub', 'email' => 'info@prototypowanie.pl', 'exp' => time() + 3600];
+            file_put_contents($httpSessDir . '/sess_' . $httpSid, 'admin|' . serialize($httpAdmin));
+            [$okStatus, , $okBody] = $fetchHttp($httpBase . '/v1/configs', ['Cookie: oqlos_admin_sid=' . $httpSid]);
+            [$unkStatus] = $fetchHttp($httpBase . '/v1/configs', ['Cookie: oqlos_admin_sid=' . str_repeat('e', 32)]);
+            proc_terminate($httpServerProc);
+            proc_close($httpServerProc);
+            $httpServerProc = null;
+            assertTrue($anonStatus === 401, 'HTTP anonymous GET /v1/configs returns 401');
+            assertTrue(!$anonSetCookie, 'HTTP anonymous GET /v1/configs sends no Set-Cookie');
+            assertTrue($anonSessFiles === [], 'HTTP anonymous request creates no session file');
+            assertTrue($badStatus === 401, 'HTTP GET /v1/configs with an invalid Bearer token returns 401');
+            assertTrue(!$badSetCookie, 'HTTP GET /v1/configs with an invalid Bearer token sends no Set-Cookie');
+            assertTrue($badSessFiles === [], 'HTTP invalid-token request creates no session file');
+            assertTrue($okStatus === 200, 'HTTP GET /v1/configs with a valid admin cookie returns 200');
+            assertTrue(str_contains($okBody, '"ok":true'), 'HTTP admin cookie request returns the config list payload');
+            assertTrue($unkStatus === 401, 'HTTP GET /v1/configs with an unknown session cookie returns 401');
+            foreach (glob($httpSessDir . '/*') ?: [] as $httpLeftover) {
+                @unlink($httpLeftover);
+            }
+            @rmdir($httpSessDir);
+            @rmdir($httpPrivateDir);
+            @rmdir($httpConfigDir);
+            @unlink($tmpDir . '/http-server.out');
+            @unlink($tmpDir . '/http-server.err');
+        }
+    }
 
     // 3. Atomic versioning, optimistic locking (409), history, rollback
     assertTrue(OqlosConfigDsl::hasConfig($tmpDir, 'oqllm', 'routing') === false, 'hasConfig returns false before save');
