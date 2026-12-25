@@ -99,6 +99,182 @@ try {
     assertTrue(OqlosDeviceTokens::listTable($tmp, $now)['devices'] === [], 'A registry without the newer fields still opens');
     file_put_contents($registry, $intact);
 
+    // 7c. One account cannot grow the registry without end: at most 5 active tokens
+    // per device and 50 per account; expired and revoked tokens never count.
+    $lim = sys_get_temp_dir() . '/oqlos-device-limits-test-' . bin2hex(random_bytes(6));
+    mkdir($lim, 0700, true);
+    $limRegistry = $lim . '/' . OqlosDeviceTokens::FILE;
+    $mintDevice = static function (string $deviceId, string $email, int $days = 30, int $at = 0) use ($lim, $now): array {
+        return OqlosDeviceTokens::enrollFromIdentity($lim, ['sub' => 'pa_' . $email, 'email' => $email, 'client_id' => 'cotutorial-cli'],
+            ['device_id' => $deviceId, 'scopes' => ['uribus.logs.write'], 'days' => $days, 'reason' => 'test limitu tokenów'], [], $at > 0 ? $at : $now);
+    };
+    for ($i = 1; $i <= 5; $i++) {
+        $r = $mintDevice('dev1', 'limiter@heyasa.com');
+        assertTrue($r['ok'] && $r['status'] === 200, "dev1 must get active token {$i}/5");
+    }
+    $shaBefore = hash_file('sha256', $limRegistry);
+    $r = $mintDevice('dev1', 'limiter@heyasa.com');
+    assertTrue(!$r['ok'] && $r['status'] === 409, 'The sixth active dev1 token must give 409');
+    assertTrue(str_contains((string)($r['payload']['error'] ?? ''), 'urządzenia'), 'The 409 must name the device token limit');
+    assertTrue(hash_file('sha256', $limRegistry) === $shaBefore, 'A refused sixth token must leave the registry unchanged');
+    $rev = OqlosDeviceTokens::revoke($lim, 'dev1', 'admin:a', 'test limitu', $now + 10);
+    assertTrue($rev['ok'] && $rev['payload']['revoked_count'] === 5, 'Revoking dev1 must retire all five tokens');
+    $r = $mintDevice('dev1', 'limiter@heyasa.com', 30, $now + 20);
+    assertTrue($r['ok'] && $r['status'] === 200, 'After revocation a new dev1 token must be issued again');
+    for ($i = 1; $i <= 5; $i++) {
+        $r = $mintDevice('dev2', 'limiter@heyasa.com', 1, $now);
+        assertTrue($r['ok'] && $r['status'] === 200, "dev2 must get active token {$i}/5");
+    }
+    $r = $mintDevice('dev2', 'limiter@heyasa.com', 1, $now);
+    assertTrue(!$r['ok'] && $r['status'] === 409, 'dev2 must hit the same 5-token device limit');
+    $r = $mintDevice('dev2', 'limiter@heyasa.com', 1, $now + 2 * 86400);
+    assertTrue($r['ok'] && $r['status'] === 200, 'After all five tokens expire a new dev2 token must be issued again');
+    for ($devNo = 1; $devNo <= 10; $devNo++) {
+        for ($i = 1; $i <= 5; $i++) {
+            $r = $mintDevice('bulk-dev-' . $devNo, 'bulk@heyasa.com');
+            assertTrue($r['ok'] && $r['status'] === 200, "bulk account must get token {$i}/5 on device {$devNo}/10");
+        }
+    }
+    $r = $mintDevice('bulk-dev-11', 'bulk@heyasa.com');
+    assertTrue(!$r['ok'] && $r['status'] === 409, 'The 51st active token of one account must give 409');
+    assertTrue(str_contains((string)($r['payload']['error'] ?? ''), 'konta'), 'The 409 must name the account token limit');
+    $r = $mintDevice('other-dev', 'other@heyasa.com');
+    assertTrue($r['ok'] && $r['status'] === 200, 'Another account must still get its token');
+    foreach ([OqlosDeviceTokens::FILE, OqlosDeviceTokens::AUDIT_FILE, '.device-tokens.lock'] as $leftover) {
+        @unlink($lim . '/' . $leftover);
+    }
+    @rmdir($lim);
+
+    // 7d. openapi.json must describe exactly the addresses app/api/index.php handles, in both directions:
+    // a handled address missing from the description and a described address nothing handles are both errors.
+    $apiSrc = (string)file_get_contents(dirname(__DIR__) . '/app/api/index.php');
+    assertTrue($apiSrc !== '', 'app/api/index.php must be readable for the openapi.json comparison');
+
+    // A '#^...$#' route is expanded into every address shape it accepts: '([^/]+)' is one '{}'
+    // segment, '(?:...)?' is dropped or kept and '(a|b)' splits into alternatives. Unknown syntax
+    // stops the test, so a new routing construct can never silently escape the comparison.
+    $expandRoute = static function (string $expr) use (&$expandRoute): array {
+        $shapes = [''];
+        $i = 0;
+        $len = strlen($expr);
+        while ($i < $len) {
+            $ch = $expr[$i];
+            if ($ch === '\\' && $i + 1 < $len) {
+                $literal = $expr[$i + 1];
+                $shapes = array_map(static fn(string $s): string => $s . $literal, $shapes);
+                $i += 2;
+                continue;
+            }
+            if ($ch === '(') {
+                $depth = 0;
+                $close = $i;
+                for (; $close < $len; $close++) {
+                    if ($expr[$close] === '(') {
+                        $depth++;
+                    } elseif ($expr[$close] === ')') {
+                        $depth--;
+                        if ($depth === 0) {
+                            break;
+                        }
+                    }
+                }
+                assertTrue($close < $len && $expr[$close] === ')', "Unbalanced route group: {$expr}");
+                $inner = substr($expr, $i + 1, $close - $i - 1);
+                $next = $close + 1;
+                $optional = $next < $len && $expr[$next] === '?';
+                if ($optional) {
+                    $next++;
+                }
+                if (str_starts_with($inner, '?:')) {
+                    $inner = substr($inner, 2);
+                }
+                if ($inner === '[^/]+') {
+                    $variants = ['{}'];
+                } elseif (preg_match('#^[a-z0-9_|]+$#', $inner) === 1) {
+                    $variants = explode('|', $inner);
+                } elseif (preg_match('#^[a-z0-9_./-]+$#', $inner) === 1) {
+                    $variants = [$inner];
+                } else {
+                    $variants = $expandRoute($inner);
+                }
+                if ($optional) {
+                    $variants[] = '';
+                }
+                $expanded = [];
+                foreach ($shapes as $prefix) {
+                    foreach ($variants as $variant) {
+                        $expanded[] = $prefix . $variant;
+                    }
+                }
+                $shapes = array_values(array_unique($expanded));
+                $i = $next;
+                continue;
+            }
+            assertTrue(!in_array($ch, ['?', '*', '+', '[', ']', '|', ')'], true), "Route syntax the openapi.json comparison cannot expand: {$expr}");
+            $shapes = array_map(static fn(string $s): string => $s . $ch, $shapes);
+            $i++;
+        }
+        return $shapes;
+    };
+
+    // Handled side: every literal $path === '/...' route plus every anchored preg_match('#^/...$#') route.
+    // The bare '/' root only answers the ?op= aliases of described endpoints, so it is no address of its own.
+    $handledSet = [];
+    preg_match_all('#\$path === \'(/\S+?)\'#', $apiSrc, $literalRoutes);
+    foreach ($literalRoutes[1] as $literalPath) {
+        $handledSet[$literalPath] = true;
+    }
+    preg_match_all('~preg_match\(\'#\^(/\S+?)\$#\'~', $apiSrc, $patternRoutes);
+    foreach ($patternRoutes[1] as $patternRoute) {
+        foreach ($expandRoute($patternRoute) as $shape) {
+            $handledSet[$shape] = true;
+        }
+    }
+    assertTrue(count($handledSet) >= 10, 'Too few handled addresses collected from app/api/index.php');
+
+    // Described side: every key of the openapi 'paths' block, normalized with '{}' for each {parameter}.
+    $pathsStart = strpos($apiSrc, "'paths' => [");
+    $pathsEnd = $pathsStart === false ? false : strpos($apiSrc, "'components' => [", (int)$pathsStart);
+    assertTrue($pathsStart !== false && $pathsEnd !== false, 'openapi.json must keep its paths and components blocks');
+    $describedSet = [];
+    $describedOps = [];
+    $currentPath = '';
+    foreach (explode("\n", (string)substr($apiSrc, (int)$pathsStart, (int)$pathsEnd - (int)$pathsStart)) as $specLine) {
+        if (preg_match('#\'(/\S+?)\'\s*=>\s*\[#', $specLine, $pathMatch) === 1) {
+            $currentPath = $pathMatch[1];
+            $describedSet[(string)preg_replace('#\{[^}]*\}#', '{}', $currentPath)] = true;
+        }
+        if (preg_match('#\'(get|post|put|patch|delete)\'\s*=>\s*\[(.*)$#', $specLine, $methodMatch) === 1) {
+            $describedOps[strtoupper($methodMatch[1]) . ' ' . $currentPath] = str_contains($methodMatch[2], '\'security\' =>');
+        }
+    }
+    assertTrue(count($describedSet) > 0, 'No described addresses collected from openapi.json');
+
+    $diffAddresses = static function (array $described, array $handled): array {
+        return [
+            'missing' => array_values(array_diff($handled, $described)),
+            'extra' => array_values(array_diff($described, $handled)),
+        ];
+    };
+    $addressDiff = $diffAddresses(array_keys($describedSet), array_keys($handledSet));
+    assertTrue($addressDiff['missing'] === [], 'openapi.json does not describe handled addresses: ' . json_encode($addressDiff['missing']));
+    assertTrue($addressDiff['extra'] === [], 'openapi.json describes addresses nothing handles: ' . json_encode($addressDiff['extra']));
+
+    // The three device addresses must be described with their method and a required access.
+    foreach (['GET /v1/devices', 'POST /v1/devices/enroll-personauth', 'POST /v1/devices/{device_id}/revoke'] as $deviceOp) {
+        assertTrue(($describedOps[$deviceOp] ?? false) === true, "openapi.json must describe {$deviceOp} with its method and a security requirement");
+    }
+
+    // Proof on copies of the description: a removed address and a ghost address must both be reported.
+    $removedCopy = $describedSet;
+    unset($removedCopy['/v1/devices']);
+    $copyDiff = $diffAddresses(array_keys($removedCopy), array_keys($handledSet));
+    assertTrue($copyDiff['missing'] === ['/v1/devices'], 'Removing one address from the description copy must report exactly it as missing');
+    $ghostCopy = $describedSet;
+    $ghostCopy['/v1/ghost-address'] = true;
+    $copyDiff = $diffAddresses(array_keys($ghostCopy), array_keys($handledSet));
+    assertTrue($copyDiff['extra'] === ['/v1/ghost-address'], 'An address nothing handles must be reported as extra');
+
     // 8. HTTP front-controller fails closed on unauthenticated /v1/devices and /v1/devices/enroll-personauth
     $root = dirname(__DIR__);
     $port = localPort('devices over HTTP');

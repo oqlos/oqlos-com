@@ -23,6 +23,8 @@ final class OqlosDeviceTokens
     private const SHARE_RE = '/^shr_[a-f0-9]{12}$/';
     private const NAMESPACE_RE = '/^[a-z0-9][a-z0-9._-]{0,63}$/D';
     private const MAX_CONFIG_NAMESPACES = 20;
+    public const MAX_ACTIVE_TOKENS_PER_DEVICE = 5;
+    public const MAX_ACTIVE_TOKENS_PER_ACCOUNT = 50;
 
     public static function isDeviceToken(string $authHeader): bool
     {
@@ -146,6 +148,26 @@ final class OqlosDeviceTokens
                         return ['ok' => false, 'status' => 409, 'payload' => ['ok' => false, 'error' => 'To urządzenie jest już przypisane do innego konta.']];
                     }
                 }
+            }
+            // Hard caps: at most 5 active tokens per device and 50 per account; expired and revoked never count.
+            $activeForDevice = 0;
+            $activeForAccount = 0;
+            foreach ($tokens as $existing) {
+                if (!is_array($existing) || ($existing['revoked_at'] ?? null) !== null || (int)($existing['expires_at'] ?? 0) <= $now) {
+                    continue;
+                }
+                if (($existing['device_id'] ?? '') === $deviceId) {
+                    $activeForDevice++;
+                }
+                if (strtolower((string)($existing['owner_email'] ?? '')) === $email) {
+                    $activeForAccount++;
+                }
+            }
+            if ($activeForDevice >= self::MAX_ACTIVE_TOKENS_PER_DEVICE) {
+                return ['ok' => false, 'status' => 409, 'payload' => ['ok' => false, 'error' => 'Limit aktywnych tokenów urządzenia osiągnięty (maks. ' . self::MAX_ACTIVE_TOKENS_PER_DEVICE . '). Cofnij istniejący token albo poczekaj, aż wygaśnie.']];
+            }
+            if ($activeForAccount >= self::MAX_ACTIVE_TOKENS_PER_ACCOUNT) {
+                return ['ok' => false, 'status' => 409, 'payload' => ['ok' => false, 'error' => 'Limit aktywnych tokenów konta osiągnięty (maks. ' . self::MAX_ACTIVE_TOKENS_PER_ACCOUNT . '). Cofnij istniejący token albo poczekaj, aż wygaśnie.']];
             }
             $plain = 'oqd_' . rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
             $prefix = substr($plain, 0, 12);

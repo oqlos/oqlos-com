@@ -211,6 +211,201 @@ try {
                         ],
                     ],
                 ],
+                '/api.php?op=openapi' => [
+                    'get' => [
+                        'summary' => 'This OpenAPI 3.1.0 document; public and served before the admin guard.',
+                        'security' => [],
+                        'responses' => [
+                            '200' => ['description' => 'OpenAPI 3.1.0 document describing every api.php operation.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=auth/login' => [
+                    'get' => [
+                        'summary' => 'Start the PersonAuth OIDC (PKCE S256) login flow for the Admin Studio.',
+                        'security' => [],
+                        'responses' => [
+                            '302' => ['description' => 'Redirect to the PersonAuth authorization endpoint.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=auth/callback' => [
+                    'get' => [
+                        'summary' => 'PersonAuth OIDC callback; validates the code exchange and establishes the admin session.',
+                        'security' => [],
+                        'responses' => [
+                            '302' => ['description' => 'Redirect to the studio root after a successful login.'],
+                            '400' => ['description' => 'Invalid or expired OIDC callback parameters.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=auth/logout' => [
+                    'post' => [
+                        'summary' => 'Destroy the admin session. Requires the session CSRF token.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Session destroyed.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=history' => [
+                    'get' => [
+                        'summary' => 'List stored page DSL revision history summaries. Requires admin session.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Revision history items.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=configs' => [
+                    'get' => [
+                        'summary' => 'List stored configuration namespaces and keys with the config DSL schema id. Requires admin session.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Configuration registry items.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=config/get' => [
+                    'get' => [
+                        'summary' => 'Return one stored configuration value, optionally at a historical version. Requires admin session.',
+                        'security' => [['personAuthSession' => []]],
+                        'parameters' => [
+                            [
+                                'name' => 'namespace',
+                                'in' => 'query',
+                                'required' => true,
+                                'schema' => ['type' => 'string'],
+                                'description' => 'Configuration namespace to read.',
+                            ],
+                            [
+                                'name' => 'key',
+                                'in' => 'query',
+                                'required' => true,
+                                'schema' => ['type' => 'string'],
+                                'description' => 'Configuration key to read.',
+                            ],
+                            [
+                                'name' => 'version',
+                                'in' => 'query',
+                                'required' => false,
+                                'schema' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 9999999],
+                                'description' => 'Optional historical version to load; defaults to the newest version.',
+                            ],
+                        ],
+                        'responses' => [
+                            '200' => ['description' => 'Validated configuration value JSON.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=config/history' => [
+                    'get' => [
+                        'summary' => 'List version history for one configuration namespace/key. Requires admin session.',
+                        'security' => [['personAuthSession' => []]],
+                        'parameters' => [
+                            [
+                                'name' => 'namespace',
+                                'in' => 'query',
+                                'required' => true,
+                                'schema' => ['type' => 'string'],
+                            ],
+                            [
+                                'name' => 'key',
+                                'in' => 'query',
+                                'required' => true,
+                                'schema' => ['type' => 'string'],
+                            ],
+                        ],
+                        'responses' => [
+                            '200' => ['description' => 'Configuration version metadata items.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=propose' => [
+                    'post' => [
+                        'summary' => 'Convert a natural-language command into a DSL draft proposal. Requires admin session and CSRF token.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Proposal derived from the current active profile.'],
+                            '400' => ['description' => 'Request body is not valid JSON.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '422' => ['description' => 'Text command missing or longer than 2000 characters.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=preview' => [
+                    'post' => [
+                        'summary' => 'Validate a draft and render preview HTML without saving. Requires admin session and CSRF token.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Rendered preview HTML for the validated draft.'],
+                            '400' => ['description' => 'Request body is not valid JSON.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '422' => ['description' => 'Draft missing or failed validation.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=rollback' => [
+                    'post' => [
+                        'summary' => 'Restore a historical page DSL revision as a new revision. Requires admin session and CSRF token.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Profile restored as a new saved revision.'],
+                            '400' => ['description' => 'Request body is not valid JSON.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '422' => ['description' => 'Unknown target revision or rollback rejected.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=config/save' => [
+                    'post' => [
+                        'summary' => 'Save a configuration namespace/key draft as a new version. Requires admin session and CSRF token.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Saved configuration with the new version number.'],
+                            '400' => ['description' => 'Request body is not valid JSON.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '409' => ['description' => 'Version conflict: stale expected_version or if_match.'],
+                            '422' => ['description' => 'Configuration draft failed validation.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=config/render' => [
+                    'post' => [
+                        'summary' => 'Render a configuration draft HTML preview without saving. Requires admin session and CSRF token.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Rendered HTML preview of the configuration record.'],
+                            '400' => ['description' => 'Request body is not valid JSON.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '422' => ['description' => 'Invalid namespace, key or DSL text.'],
+                        ],
+                    ],
+                ],
+                '/api.php?op=config/rollback' => [
+                    'post' => [
+                        'summary' => 'Restore a historical configuration version as a new version. Requires admin session and CSRF token.',
+                        'security' => [['personAuthSession' => []]],
+                        'responses' => [
+                            '200' => ['description' => 'Configuration restored as a new version.'],
+                            '400' => ['description' => 'Request body is not valid JSON.'],
+                            '401' => ['description' => 'Not authenticated: PersonAuth login required.'],
+                            '403' => ['description' => 'CSRF token missing or invalid.'],
+                            '422' => ['description' => 'Missing or invalid target_version.'],
+                            '404' => ['description' => 'Target configuration version not found.'],
+                        ],
+                    ],
+                ],
             ],
             'components' => [
                 'securitySchemes' => [

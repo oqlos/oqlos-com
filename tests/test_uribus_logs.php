@@ -153,10 +153,56 @@ try {
     $sharedTok = OqlosUribusLogs::ingest($tmp, ['actor' => 'device:a', 'logs' => ['shared token keeps actor']], 'uribus-ingest-token');
     assertTrue($sharedTok['ok'] === true && $sharedTok['actor'] === 'device:a', 'The shared ingest token still saves the payload actor');
 
+    // A failed write answers 507, leaves no new file (also no empty or temporary one) and never the path
+    $diskCode = static function (string $dir, array $logs): array {
+        try {
+            OqlosUribusLogs::ingest($dir, ['actor' => 'device:disk', 'logs' => $logs], 'device:disk');
+            return [0, ''];
+        } catch (\RuntimeException $e) {
+            return [$e->getCode(), $e->getMessage()];
+        }
+    };
+
+    $ro = $tmp . '/ro';
+    mkdir($ro, 0700);
+    chmod($ro, 0500);
+    if (is_writable($ro)) {
+        echo "SKIP: test działa jako root – pomijam przypadek katalogu bez prawa zapisu.\n";
+    } else {
+        [$roCode, $roMsg] = $diskCode($ro, ['zażółć gęślą jaźń']);
+        assertTrue($roCode === 507, 'A directory without write permission: 507');
+        assertTrue(!str_contains($roMsg, $ro) && !str_contains($roMsg, $tmp), 'The answer does not contain the path');
+        assertTrue(array_values(array_diff(scandir($ro), ['.', '..'])) === [], 'No new files in the read-only directory, also empty and temporary ones');
+    }
+    chmod($ro, 0700);
+
+    $notDir = $tmp . '/notdir';
+    file_put_contents($notDir, 'x');
+    [$notDirCode, $notDirMsg] = $diskCode($notDir, ['x']);
+    assertTrue($notDirCode === 507, 'A file instead of the log directory: 507');
+    assertTrue(!str_contains($notDirMsg, $notDir) && !str_contains($notDirMsg, $tmp), 'The answer does not contain the path');
+    assertTrue(file_get_contents($notDir) === 'x', 'The blocking file stays untouched');
+
+    // A correct write answers as before; Polish characters survive and the file reads as JSON
+    $okDir = $tmp . '/ok';
+    $plLine = 'Temperatura płytki: 41,5 °C zażółć gęślą jaźń';
+    $ok = OqlosUribusLogs::ingest($okDir, ['actor' => 'device:disk', 'logs' => [$plLine, 'second']], 'device:disk');
+    assertTrue($ok['ok'] === true && $ok['replayed'] === false && $ok['result']['accepted_lines'] === 2 && $ok['result']['dropped_lines'] === 0, 'A correct write answers as before');
+    $okFile = json_decode((string)file_get_contents($okDir . '/' . $ok['log_event_id'] . '.json'), true);
+    assertTrue(is_array($okFile) && ($okFile['logs'] ?? null) === [$plLine, 'second'] && ($okFile['envelope']['log_event_id'] ?? '') === $ok['log_event_id'], 'The stored file reads as JSON and keeps the Polish characters');
+    assertTrue(count(glob($okDir . '/*.tmp') ?: []) === 0, 'No temporary file stays after a correct write');
+
     echo "ALL_URIBUS_LOG_TESTS_PASSED\n";
 } finally {
-    foreach (glob($tmp . '/{*,.lock}', GLOB_BRACE) ?: [] as $f) {
-        @unlink($f);
-    }
-    @rmdir($tmp);
+    $rm = static function (string $dir) use (&$rm): void {
+        foreach (glob($dir . '/{*,.lock}', GLOB_BRACE) ?: [] as $f) {
+            if (is_dir($f)) {
+                $rm($f);
+            } else {
+                @unlink($f);
+            }
+        }
+        @rmdir($dir);
+    };
+    $rm($tmp);
 }

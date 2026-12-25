@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/lib/OqlosConfigDsl.php';
+require_once dirname(__DIR__) . '/app/lib/OqlosAuth.php';
 
 use Oqlos\Site\OqlosConfigDsl;
+use Oqlos\Site\OqlosAuth;
 
 function assertTrue(bool $cond, string $msg): void
 {
@@ -149,6 +151,199 @@ DSL;
         'isValidKey is pure and deterministic (repeated calls, input unchanged)'
     );
 
+    // 2f. Lazy admin sessions: the server-side session must be started only for clients
+    //      that present the admin session cookie oqlos_admin_sid, so anonymous API
+    //      requests never create a session file nor receive a Set-Cookie header.
+    assertTrue(OqlosAuth::hasSessionCookie([]) === false, 'hasSessionCookie([]) is false');
+    assertTrue(OqlosAuth::hasSessionCookie(['other' => 'x']) === false, 'hasSessionCookie ignores unrelated cookies');
+    assertTrue(OqlosAuth::hasSessionCookie(['oqlos_admin_sid' => '']) === false, 'hasSessionCookie rejects an empty sid');
+    assertTrue(OqlosAuth::hasSessionCookie(['oqlos_admin_sid' => 'abc123']) === true, 'hasSessionCookie accepts the admin sid cookie');
+    $cookieProbe = ['oqlos_admin_sid' => 'abc123'];
+    assertTrue(
+        OqlosAuth::hasSessionCookie($cookieProbe)
+            && OqlosAuth::hasSessionCookie($cookieProbe)
+            && $cookieProbe === ['oqlos_admin_sid' => 'abc123'],
+        'hasSessionCookie is pure and deterministic (repeated calls, input unchanged)'
+    );
+    assertTrue(
+        str_contains((string)file_get_contents(dirname(__DIR__) . '/app/api/index.php'), 'OqlosAuth::hasSessionCookie() ? OqlosAuth::actor() : null'),
+        'api/index.php resolves the PersonAuth session only when its cookie was sent'
+    );
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    $cliSessDir = $tmpDir . '/auth-sessions-cli';
+    mkdir($cliSessDir, 0700, true);
+    $prevCookies = $_COOKIE;
+    $prevSavePath = session_save_path();
+    $prevSaveHandler = (string)ini_get('session.save_handler');
+    try {
+        ini_set('session.save_handler', 'files');
+        session_save_path($cliSessDir);
+        $_COOKIE = [];
+        $anonActor = OqlosAuth::actor();
+        assertTrue($anonActor === null, 'actor() without cookie and token is null');
+        assertTrue(session_status() !== PHP_SESSION_ACTIVE, 'actor() must not start a session when the client sent no cookie');
+        assertTrue((glob($cliSessDir . '/sess_*') ?: []) === [], 'actor() without cookie creates no session file');
+        $seedSid = bin2hex(random_bytes(16));
+        session_id($seedSid);
+        session_start();
+        $_SESSION['admin'] = ['sub' => 'test-sub', 'email' => 'info@prototypowanie.pl', 'exp' => time() + 3600];
+        $_SESSION['csrf'] = bin2hex(random_bytes(24));
+        session_write_close();
+        $_COOKIE = ['oqlos_admin_sid' => $seedSid];
+        session_id($seedSid);
+        $adminActor = OqlosAuth::actor();
+        assertTrue(
+            is_array($adminActor) && ($adminActor['email'] ?? '') === 'info@prototypowanie.pl',
+            'actor() restores the admin from a presented session cookie'
+        );
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        $unknownSid = str_repeat('f', 32);
+        $_COOKIE = ['oqlos_admin_sid' => $unknownSid];
+        session_id($unknownSid);
+        $unknownActor = OqlosAuth::actor();
+        assertTrue($unknownActor === null, 'actor() is null for an unknown session cookie');
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        // The admin panel keeps its PersonAuth login flow: csrfToken() still opens a
+        // brand-new session for a browser that sent no cookie at all.
+        $_COOKIE = [];
+        $adminCsrf = OqlosAuth::csrfToken();
+        assertTrue(OqlosAuth::isValidCsrfFormat($adminCsrf), 'admin panel csrfToken() still issues a token without any cookie');
+        assertTrue(session_status() === PHP_SESSION_ACTIVE, 'admin panel login session still starts as before');
+        session_write_close();
+    } finally {
+        $_COOKIE = $prevCookies;
+        if (is_string($prevSavePath)) {
+            session_save_path($prevSavePath);
+        }
+        ini_set('session.save_handler', $prevSaveHandler);
+        foreach (glob($cliSessDir . '/*') ?: [] as $cliLeftover) {
+            @unlink($cliLeftover);
+        }
+        @rmdir($cliSessDir);
+    }
+    // 2g. HTTP-level laziness against the real API front controller: anonymous calls
+    //      return 401 without Set-Cookie and without creating a session file, an
+    //      invalid Bearer token behaves the same, a valid admin cookie returns 200
+    //      and an unknown session cookie returns 401.
+    $httpSessDir = $tmpDir . '/auth-sessions-http';
+    $httpPrivateDir = $tmpDir . '/private-http';
+    $httpConfigDir = $tmpDir . '/configs-http';
+    $httpServerProc = null;
+    $httpServerPort = 0;
+    $fetchHttp = static function (string $url, array $reqHeaders = []): array {
+        $ctx = stream_context_create(['http' => [
+            'method' => 'GET',
+            'timeout' => 5,
+            'ignore_errors' => true,
+            'header' => implode("\r\n", $reqHeaders),
+        ]]);
+        unset($http_response_header);
+        $respBody = (string)@file_get_contents($url, false, $ctx);
+        $respHeaders = isset($http_response_header) ? $http_response_header : [];
+        $respStatus = isset($respHeaders[0]) && preg_match('#^HTTP/\S+\s+(\d{3})#', (string)$respHeaders[0], $statusMatch) === 1
+            ? (int)$statusMatch[1] : 0;
+        $respSetCookie = false;
+        foreach ($respHeaders as $respHeader) {
+            if (stripos((string)$respHeader, 'Set-Cookie:') === 0) {
+                $respSetCookie = true;
+            }
+        }
+        return [$respStatus, $respSetCookie, $respBody];
+    };
+    if (!function_exists('proc_open')) {
+        fwrite(STDERR, "SKIP: HTTP admin-session laziness tests (proc_open unavailable)\n");
+    } else {
+        mkdir($httpSessDir, 0700, true);
+        mkdir($httpPrivateDir, 0700, true);
+        mkdir($httpConfigDir, 0700, true);
+        $httpEnv = [
+            'OQLOS_PRIVATE_DIR' => $httpPrivateDir,
+            'OQLOS_CONFIG_STORE_DIR' => $httpConfigDir,
+            'OQLOS_URIBUS_LOG_DIR' => $tmpDir . '/uribus-http',
+            'OQLOS_LIB_DIR' => dirname(__DIR__) . '/app/lib',
+        ];
+        $httpSpec = [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $tmpDir . '/http-server.out', 'a'],
+            2 => ['file', $tmpDir . '/http-server.err', 'a'],
+        ];
+        $httpPipes = [];
+        for ($httpAttempt = 1; $httpAttempt <= 5; $httpAttempt++) {
+            $httpServerPort = random_int(41000, 59999);
+            $httpCmd = sprintf(
+                '%s -d session.save_handler=files -d session.save_path=%s -d session.serialize_handler=php -S 127.0.0.1:%d %s',
+                escapeshellarg(PHP_BINARY),
+                escapeshellarg($httpSessDir),
+                $httpServerPort,
+                escapeshellarg(dirname(__DIR__) . '/app/api/index.php')
+            );
+            $httpServerProc = proc_open($httpCmd, $httpSpec, $httpPipes, dirname(__DIR__), $httpEnv);
+            if (!is_resource($httpServerProc)) {
+                $httpServerProc = null;
+                continue;
+            }
+            $httpUp = false;
+            $httpDeadline = microtime(true) + 8.0;
+            while (microtime(true) < $httpDeadline) {
+                [$probeStatus] = $fetchHttp('http://127.0.0.1:' . $httpServerPort . '/healthz');
+                if ($probeStatus === 200) {
+                    $httpUp = true;
+                    break;
+                }
+                if (!proc_get_status($httpServerProc)['running']) {
+                    break;
+                }
+                usleep(100000);
+            }
+            if ($httpUp) {
+                break;
+            }
+            proc_terminate($httpServerProc);
+            proc_close($httpServerProc);
+            $httpServerProc = null;
+        }
+        if ($httpServerProc === null) {
+            fwrite(STDERR, "SKIP: HTTP admin-session laziness tests (local server did not start)\n");
+        } else {
+            $httpBase = 'http://127.0.0.1:' . $httpServerPort;
+            [$anonStatus, $anonSetCookie] = $fetchHttp($httpBase . '/v1/configs');
+            $anonSessFiles = glob($httpSessDir . '/sess_*') ?: [];
+            [$badStatus, $badSetCookie] = $fetchHttp($httpBase . '/v1/configs', ['Authorization: Bearer definitely-invalid-token']);
+            $badSessFiles = glob($httpSessDir . '/sess_*') ?: [];
+            $httpSid = bin2hex(random_bytes(16));
+            $httpAdmin = ['sub' => 'http-sub', 'email' => 'info@prototypowanie.pl', 'exp' => time() + 3600];
+            file_put_contents($httpSessDir . '/sess_' . $httpSid, 'admin|' . serialize($httpAdmin));
+            [$okStatus, , $okBody] = $fetchHttp($httpBase . '/v1/configs', ['Cookie: oqlos_admin_sid=' . $httpSid]);
+            [$unkStatus] = $fetchHttp($httpBase . '/v1/configs', ['Cookie: oqlos_admin_sid=' . str_repeat('e', 32)]);
+            proc_terminate($httpServerProc);
+            proc_close($httpServerProc);
+            $httpServerProc = null;
+            assertTrue($anonStatus === 401, 'HTTP anonymous GET /v1/configs returns 401');
+            assertTrue(!$anonSetCookie, 'HTTP anonymous GET /v1/configs sends no Set-Cookie');
+            assertTrue($anonSessFiles === [], 'HTTP anonymous request creates no session file');
+            assertTrue($badStatus === 401, 'HTTP GET /v1/configs with an invalid Bearer token returns 401');
+            assertTrue(!$badSetCookie, 'HTTP GET /v1/configs with an invalid Bearer token sends no Set-Cookie');
+            assertTrue($badSessFiles === [], 'HTTP invalid-token request creates no session file');
+            assertTrue($okStatus === 200, 'HTTP GET /v1/configs with a valid admin cookie returns 200');
+            assertTrue(str_contains($okBody, '"ok":true'), 'HTTP admin cookie request returns the config list payload');
+            assertTrue($unkStatus === 401, 'HTTP GET /v1/configs with an unknown session cookie returns 401');
+            foreach (glob($httpSessDir . '/*') ?: [] as $httpLeftover) {
+                @unlink($httpLeftover);
+            }
+            @rmdir($httpSessDir);
+            @rmdir($httpPrivateDir);
+            @rmdir($httpConfigDir);
+            @unlink($tmpDir . '/http-server.out');
+            @unlink($tmpDir . '/http-server.err');
+        }
+    }
+
     // 3. Atomic versioning, optimistic locking (409), history, rollback
     assertTrue(OqlosConfigDsl::hasConfig($tmpDir, 'oqllm', 'routing') === false, 'hasConfig returns false before save');
     assertTrue(OqlosConfigDsl::countConfigs($tmpDir) === 0, 'countConfigs returns 0 on empty store');
@@ -264,6 +459,262 @@ DSL;
     assertTrue(str_contains($html, '59.5'), 'live data rendered');
     assertTrue(!str_contains($html, '<script>alert(1)</script>'), 'XSS payload escaped in HTML view');
 
+    // 4b. Create-only saves (If-None-Match: *): the first save stores version 1, every
+    //     repeated one raises 412 without appending a version; plain saves stay unchanged.
+    $coStore = $tmpDir . '/create-only-store';
+    $coCreated = OqlosConfigDsl::saveConfig($coStore, 'twinerd', 'workspaces', "mode = shared\n", null, 'admin:test@local', 'Create-only v1', null, null, true);
+    assertTrue($coCreated['version'] === 1, 'create-only first save stores version 1');
+    $coRepeatCode = 0;
+    try {
+        OqlosConfigDsl::saveConfig($coStore, 'twinerd', 'workspaces', "mode = solo\n", null, 'admin:test@local', 'Create-only repeat', null, null, true);
+    } catch (RuntimeException $e) {
+        $coRepeatCode = $e->getCode();
+    }
+    assertTrue($coRepeatCode === 412, 'create-only repeated save raises 412');
+    assertTrue(count(OqlosConfigDsl::history($coStore, 'twinerd', 'workspaces')) === 1, 'create-only 412 does not append a version');
+    $coDataCreated = OqlosConfigDsl::saveConfig($coStore, 'tellmesh', 'shares', null, ['mode' => 'shared'], 'admin:test@local', 'Create-only data v1', null, null, true);
+    assertTrue($coDataCreated['version'] === 1, 'create-only first save from data stores version 1');
+    $coDataCode = 0;
+    try {
+        OqlosConfigDsl::saveConfig($coStore, 'tellmesh', 'shares', null, ['mode' => 'solo'], 'admin:test@local', 'Create-only data repeat', null, null, true);
+    } catch (RuntimeException $e) {
+        $coDataCode = $e->getCode();
+    }
+    assertTrue($coDataCode === 412, 'create-only repeated save from data raises 412');
+    assertTrue(count(OqlosConfigDsl::history($coStore, 'tellmesh', 'shares')) === 1, 'create-only 412 does not append a version (data)');
+    assertTrue(OqlosConfigDsl::ifNoneMatchStarRequested() === false, 'ifNoneMatchStarRequested is false without the request header');
+    $_SERVER['HTTP_IF_NONE_MATCH'] = '*';
+    assertTrue(OqlosConfigDsl::ifNoneMatchStarRequested() === true, 'ifNoneMatchStarRequested detects the If-None-Match: * request header');
+    $coAmbientCode = 0;
+    try {
+        OqlosConfigDsl::saveConfig($coStore, 'twinerd', 'workspaces', "mode = ambient\n", null, 'admin:test@local', 'Create-only ambient repeat');
+    } catch (RuntimeException $e) {
+        $coAmbientCode = $e->getCode();
+    }
+    unset($_SERVER['HTTP_IF_NONE_MATCH']);
+    assertTrue($coAmbientCode === 412, 'If-None-Match: * request header alone makes saveConfig create-only');
+    assertTrue(count(OqlosConfigDsl::history($coStore, 'twinerd', 'workspaces')) === 1, 'header-driven create-only 412 does not append a version');
+    $coPlain = OqlosConfigDsl::saveConfig($coStore, 'twinerd', 'workspaces', "mode = updated\n", null, 'admin:test@local', 'Plain update');
+    assertTrue($coPlain['version'] === 2, 'save without If-None-Match: * keeps appending versions');
+
+    // 4c. Five parallel create-only saves from separate PHP CLI processes: the store flock
+    //     serializes them, so exactly one stores version 1 and the other four raise 412.
+    if (!function_exists('proc_open')) {
+        echo "SKIP: proc_open unavailable — parallel create-only race skipped\n";
+    } else {
+        $coRaceStore = $tmpDir . '/create-only-race-store';
+        $coRaceScript = $tmpDir . '/create-only-race.php';
+        $coRaceCode = <<<'RACE'
+<?php
+require $argv[1];
+$store = $argv[2];
+$startAt = (float)$argv[3];
+while (microtime(true) < $startAt) {
+    usleep(200);
+}
+try {
+    $saved = Oqlos\Site\OqlosConfigDsl::saveConfig($store, 'oqllm', 'race', "node = a\n", null, 'admin:test@local', 'Parallel create-only', null, null, true);
+    echo 'OK:' . $saved['version'];
+} catch (RuntimeException $e) {
+    echo 'ERR:' . $e->getCode();
+}
+RACE;
+        file_put_contents($coRaceScript, $coRaceCode);
+        $coRaceStartAt = microtime(true) + 2.0;
+        $coRaceProcs = [];
+        $coRacePipesList = [];
+        $coRaceSpawned = 0;
+        for ($coRaceI = 0; $coRaceI < 5; $coRaceI++) {
+            $coRacePipes = [];
+            $coRaceProc = proc_open(
+                [PHP_BINARY, $coRaceScript, dirname(__DIR__) . '/app/lib/OqlosConfigDsl.php', $coRaceStore, (string)$coRaceStartAt],
+                [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $tmpDir . '/create-only-race.err', 'a']],
+                $coRacePipes
+            );
+            if (!is_resource($coRaceProc)) {
+                break;
+            }
+            $coRaceSpawned++;
+            $coRaceProcs[] = $coRaceProc;
+            $coRacePipesList[] = $coRacePipes[1];
+        }
+        if ($coRaceSpawned < 5) {
+            foreach ($coRacePipesList as $coRacePipe) {
+                fclose($coRacePipe);
+            }
+            foreach ($coRaceProcs as $coRaceProc) {
+                proc_terminate($coRaceProc);
+                proc_close($coRaceProc);
+            }
+            echo "SKIP: could not spawn five PHP workers — parallel create-only race skipped\n";
+        } else {
+            $coRaceResults = [];
+            foreach ($coRacePipesList as $coRacePipe) {
+                $coRaceResults[] = (string)stream_get_contents($coRacePipe);
+                fclose($coRacePipe);
+            }
+            foreach ($coRaceProcs as $coRaceProc) {
+                proc_close($coRaceProc);
+            }
+            $coRaceOk = count(array_keys($coRaceResults, 'OK:1', true));
+            $coRacePre = count(array_keys($coRaceResults, 'ERR:412', true));
+            assertTrue($coRaceOk === 1 && $coRacePre === 4, 'exactly one of five parallel create-only saves wins (' . json_encode($coRaceResults) . ')');
+            assertTrue(count(OqlosConfigDsl::history($coRaceStore, 'oqllm', 'race')) === 1, 'parallel create-only race stored a single version');
+        }
+    }
+
+    // 4d. If-None-Match: * end-to-end over HTTP against app/api/index.php: PUT and POST
+    //     with DSL and JSON payloads, five parallel writers, and unchanged plain/If-Match saves.
+    $coHttpStore = $tmpDir . '/create-only-http-store';
+    $coProbeSock = @stream_socket_server('tcp://127.0.0.1:0', $coProbeErrNo, $coProbeErrStr);
+    if ($coProbeSock === false) {
+        echo "SKIP: loopback sockets unavailable — HTTP If-None-Match: * tests skipped\n";
+    } else {
+        $coProbeName = (string)stream_socket_get_name($coProbeSock, false);
+        fclose($coProbeSock);
+        $coPort = (int)substr($coProbeName, strrpos($coProbeName, ':') + 1);
+        assertTrue($coPort > 0, 'temporary socket reported a free port');
+        $coBaseEnv = getenv();
+        $coServerEnv = array_merge(is_array($coBaseEnv) ? $coBaseEnv : [], [
+            'OQLOS_API_TOKEN' => 'create-only-test-token',
+            'OQLOS_CONFIG_STORE_DIR' => $coHttpStore,
+            'OQLOS_PRIVATE_DIR' => $tmpDir . '/create-only-private',
+            'PHP_CLI_SERVER_WORKERS' => '8',
+        ]);
+        $coServerPipes = [];
+        $coServer = proc_open(
+            [PHP_BINARY, '-S', '127.0.0.1:' . $coPort, '-t', dirname(__DIR__) . '/app/api', dirname(__DIR__) . '/app/api/index.php'],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $tmpDir . '/create-only-server.log', 'a'], 2 => ['file', $tmpDir . '/create-only-server.log', 'a']],
+            $coServerPipes,
+            dirname(__DIR__),
+            $coServerEnv
+        );
+        if (!is_resource($coServer)) {
+            echo "SKIP: could not start the PHP test server — HTTP If-None-Match: * tests skipped\n";
+        } else {
+            $coReady = false;
+            $coReadyDeadline = microtime(true) + 10.0;
+            while (microtime(true) < $coReadyDeadline) {
+                $coProbeConn = @stream_socket_client('tcp://127.0.0.1:' . $coPort, $coEn, $coEs, 1.0);
+                if ($coProbeConn !== false) {
+                    fwrite($coProbeConn, "GET /healthz HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n");
+                    $coProbeResp = (string)stream_get_contents($coProbeConn);
+                    fclose($coProbeConn);
+                    if (str_contains($coProbeResp, ' 200 ')) {
+                        $coReady = true;
+                        break;
+                    }
+                }
+                usleep(100000);
+            }
+            if (!$coReady) {
+                proc_terminate($coServer);
+                proc_close($coServer);
+                echo "SKIP: PHP test server did not answer — HTTP If-None-Match: * tests skipped\n";
+            } else {
+                $coHttp = static function (string $coMethod, string $coPath, array $coHeaders = [], ?string $coBody = null) use ($coPort): array {
+                    $coReq = $coMethod . ' ' . $coPath . " HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer create-only-test-token\r\nConnection: close\r\n";
+                    foreach ($coHeaders as $coHdrName => $coHdrVal) {
+                        $coReq .= $coHdrName . ': ' . $coHdrVal . "\r\n";
+                    }
+                    if ($coBody !== null) {
+                        $coReq .= "Content-Type: application/json\r\n";
+                        $coReq .= 'Content-Length: ' . strlen($coBody) . "\r\n";
+                    }
+                    $coReq .= "\r\n";
+                    if ($coBody !== null) {
+                        $coReq .= $coBody;
+                    }
+                    $coSock = @stream_socket_client('tcp://127.0.0.1:' . $coPort, $coErrNo, $coErrStr, 5.0);
+                    assertTrue($coSock !== false, 'HTTP client socket opened for ' . $coMethod . ' ' . $coPath);
+                    stream_set_timeout($coSock, 10);
+                    fwrite($coSock, $coReq);
+                    $coResp = (string)stream_get_contents($coSock);
+                    fclose($coSock);
+                    $coParts = explode("\r\n\r\n", $coResp, 2);
+                    $coHead = $coParts[0] ?? '';
+                    $coRespHeaders = [];
+                    foreach (preg_split('/\r?\n/', $coHead) ?: [] as $coHeadLine) {
+                        $coColon = strpos($coHeadLine, ':');
+                        if ($coColon !== false) {
+                            $coRespHeaders[strtolower(trim(substr($coHeadLine, 0, $coColon)))] = trim(substr($coHeadLine, $coColon + 1));
+                        }
+                    }
+                    return [
+                        'status' => preg_match('#^HTTP/\S+\s+(\d{3})#', $coHead, $coStatusMatch) === 1 ? (int)$coStatusMatch[1] : 0,
+                        'headers' => $coRespHeaders,
+                        'body' => $coParts[1] ?? '',
+                    ];
+                };
+                $coHistory = static function (string $coNs, string $coKey) use ($coHttp): array {
+                    $coHist = $coHttp('GET', '/v1/configs/' . $coNs . '/' . $coKey . '/history');
+                    $coHistBody = json_decode($coHist['body'], true);
+                    assertTrue($coHist['status'] === 200 && is_array($coHistBody) && isset($coHistBody['items']), 'history readable for ' . $coNs . '/' . $coKey . ' (got ' . $coHist['status'] . ': ' . $coHist['body'] . ')');
+                    return $coHistBody['items'];
+                };
+                $coDslBody = json_encode(['dsl' => "mode = shared\n", 'note' => 'Create-only HTTP v1']);
+                $coJsonBody = json_encode(['data' => ['mode' => 'shared'], 'note' => 'Create-only HTTP v1']);
+                // PUT + If-None-Match: * + DSL payload: first write 200 with version 1, repeat 412.
+                $coPutDsl = $coHttp('PUT', '/v1/configs/twinerd/co-put-dsl', ['If-None-Match' => '*'], $coDslBody);
+                assertTrue($coPutDsl['status'] === 200, 'PUT If-None-Match: * for a new config returns 200 (got ' . $coPutDsl['status'] . ': ' . $coPutDsl['body'] . ')');
+                $coPutDslHist = $coHistory('twinerd', 'co-put-dsl');
+                assertTrue(count($coPutDslHist) === 1 && ($coPutDslHist[0]['version'] ?? 0) === 1, 'first create-only PUT stores exactly version 1');
+                $coPutDslRepeat = $coHttp('PUT', '/v1/configs/twinerd/co-put-dsl', ['If-None-Match' => '*'], $coDslBody);
+                assertTrue($coPutDslRepeat['status'] === 412, 'repeated PUT with If-None-Match: * returns 412 (got ' . $coPutDslRepeat['status'] . ')');
+                assertTrue(count($coHistory('twinerd', 'co-put-dsl')) === 1, 'repeated create-only PUT does not append a version');
+                // PUT + If-None-Match: * + JSON data payload.
+                $coPutJson = $coHttp('PUT', '/v1/configs/twinerd/co-put-json', ['If-None-Match' => '*'], $coJsonBody);
+                assertTrue($coPutJson['status'] === 200, 'PUT If-None-Match: * with JSON data returns 200 (got ' . $coPutJson['status'] . ': ' . $coPutJson['body'] . ')');
+                assertTrue($coHttp('PUT', '/v1/configs/twinerd/co-put-json', ['If-None-Match' => '*'], $coJsonBody)['status'] === 412, 'repeated PUT with JSON data returns 412');
+                assertTrue(count($coHistory('twinerd', 'co-put-json')) === 1, 'repeated create-only PUT with JSON data does not append a version');
+                // POST is an alias of PUT and behaves the same for DSL and JSON payloads.
+                $coPostDsl = $coHttp('POST', '/v1/configs/twinerd/co-post-dsl', ['If-None-Match' => '*'], $coDslBody);
+                assertTrue($coPostDsl['status'] === 200, 'POST If-None-Match: * for a new config returns 200 (got ' . $coPostDsl['status'] . ': ' . $coPostDsl['body'] . ')');
+                assertTrue($coHttp('POST', '/v1/configs/twinerd/co-post-dsl', ['If-None-Match' => '*'], $coDslBody)['status'] === 412, 'repeated POST with If-None-Match: * returns 412');
+                assertTrue(count($coHistory('twinerd', 'co-post-dsl')) === 1, 'repeated create-only POST does not append a version');
+                $coPostJson = $coHttp('POST', '/v1/configs/twinerd/co-post-json', ['If-None-Match' => '*'], $coJsonBody);
+                assertTrue($coPostJson['status'] === 200, 'POST If-None-Match: * with JSON data returns 200 (got ' . $coPostJson['status'] . ': ' . $coPostJson['body'] . ')');
+                assertTrue($coHttp('POST', '/v1/configs/twinerd/co-post-json', ['If-None-Match' => '*'], $coJsonBody)['status'] === 412, 'repeated POST with JSON data returns 412');
+                assertTrue(count($coHistory('twinerd', 'co-post-json')) === 1, 'repeated create-only POST with JSON data does not append a version');
+                // Without the header PUT keeps appending versions; a correct If-Match keeps working.
+                $coPlainBody = json_encode(['dsl' => "mode = plain\n", 'note' => 'Plain v2']);
+                $coPlainPut = $coHttp('PUT', '/v1/configs/twinerd/co-put-dsl', [], $coPlainBody);
+                assertTrue($coPlainPut['status'] === 200, 'PUT without If-None-Match keeps working (got ' . $coPlainPut['status'] . ': ' . $coPlainPut['body'] . ')');
+                assertTrue(count($coHistory('twinerd', 'co-put-dsl')) === 2, 'PUT without If-None-Match appends version 2');
+                $coGet = $coHttp('GET', '/v1/configs/twinerd/co-put-dsl');
+                assertTrue($coGet['status'] === 200 && isset($coGet['headers']['etag']), 'GET returns the current ETag');
+                $coMatchBody = json_encode(['dsl' => "mode = matched\n", 'note' => 'Matched v3']);
+                $coMatchPut = $coHttp('PUT', '/v1/configs/twinerd/co-put-dsl', ['If-Match' => $coGet['headers']['etag']], $coMatchBody);
+                assertTrue($coMatchPut['status'] === 200, 'PUT with the correct If-Match keeps working (got ' . $coMatchPut['status'] . ': ' . $coMatchPut['body'] . ')');
+                assertTrue(count($coHistory('twinerd', 'co-put-dsl')) === 3, 'PUT with the correct If-Match appends version 3');
+                // Five parallel create-only PUTs: exactly one 200, the other four 412, one version stored.
+                $coRaceBody = json_encode(['dsl' => "mode = race\n", 'note' => 'Parallel create-only HTTP']);
+                $coRaceReq = "PUT /v1/configs/twinerd/co-race HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer create-only-test-token\r\nIf-None-Match: *\r\nContent-Type: application/json\r\nContent-Length: " . strlen($coRaceBody) . "\r\nConnection: close\r\n\r\n" . $coRaceBody;
+                $coRaceSocks = [];
+                for ($coRaceI = 0; $coRaceI < 5; $coRaceI++) {
+                    $coRaceSock = @stream_socket_client('tcp://127.0.0.1:' . $coPort, $coErrNo, $coErrStr, 5.0);
+                    assertTrue($coRaceSock !== false, 'parallel HTTP writer ' . $coRaceI . ' connected');
+                    stream_set_timeout($coRaceSock, 15);
+                    $coRaceSocks[] = $coRaceSock;
+                }
+                foreach ($coRaceSocks as $coRaceSock) {
+                    fwrite($coRaceSock, $coRaceReq);
+                }
+                $coRaceStatuses = [];
+                foreach ($coRaceSocks as $coRaceSock) {
+                    $coRaceResp = (string)stream_get_contents($coRaceSock);
+                    fclose($coRaceSock);
+                    $coRaceStatuses[] = preg_match('#^HTTP/\S+\s+(\d{3})#', $coRaceResp, $coRaceSm) === 1 ? (int)$coRaceSm[1] : 0;
+                }
+                $coRace200 = count(array_keys($coRaceStatuses, 200, true));
+                $coRace412 = count(array_keys($coRaceStatuses, 412, true));
+                assertTrue($coRace200 === 1 && $coRace412 === 4, 'exactly one of five parallel If-None-Match: * PUTs returns 200 (' . json_encode($coRaceStatuses) . ')');
+                assertTrue(count($coHistory('twinerd', 'co-race')) === 1, 'parallel HTTP create-only race stored a single version');
+                proc_terminate($coServer);
+                proc_close($coServer);
+            }
+        }
+    }
     // 5. Live HTTP test against app/api/index.php (api.oqlos.com front controller)
     $httpStore = $tmpDir . '/http-store';
     $token = 'test-oqlos-token-12345';

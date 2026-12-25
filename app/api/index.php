@@ -12,7 +12,8 @@ declare(strict_types=1);
  *   GET  /v1/configs/{namespace}/{key}
  *   GET  /v1/configs/{namespace}/{key}/view
  *   GET  /v1/configs/{namespace}/{key}/history
- *   PUT  /v1/configs/{namespace}/{key}
+ *   PUT  /v1/configs/{namespace}/{key}    (If-None-Match: * = create-only, 412 when it already exists)
+ *   POST /v1/configs/{namespace}/{key}    (alias of PUT with the same If-None-Match: * semantics)
  *   POST /v1/configs/{namespace}/{key}/rollback
  *   POST /v1/uribus/logs
  *   GET  /v1/uribus/logs
@@ -21,6 +22,9 @@ declare(strict_types=1);
  *   GET  /v1/data/{namespace}/{key}
  *   GET  /v1/data/{namespace}/{key}/history
  *   PUT  /v1/data/{namespace}/{key}
+ *   GET  /v1/devices
+ *   POST /v1/devices/enroll-personauth
+ *   POST /v1/devices/{device_id}/revoke
  */
 
 $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/lib')
@@ -85,7 +89,7 @@ $authenticateApi = static function (bool $allowIngestToken = false) use ($sendJs
             }
         }
     }
-    $actor = OqlosAuth::actor();
+    $actor = OqlosAuth::hasSessionCookie() ? OqlosAuth::actor() : null;
     if ($actor !== null && !empty($actor['email'])) {
         return 'admin:' . (string)$actor['email'];
     }
@@ -119,7 +123,8 @@ try {
                 '/v1/configs' => ['get' => ['summary' => 'List stored namespace/key configurations', 'security' => [['bearerAuth' => []]]]],
                 '/v1/configs/{namespace}/{key}' => [
                     'get' => ['summary' => 'Read current or historical DSL config with ETag', 'security' => [['bearerAuth' => []]]],
-                    'put' => ['summary' => 'Save versioned DSL config with If-Match optimistic lock', 'security' => [['bearerAuth' => []]]],
+                    'put' => ['summary' => 'Save versioned DSL config with If-Match optimistic lock or If-None-Match: * create-only', 'security' => [['bearerAuth' => []]]],
+                    'post' => ['summary' => 'Alias of PUT (If-Match optimistic lock or If-None-Match: * create-only)', 'security' => [['bearerAuth' => []]]],
                 ],
                 '/v1/configs/{namespace}/{key}/view' => ['get' => ['summary' => 'Render XSS-safe HTML view with live overlay data', 'security' => [['bearerAuth' => []]]]],
                 '/v1/configs/{namespace}/{key}/history' => ['get' => ['summary' => 'List version history and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
@@ -130,6 +135,9 @@ try {
                     'put' => ['summary' => 'Save a version up to 16 MB; needs X-Content-Sha256 and If-Match or If-None-Match: *', 'security' => [['bearerAuth' => []]]],
                 ],
                 '/v1/data/{namespace}/{key}/history' => ['get' => ['summary' => 'List kept versions and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
+                '/v1/devices' => ['get' => ['summary' => 'List the device registry: tokens, shares and the audit trail (full API token or PersonAuth session; the URI Bus read token is refused)', 'security' => [['bearerAuth' => []]]]],
+                '/v1/devices/enroll-personauth' => ['post' => ['summary' => 'Enroll a least-privilege device token bound to one PersonAuth identity (PersonAuth bearer required)', 'security' => [['bearerAuth' => []]]]],
+                '/v1/devices/{device_id}/revoke' => ['post' => ['summary' => 'Revoke every token of one device with an explicit reason (full API token or PersonAuth session; the URI Bus read token is refused)', 'security' => [['bearerAuth' => []]]]],
                 '/v1/uribus/logs' => [
                     'post' => ['summary' => 'Ingest bounded redacted device URI Bus logs (uritime.uribus/v1)', 'security' => [['bearerAuth' => []]]],
                     'get' => ['summary' => 'List recent device URI Bus log envelopes (read token or PersonAuth)', 'security' => [['bearerAuth' => []]]],

@@ -133,8 +133,24 @@ final class OqlosAuth
         return ((int)($admin['exp'] ?? 0)) < $now;
     }
 
+    /**
+     * Pure check whether the client actually presented the admin session
+     * cookie (oqlos_admin_sid). A server-side session is started only for
+     * clients that send this cookie, so anonymous API requests never create
+     * a session file nor receive a Set-Cookie response header.
+     */
+    public static function hasSessionCookie(?array $cookies = null): bool
+    {
+        $cookies = $cookies ?? $_COOKIE;
+        $sid = $cookies['oqlos_admin_sid'] ?? null;
+        return is_string($sid) && $sid !== '';
+    }
+
     public static function actor(): ?array
     {
+        if (session_status() !== PHP_SESSION_ACTIVE && !self::hasSessionCookie()) {
+            return null;
+        }
         self::startSession();
         $admin = $_SESSION['admin'] ?? null;
         if (!is_array($admin) || empty($admin['sub']) || empty($admin['email'])) {

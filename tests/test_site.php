@@ -185,6 +185,49 @@ try {
     $saveRequired = $openapiDoc['paths']['/api.php?op=apply']['post']['requestBody']['content']['application/json']['schema']['required'] ?? [];
     assertTrue(in_array('revision', $saveRequired, true) && in_array('draft', $saveRequired, true), 'openapi save schema requires the revision and draft fields');
     assertTrue(isset($openapiDoc['components']['securitySchemes']['personAuthSession']), 'openapi declares the personAuthSession cookie security scheme');
+    // 0-admin-openapi-coverage. Every $op handled by api.php must be documented in the openapi paths and vice versa; guarded writes must document session, CSRF, 401 and 403.
+    $apiCoverageSrc = (string)file_get_contents($adminApiScript);
+    $apiCoverageGuardPos = strpos($apiCoverageSrc, 'OqlosAuth::requireAdmin()');
+    assertTrue(is_int($apiCoverageGuardPos), 'api.php keeps the OqlosAuth::requireAdmin guard for the coverage scan');
+    $apiHandledOps = [];
+    if (preg_match_all("/\\\$op === '([^']+)'/", $apiCoverageSrc, $apiOpMatches, PREG_OFFSET_CAPTURE) > 0) {
+        foreach ($apiOpMatches[1] as $apiOpMatch) {
+            $apiHandledOps[$apiOpMatch[0]] = (int)$apiOpMatch[1];
+        }
+    }
+    assertTrue(count($apiHandledOps) >= 24, 'the coverage scan finds every $op handler in api.php, including config/save, config/render, config/rollback, propose, preview and rollback');
+    $apiDocumentedOps = [];
+    foreach (array_keys($openapiDoc['paths'] ?? []) as $apiPathKey) {
+        assertTrue(is_string($apiPathKey) && preg_match('#^/api\.php\?op=([A-Za-z0-9._/-]+)$#', $apiPathKey, $apiPathOp) === 1, 'every openapi path key follows the /api.php?op=<name> convention');
+        $apiDocumentedOps[] = $apiPathOp[1];
+    }
+    assertTrue(count($apiDocumentedOps) === count(array_unique($apiDocumentedOps)), 'the openapi paths document each op exactly once');
+    foreach (array_keys($apiHandledOps) as $apiOp) {
+        assertTrue(in_array($apiOp, $apiDocumentedOps, true), "op={$apiOp} handled by api.php is documented in the openapi paths");
+    }
+    foreach ($apiDocumentedOps as $apiOp) {
+        assertTrue(isset($apiHandledOps[$apiOp]), "op={$apiOp} documented in the openapi paths is handled by api.php");
+    }
+    foreach ($apiHandledOps as $apiOp => $apiOpPos) {
+        if ($apiOpPos <= $apiCoverageGuardPos) {
+            continue;
+        }
+        $apiOpDoc = $openapiDoc['paths']['/api.php?op=' . $apiOp] ?? null;
+        assertTrue(is_array($apiOpDoc), "op={$apiOp} behind the admin guard has an openapi path entry");
+        if (!is_array($apiOpDoc)) {
+            continue;
+        }
+        if (isset($apiOpDoc['post'])) {
+            assertTrue(($apiOpDoc['post']['security'] ?? null) === [['personAuthSession' => []]], "op={$apiOp} post documents the personAuthSession security requirement");
+            assertTrue(str_contains((string)($apiOpDoc['post']['summary'] ?? ''), 'CSRF'), "op={$apiOp} post summary documents the CSRF requirement");
+            assertTrue(isset($apiOpDoc['post']['responses']['401']), "op={$apiOp} post documents the 401 not-authenticated response");
+            assertTrue(isset($apiOpDoc['post']['responses']['403']), "op={$apiOp} post documents the 403 CSRF rejection response");
+        }
+        if (isset($apiOpDoc['get'])) {
+            assertTrue(($apiOpDoc['get']['security'] ?? null) === [['personAuthSession' => []]], "op={$apiOp} get documents the personAuthSession security requirement");
+            assertTrue(isset($apiOpDoc['get']['responses']['401']), "op={$apiOp} get documents the 401 not-authenticated response");
+        }
+    }
     $adminApiSource = (string)file_get_contents($adminApiScript);
     $adminGuardPos = strpos($adminApiSource, 'OqlosAuth::requireAdmin()');
     assertTrue(is_int($adminGuardPos), 'admin api.php keeps the OqlosAuth::requireAdmin guard');
