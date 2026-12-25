@@ -307,6 +307,20 @@ final class OqlosConfigDsl
         return $out;
     }
 
+    /**
+     * Ambient If-None-Match: * detection for the current HTTP request.
+     *
+     * The api.oqlos.com front controller forwards PUT/POST bodies straight to saveConfig(),
+     * so a request carrying If-None-Match: * is create-only even without the explicit
+     * $ifNoneMatchAny flag. CLI/test callers never set the header, so their saves keep
+     * appending versions as before. Pure, no I/O, never throws.
+     */
+    public static function ifNoneMatchStarRequested(): bool
+    {
+        $value = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        return $value === '*' || $value === '"*"';
+    }
+
     public static function saveConfig(
         string $storeDir,
         string $namespace,
@@ -316,7 +330,8 @@ final class OqlosConfigDsl
         string $actor,
         string $note = 'Aktualizacja konfiguracji DSL',
         ?int $expectedVersion = null,
-        ?string $ifMatchSha256 = null
+        ?string $ifMatchSha256 = null,
+        bool $ifNoneMatchAny = false
     ): array {
         $ns = self::validateSlug($namespace, 'namespace');
         $k = self::validateSlug($key, 'key');
@@ -351,6 +366,15 @@ final class OqlosConfigDsl
             self::ensurePrivatePermissions(rtrim($storeDir, '/') . '/.lock', 0600);
             try {
                 $file = self::storePath($storeDir, $ns, $k);
+                // Create-only (If-None-Match: *): the existence check runs under the flock,
+                // so parallel writers are serialized — exactly the first one stores version 1
+                // and every later writer receives 412 without appending a version.
+                if ($ifNoneMatchAny || self::ifNoneMatchStarRequested()) {
+                    $existingDoc = self::readStoreFile($file);
+                    if ($existingDoc !== null && !empty($existingDoc['versions'])) {
+                        throw new RuntimeException("Konfiguracja {$ns}/{$k} już istnieje (If-None-Match: *).", 412);
+                    }
+                }
                 $entry = self::appendVersion($file, $ns, $k, $canonicalDsl, $parsed, $actor, $note, $expectedVersion, $ifMatchSha256);
                 self::ensurePrivatePermissions($file, 0600);
             } finally {
