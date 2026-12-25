@@ -139,7 +139,8 @@ final class OqlosUribusLogs
     private static function ensureDir(string $storeDir): void
     {
         if (!is_dir($storeDir) && !@mkdir($storeDir, 0700, true) && !is_dir($storeDir)) {
-            throw new \RuntimeException('Nie można utworzyć katalogu logów URI Bus.', 500);
+            // Also a file in place of the directory; the message never carries the path.
+            throw new \RuntimeException('Nie można utworzyć katalogu logów URI Bus.', 507);
         }
     }
 
@@ -164,7 +165,12 @@ final class OqlosUribusLogs
         self::ensureDir($storeDir);
         // Finding a free identifier and writing under it belong together.
         $lock = @fopen(rtrim($storeDir, '/') . '/.lock', 'c');
-        if ($lock === false || !flock($lock, LOCK_EX)) {
+        if ($lock === false) {
+            // A read-only directory or a full disk is a storage error, not a busy store.
+            throw new \RuntimeException('Nie można zapisać logu URI Bus (katalog nie jest zapisywalny).', 507);
+        }
+        if (!flock($lock, LOCK_EX)) {
+            fclose($lock);
             throw new \RuntimeException('Nie można zablokować magazynu logów URI Bus.', 503);
         }
         try {
@@ -300,11 +306,22 @@ final class OqlosUribusLogs
             'envelope' => $envelope,
             'logs' => $cleanLogs,
         ];
-        $encoded = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        // The encoding, the number of written bytes and the rename are checked:
+        // a full disk answers 507 instead of success and leaves no empty or temporary file.
+        $encoded = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if ($encoded === false) {
+            throw new \RuntimeException('Nie można zakodować logu URI Bus.', 507);
+        }
         $tmp = $target . '.' . getmypid() . '.tmp';
-        file_put_contents($tmp, $encoded, LOCK_EX);
+        if (@file_put_contents($tmp, $encoded, LOCK_EX) !== strlen($encoded)) {
+            @unlink($tmp);
+            throw new \RuntimeException('Nie można zapisać logu URI Bus (brak miejsca na dysku?).', 507);
+        }
         @chmod($tmp, 0600);
-        rename($tmp, $target);
+        if (!@rename($tmp, $target)) {
+            @unlink($tmp);
+            throw new \RuntimeException('Nie można zapisać logu URI Bus (brak miejsca na dysku?).', 507);
+        }
         self::pruneOld($storeDir);
         return $envelope;
     }
