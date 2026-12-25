@@ -10,6 +10,8 @@ namespace Oqlos\Site;
 final class OqlosPageDsl
 {
     public const SCHEMA = 'dsllm.oqlos-page/2';
+    /** Older versions are dropped at the next save, so that the file read on every visit stays small. */
+    public const MAX_VERSIONS = 200;
     public const LEGACY_SCHEMA = 'dsllm.oqlos-page/1';
     public const CATALOG_SCHEMA = 'oqlos.catalog/v1';
     public const THEMES = ['dark', 'light', 'compact'];
@@ -1249,8 +1251,13 @@ final class OqlosPageDsl
             }
             return self::defaultProfile();
         }
-        $target = $revision ?? count($versions);
-        $row = $versions[$target - 1] ?? null;
+        // By number, not by position: only the newest versions are kept.
+        $row = $revision === null ? $versions[array_key_last($versions)] : null;
+        foreach ($revision === null ? [] : $versions as $candidate) {
+            if (is_array($candidate) && (int)($candidate['revision'] ?? $candidate['profile']['revision'] ?? 0) === $revision) {
+                $row = $candidate;
+            }
+        }
         if (!is_array($row) || !isset($row['sha'], $row['profile'])) {
             throw new \RuntimeException('Revision not found.', 404);
         }
@@ -1291,6 +1298,37 @@ final class OqlosPageDsl
 
     public static function saveVersion(string $storeFile, array $draft, string $actor, string $note, ?int $expectedRevision = null): array
     {
+        return self::locked($storeFile, static fn(): array => self::append($storeFile, $draft, $actor, $note, $expectedRevision));
+    }
+
+    /** Reading the current version, checking it and writing the next one belong together. */
+    private static function locked(string $storeFile, callable $work): array
+    {
+        $previousUmask = umask(0077); // the versions name the people who made them
+        try {
+            $dir = dirname($storeFile);
+            if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+                throw new \RuntimeException('Cannot create private store directory.', 500);
+            }
+            $lock = @fopen($storeFile . '.lock', 'c');
+            if ($lock === false || !flock($lock, LOCK_EX)) {
+                throw new \RuntimeException('Cannot lock the version store.', 503);
+            }
+            @chmod($storeFile . '.lock', 0600);
+            try {
+                return $work();
+            } finally {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+        } finally {
+            umask($previousUmask);
+        }
+    }
+
+    /** Runs under the lock taken by saveVersion() or rollback(). */
+    private static function append(string $storeFile, array $draft, string $actor, string $note, ?int $expectedRevision): array
+    {
         $db = is_file($storeFile) ? self::readStore($storeFile) : ['versions' => []];
         $versions = $db['versions'] ?? [];
         if ($versions === []) {
@@ -1309,11 +1347,16 @@ final class OqlosPageDsl
         $next = self::validate($draft);
         $next['revision'] = $currentRev + 1;
         $versions[] = self::versionEntry($next, $actor, $note);
-        self::writeStoreAtomic($storeFile, ['versions' => $versions]);
+        self::writeStoreAtomic($storeFile, ['versions' => array_slice($versions, -self::MAX_VERSIONS)]);
         return $next;
     }
 
     public static function rollback(string $storeFile, int $targetRevision, string $actor): array
+    {
+        return self::locked($storeFile, static fn(): array => self::appendRollback($storeFile, $targetRevision, $actor));
+    }
+
+    private static function appendRollback(string $storeFile, int $targetRevision, string $actor): array
     {
         $db = self::readStore($storeFile);
         $versions = $db['versions'] ?? [];
@@ -1326,7 +1369,7 @@ final class OqlosPageDsl
             throw new \InvalidArgumentException('Invalid rollback target revision.', 422);
         }
         $targetProfile = self::current($storeFile, $targetRevision);
-        return self::saveVersion(
+        return self::append(
             $storeFile,
             $targetProfile,
             $actor,
@@ -1476,13 +1519,10 @@ final class OqlosPageDsl
 
     private static function writeStoreAtomic(string $storeFile, array $data): void
     {
-        $dir = dirname($storeFile);
-        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
-            throw new \RuntimeException('Cannot create private store directory.', 500);
-        }
         $tmp = $storeFile . '.tmp.' . bin2hex(random_bytes(6));
         $payload = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-        if (file_put_contents($tmp, $payload, LOCK_EX) === false) {
+        if (@file_put_contents($tmp, $payload) !== strlen($payload)) {
+            @unlink($tmp);
             throw new \RuntimeException('Failed to write temporary store file.', 500);
         }
         if (!rename($tmp, $storeFile)) {

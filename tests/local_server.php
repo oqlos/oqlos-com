@@ -20,3 +20,17 @@ function localPort(string $part): ?int
     fclose($sock);
     return $port;
 }
+
+/**
+ * Stops a server started with proc_open also when a check ends the test early.
+ * Start it with "exec" or as an array: otherwise only its shell is stopped and the server stays.
+ */
+function stopServerAtExit(mixed $proc): void
+{
+    register_shutdown_function(static function () use ($proc): void {
+        if (is_resource($proc)) {
+            proc_terminate($proc);
+            proc_close($proc);
+        }
+    });
+}

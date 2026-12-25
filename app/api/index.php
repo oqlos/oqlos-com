@@ -6,8 +6,8 @@ declare(strict_types=1);
  * REST API front controller for api.oqlos.com — multi-namespace DSL Config Store & HTML View Renderer.
  *
  * Endpoints:
- *   GET  /healthz
- *   GET  /openapi.json
+ *   GET  /healthz       (HEAD is served exactly like GET, with an empty body)
+ *   GET  /openapi.json  (HEAD is served exactly like GET, with an empty body)
  *   GET  /v1/configs
  *   GET  /v1/configs/{namespace}/{key}
  *   GET  /v1/configs/{namespace}/{key}/view
@@ -65,7 +65,10 @@ $sendJson = static function (int $status, array $payload, array $extraHeaders = 
     foreach ($extraHeaders as $hName => $hVal) {
         header($hName . ': ' . $hVal);
     }
-    echo json_encode($payload, JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    // HEAD responses keep the exact GET status and headers but must never carry a body.
+    if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'HEAD') {
+        echo json_encode($payload, JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
     exit;
 };
 
@@ -102,6 +105,13 @@ try {
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     $path = parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
     $path = rtrim($path, '/') ?: '/';
+
+    // HEAD is answered exactly like GET: the same status and the same headers, but no body
+    // ($sendJson drops it below). Monitoring probes that use HEAD see the public addresses as
+    // 200, while token-protected endpoints still answer HEAD without credentials with 401.
+    if ($method === 'HEAD') {
+        $method = 'GET';
+    }
 
     // The public description is also the list of addresses and methods used for 404 and 405 below.
     $openapi = [
@@ -357,7 +367,10 @@ try {
             header('Content-Disposition: attachment');
             header('X-Content-Type-Options: nosniff');
             header('Content-Length: ' . $row['bytes']);
-            readfile($file);
+            // A HEAD answer keeps the GET headers (also Content-Length) but never a body.
+            if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'HEAD') {
+                readfile($file);
+            }
             exit;
         }
         if ($method === 'PUT' && $key !== '' && !isset($dm[3])) {
