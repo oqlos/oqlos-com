@@ -11,12 +11,14 @@ require_once $libDir . '/OqlosConfigDsl.php';
 require_once $libDir . '/OqlosAuth.php';
 require_once $libDir . '/OqlosDeviceTokens.php';
 require_once $libDir . '/OqlosRenderer.php';
+require_once $libDir . '/OqlosHttp.php';
 
 use Oqlos\Site\OqlosAuth;
 use Oqlos\Site\OqlosConfigDsl;
 use Oqlos\Site\OqlosDeviceTokens;
 use Oqlos\Site\OqlosPageDsl;
 use Oqlos\Site\OqlosRenderer;
+use Oqlos\Site\OqlosHttp;
 
 $storeFile = getenv('OQLOS_STORE_FILE') ?: '/var/www/vhosts/oqlos.com/oqlos-dsl-private/versions.json';
 $privateDir = getenv('OQLOS_PRIVATE_DIR') ?: dirname($storeFile);
@@ -599,7 +601,9 @@ try {
 
     $sendJson(404, ['ok' => false, 'error' => 'Nieznana operacja API.']);
 } catch (\Throwable $e) {
-    $code = $e->getCode();
-    $status = (is_int($code) && $code >= 400 && $code < 600) ? $code : 500;
+    $status = OqlosHttp::statusOf($e);
+    if ($status >= 500) {
+        $sendJson($status, ['ok' => false, 'error' => 'Wewnętrzny błąd serwera. Podaj ten identyfikator w zgłoszeniu.', 'error_id' => OqlosHttp::logError($e, 'admin.oqlos.com')]);
+    }
     $sendJson($status, ['ok' => false, 'error' => $e->getMessage()]);
 }

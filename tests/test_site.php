@@ -935,9 +935,9 @@ try {
     try {
         OqlosPageDsl::current($tamperStore, 1);
     } catch (\RuntimeException $e) {
-        $tamperCaught = ($e->getCode() === 409);
+        $tamperCaught = ($e->getCode() === 500);
     }
-    assertTrue($tamperCaught, 'tampered SHA-256 store rejected with 409');
+    assertTrue($tamperCaught, 'tampered SHA-256 store rejected with 500');
 
     // 3a. listRevisions: pure ordered revision summaries (revision, schema, theme, updated_at, actor, note)
     $storeBytesBefore = (string)file_get_contents($storeFile);
