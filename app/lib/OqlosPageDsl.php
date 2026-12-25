@@ -10,6 +10,8 @@ namespace Oqlos\Site;
 final class OqlosPageDsl
 {
     public const SCHEMA = 'dsllm.oqlos-page/2';
+    /** Older versions are dropped at the next save, so that the file read on every visit stays small. */
+    public const MAX_VERSIONS = 200;
     public const LEGACY_SCHEMA = 'dsllm.oqlos-page/1';
     public const CATALOG_SCHEMA = 'oqlos.catalog/v1';
     public const THEMES = ['dark', 'light', 'compact'];
@@ -299,187 +301,6 @@ final class OqlosPageDsl
     public static function isKnownPackageId(array $profile, string $id): bool
     {
         return in_array($id, self::enabledPackageIds($profile), true);
-    }
-
-    /**
-     * Path of the exclusive lock file guarding the versioned page DSL
-     * state in $stateDir. Every writer (save and rollback) serializes on
-     * this single lock file.
-     */
-    public static function stateLockPath(string $stateDir): string
-    {
-        return rtrim($stateDir, '/\\') . '/versions.lock';
-    }
-
-    /**
-     * Path of the version journal that stores every saved page DSL
-     * revision together with its SHA-256 sum.
-     */
-    public static function versionsPath(string $stateDir): string
-    {
-        return rtrim($stateDir, '/\\') . '/versions.json';
-    }
-
-    /**
-     * Executes $operation while holding the exclusive state lock of
-     * $stateDir (flock LOCK_EX on versions.lock).
-     *
-     * The whole read -> check -> write cycle of a save or a rollback
-     * runs inside this one critical section, so concurrent writers
-     * serialize instead of overwriting each other's revisions. The lock
-     * is always released in finally - also after errors and exceptions -
-     * so a failed save never blocks the next one.
-     */
-    public static function withStateLock(string $stateDir, callable $operation)
-    {
-        if (!is_dir($stateDir) && !@mkdir($stateDir, 0700, true) && !is_dir($stateDir)) {
-            throw new \RuntimeException('cannot create state dir: ' . $stateDir);
-        }
-        $lockPath = self::stateLockPath($stateDir);
-        $handle = @fopen($lockPath, 'c');
-        if ($handle === false) {
-            throw new \RuntimeException('cannot open state lock: ' . $lockPath);
-        }
-        if (!flock($handle, LOCK_EX)) {
-            fclose($handle);
-            throw new \RuntimeException('cannot acquire state lock: ' . $lockPath);
-        }
-        try {
-            return $operation();
-        } finally {
-            flock($handle, LOCK_UN);
-            fclose($handle);
-        }
-    }
-
-    /**
-     * Reads and integrity-checks the version journal. MUST only be
-     * called while holding the state lock. A missing journal yields an
-     * empty one; a corrupt journal (invalid JSON, a malformed row or a
-     * stored profile whose SHA-256 no longer matches) throws
-     * RuntimeException so the failing save reports an error and never
-     * rewrites the corrupted file.
-     */
-    private static function loadVersionsLocked(string $stateDir): array
-    {
-        $path = self::versionsPath($stateDir);
-        if (!is_file($path)) {
-            return ['schema' => self::SCHEMA, 'revisions' => []];
-        }
-        $data = json_decode((string)file_get_contents($path), true);
-        if (!is_array($data) || !isset($data['revisions']) || !is_array($data['revisions'])) {
-            throw new \RuntimeException('corrupt version journal: ' . $path);
-        }
-        foreach ($data['revisions'] as $row) {
-            if (!is_array($row) || !isset($row['revision'], $row['profile'], $row['sha256'])
-                || !is_scalar($row['revision']) || !is_string($row['profile']) || !is_string($row['sha256'])) {
-                throw new \RuntimeException('corrupt version journal row: ' . $path);
-            }
-            if (!hash_equals(hash('sha256', $row['profile']), $row['sha256'])) {
-                throw new \RuntimeException('version journal checksum mismatch: ' . $path);
-            }
-        }
-        return $data;
-    }
-
-    /**
-     * Atomically persists the version journal (tmp file + rename). MUST
-     * only be called while holding the state lock.
-     */
-    private static function storeVersionsLocked(string $stateDir, array $versions): void
-    {
-        $path = self::versionsPath($stateDir);
-        $tmp = $path . '.tmp.' . getmypid();
-        $json = json_encode($versions, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        if ($json === false || file_put_contents($tmp, $json . "\n") === false) {
-            throw new \RuntimeException('cannot write version journal: ' . $tmp);
-        }
-        if (!@rename($tmp, $path)) {
-            @unlink($tmp);
-            throw new \RuntimeException('cannot replace version journal: ' . $path);
-        }
-    }
-
-    /**
-     * Highest revision number stored in a loaded journal; 0 when the
-     * journal is still empty.
-     */
-    private static function currentRevisionLocked(array $versions): int
-    {
-        $count = count($versions['revisions']);
-        return $count === 0 ? 0 : (int)$versions['revisions'][$count - 1]['revision'];
-    }
-
-    /**
-     * Saves one profile revision under a single exclusive state lock.
-     *
-     * The complete read -> optimistic check -> append -> write cycle runs
-     * inside one flock section, so concurrent saves can no longer
-     * overwrite each other. Returns ['status' => 200, 'revision' => N]
-     * on success, ['status' => 409, 'revision' => C] when
-     * $expectedRevision is stale (C is the actual current revision and
-     * no new revision is created) and ['status' => 500, 'error' => ...]
-     * when the journal on disk is corrupt; a corrupt journal is never
-     * repaired or rewritten, so its SHA-256 stays identical.
-     */
-    public static function saveRevision(string $stateDir, string $profileJson, int $expectedRevision): array
-    {
-        try {
-            return self::withStateLock($stateDir, static function () use ($stateDir, $profileJson, $expectedRevision): array {
-                if (!is_array(json_decode($profileJson, true))) {
-                    return ['status' => 422, 'error' => 'profile is not a JSON object'];
-                }
-                $versions = self::loadVersionsLocked($stateDir);
-                $current = self::currentRevisionLocked($versions);
-                if ($expectedRevision !== $current) {
-                    return ['status' => 409, 'revision' => $current];
-                }
-                $next = $current + 1;
-                $versions['revisions'][] = [
-                    'revision' => $next,
-                    'profile' => $profileJson,
-                    'sha256' => hash('sha256', $profileJson),
-                ];
-                self::storeVersionsLocked($stateDir, $versions);
-                return ['status' => 200, 'revision' => $next];
-            });
-        } catch (\RuntimeException $e) {
-            return ['status' => 500, 'error' => $e->getMessage()];
-        }
-    }
-
-    /**
-     * Rolls the journal back to $targetRevision under the same exclusive
-     * state lock as saveRevision(): the read -> check -> truncate ->
-     * write cycle is one critical section, a stale $expectedRevision
-     * yields 409 without touching the journal and a corrupt journal
-     * yields 500 while staying byte-identical on disk.
-     */
-    public static function rollbackRevision(string $stateDir, int $targetRevision, int $expectedRevision): array
-    {
-        try {
-            return self::withStateLock($stateDir, static function () use ($stateDir, $targetRevision, $expectedRevision): array {
-                $versions = self::loadVersionsLocked($stateDir);
-                $current = self::currentRevisionLocked($versions);
-                if ($expectedRevision !== $current) {
-                    return ['status' => 409, 'revision' => $current];
-                }
-                if ($targetRevision < 0 || $targetRevision > $current) {
-                    return ['status' => 422, 'error' => 'target revision out of range'];
-                }
-                $kept = [];
-                foreach ($versions['revisions'] as $row) {
-                    if ((int)$row['revision'] <= $targetRevision) {
-                        $kept[] = $row;
-                    }
-                }
-                $versions['revisions'] = $kept;
-                self::storeVersionsLocked($stateDir, $versions);
-                return ['status' => 200, 'revision' => $targetRevision];
-            });
-        } catch (\RuntimeException $e) {
-            return ['status' => 500, 'error' => $e->getMessage()];
-        }
     }
 
     /**
@@ -1413,8 +1234,13 @@ final class OqlosPageDsl
             }
             return self::defaultProfile();
         }
-        $target = $revision ?? count($versions);
-        $row = $versions[$target - 1] ?? null;
+        // By number, not by position: only the newest versions are kept.
+        $row = $revision === null ? $versions[array_key_last($versions)] : null;
+        foreach ($revision === null ? [] : $versions as $candidate) {
+            if (is_array($candidate) && (int)($candidate['revision'] ?? $candidate['profile']['revision'] ?? 0) === $revision) {
+                $row = $candidate;
+            }
+        }
         if (!is_array($row) || !isset($row['sha'], $row['profile'])) {
             throw new \RuntimeException('Revision not found.', 404);
         }
@@ -1455,6 +1281,37 @@ final class OqlosPageDsl
 
     public static function saveVersion(string $storeFile, array $draft, string $actor, string $note, ?int $expectedRevision = null): array
     {
+        return self::locked($storeFile, static fn(): array => self::append($storeFile, $draft, $actor, $note, $expectedRevision));
+    }
+
+    /** Reading the current version, checking it and writing the next one belong together. */
+    private static function locked(string $storeFile, callable $work): array
+    {
+        $previousUmask = umask(0077); // the versions name the people who made them
+        try {
+            $dir = dirname($storeFile);
+            if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+                throw new \RuntimeException('Cannot create private store directory.', 500);
+            }
+            $lock = @fopen($storeFile . '.lock', 'c');
+            if ($lock === false || !flock($lock, LOCK_EX)) {
+                throw new \RuntimeException('Cannot lock the version store.', 503);
+            }
+            @chmod($storeFile . '.lock', 0600);
+            try {
+                return $work();
+            } finally {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+        } finally {
+            umask($previousUmask);
+        }
+    }
+
+    /** Runs under the lock taken by saveVersion() or rollback(). */
+    private static function append(string $storeFile, array $draft, string $actor, string $note, ?int $expectedRevision): array
+    {
         $db = is_file($storeFile) ? self::readStore($storeFile) : ['versions' => []];
         $versions = $db['versions'] ?? [];
         if ($versions === []) {
@@ -1473,11 +1330,16 @@ final class OqlosPageDsl
         $next = self::validate($draft);
         $next['revision'] = $currentRev + 1;
         $versions[] = self::versionEntry($next, $actor, $note);
-        self::writeStoreAtomic($storeFile, ['versions' => $versions]);
+        self::writeStoreAtomic($storeFile, ['versions' => array_slice($versions, -self::MAX_VERSIONS)]);
         return $next;
     }
 
     public static function rollback(string $storeFile, int $targetRevision, string $actor): array
+    {
+        return self::locked($storeFile, static fn(): array => self::appendRollback($storeFile, $targetRevision, $actor));
+    }
+
+    private static function appendRollback(string $storeFile, int $targetRevision, string $actor): array
     {
         $db = self::readStore($storeFile);
         $versions = $db['versions'] ?? [];
@@ -1490,7 +1352,7 @@ final class OqlosPageDsl
             throw new \InvalidArgumentException('Invalid rollback target revision.', 422);
         }
         $targetProfile = self::current($storeFile, $targetRevision);
-        return self::saveVersion(
+        return self::append(
             $storeFile,
             $targetProfile,
             $actor,
@@ -1640,13 +1502,10 @@ final class OqlosPageDsl
 
     private static function writeStoreAtomic(string $storeFile, array $data): void
     {
-        $dir = dirname($storeFile);
-        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
-            throw new \RuntimeException('Cannot create private store directory.', 500);
-        }
         $tmp = $storeFile . '.tmp.' . bin2hex(random_bytes(6));
         $payload = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-        if (file_put_contents($tmp, $payload, LOCK_EX) === false) {
+        if (@file_put_contents($tmp, $payload) !== strlen($payload)) {
+            @unlink($tmp);
             throw new \RuntimeException('Failed to write temporary store file.', 500);
         }
         if (!rename($tmp, $storeFile)) {
