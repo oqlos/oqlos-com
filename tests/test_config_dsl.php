@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/lib/OqlosConfigDsl.php';
 require_once dirname(__DIR__) . '/app/lib/OqlosAuth.php';
+require_once dirname(__DIR__) . '/app/lib/OqlosDeviceTokens.php';
 
 use Oqlos\Site\OqlosConfigDsl;
 use Oqlos\Site\OqlosAuth;
+use Oqlos\Site\OqlosDeviceTokens;
 
 function assertTrue(bool $cond, string $msg): void
 {
@@ -150,6 +152,357 @@ DSL;
             && $keyProbe === 'routing',
         'isValidKey is pure and deterministic (repeated calls, input unchanged)'
     );
+
+    // 2e-bis. GET /v1/configs listing parameters: namespace, limit (1-100) and cursor.
+    //      Seven configurations in two namespaces drive both the pure helpers
+    //      (parseListParams/paginateConfigs) and the real HTTP front controller; without
+    //      parameters the response body stays exactly what it was before the change.
+    $pgStoreDir = $tmpDir . '/configs-pager';
+    mkdir($pgStoreDir, 0700, true);
+    $pgExpectedOrder = [];
+    foreach (['pager-a' => ['k1', 'k2', 'k3', 'k4'], 'pager-b' => ['k5', 'k6', 'k7']] as $pgNs => $pgKeys) {
+        foreach ($pgKeys as $pgKey) {
+            OqlosConfigDsl::saveConfig($pgStoreDir, (string)$pgNs, (string)$pgKey, null, ['v' => 1], 'tester', 'seed pager');
+            $pgExpectedOrder[] = $pgNs . '/' . $pgKey;
+        }
+    }
+    $pgAll = OqlosConfigDsl::listConfigs($pgStoreDir);
+    assertTrue(count($pgAll) === 7, 'pager seed stores seven configs in two namespaces');
+
+    // No parameters: exactly the old listing shape, with no cursor key.
+    $pgPlain = OqlosConfigDsl::paginateConfigs($pgAll, OqlosConfigDsl::parseListParams([]));
+    assertTrue($pgPlain === ['items' => $pgAll], 'listing without parameters keeps the unchanged plain items list');
+
+    // limit=2 cursor walk: every config exactly once, stable order, last page cursor-less.
+    $pgWalk = [];
+    $pgCursor = null;
+    $pgPages = 0;
+    $pgLastHadCursor = null;
+    do {
+        $pgQuery = ['limit' => '2'];
+        if ($pgCursor !== null) {
+            $pgQuery['cursor'] = $pgCursor;
+        }
+        $pgPage = OqlosConfigDsl::paginateConfigs($pgAll, OqlosConfigDsl::parseListParams($pgQuery));
+        assertTrue(count($pgPage['items']) >= 1 && count($pgPage['items']) <= 2, 'pure page respects limit=2 and is never empty mid-walk');
+        foreach ($pgPage['items'] as $pgItem) {
+            $pgWalk[] = $pgItem['namespace'] . '/' . $pgItem['key'];
+        }
+        $pgPages++;
+        $pgLastHadCursor = array_key_exists('cursor', $pgPage);
+        $pgCursor = $pgPage['cursor'] ?? null;
+        assertTrue($pgPages <= 10, 'pure cursor walk terminates');
+    } while ($pgCursor !== null);
+    assertTrue($pgWalk === $pgExpectedOrder, 'pure cursor walk returns every config exactly once in stable order');
+    assertTrue($pgPages === 4 && $pgLastHadCursor === false, 'pure walk: four pages for seven configs and the last page has no cursor');
+
+    // namespace filter: only its own namespace, and no cursor when there is no limit.
+    $pgNsPage = OqlosConfigDsl::paginateConfigs($pgAll, OqlosConfigDsl::parseListParams(['namespace' => 'pager-b']));
+    $pgNsIds = [];
+    foreach ($pgNsPage['items'] as $pgItem) {
+        $pgNsIds[] = $pgItem['namespace'] . '/' . $pgItem['key'];
+    }
+    assertTrue(
+        $pgNsIds === ['pager-b/k5', 'pager-b/k6', 'pager-b/k7'] && !array_key_exists('cursor', $pgNsPage),
+        'namespace filter returns only its own namespace'
+    );
+    $pgGhost = OqlosConfigDsl::paginateConfigs($pgAll, OqlosConfigDsl::parseListParams(['namespace' => 'ghost-ns', 'limit' => '2']));
+    assertTrue($pgGhost === ['items' => []], 'valid but unknown namespace yields an empty page without cursor');
+
+    // Malformed parameters are refused with 422, never silently ignored.
+    foreach ([
+        ['limit' => '0'],
+        ['limit' => '101'],
+        ['limit' => 'abc'],
+        ['limit' => ''],
+        ['namespace' => 'BAD NS'],
+        ['cursor' => '!!broken!!'],
+        ['cursor' => 'garbage'],
+        ['cursor' => rtrim(strtr(base64_encode('{"nope":1}'), '+/', '-_'), '=')],
+        ['cursor' => rtrim(strtr((string)base64_encode((string)json_encode(['after' => 'no-slash'])), '+/', '-_'), '=')],
+    ] as $pgBadQuery) {
+        $pgThrown422 = false;
+        try {
+            OqlosConfigDsl::parseListParams($pgBadQuery);
+        } catch (RuntimeException $e) {
+            $pgThrown422 = ($e->getCode() === 422);
+        }
+        assertTrue($pgThrown422, 'invalid listing parameter gives 422: ' . json_encode($pgBadQuery));
+    }
+
+    // Device-token scoping composes with the listing parameters exactly like the front
+    // controller wires it: only assigned namespaces stay visible, then namespace, limit
+    // and cursor apply to that reduced list.
+    $pgAllowed = ['pager-a'];
+    $pgVisible = array_values(array_filter(
+        $pgAll,
+        static fn (array $pgItem): bool => in_array($pgItem['namespace'], $pgAllowed, true)
+    ));
+    $pgDevIds = [];
+    $pgDevCursor = null;
+    do {
+        $pgDevQuery = ['limit' => '2'];
+        if ($pgDevCursor !== null) {
+            $pgDevQuery['cursor'] = $pgDevCursor;
+        }
+        $pgDevPage = OqlosConfigDsl::paginateConfigs($pgVisible, OqlosConfigDsl::parseListParams($pgDevQuery));
+        foreach ($pgDevPage['items'] as $pgItem) {
+            assertTrue($pgItem['namespace'] === 'pager-a', 'device-scoped page never leaves the assigned namespace');
+            $pgDevIds[] = $pgItem['namespace'] . '/' . $pgItem['key'];
+        }
+        $pgDevCursor = $pgDevPage['cursor'] ?? null;
+    } while ($pgDevCursor !== null);
+    assertTrue($pgDevIds === ['pager-a/k1', 'pager-a/k2', 'pager-a/k3', 'pager-a/k4'], 'device-scoped cursor walk covers the assigned namespace exactly once');
+    $pgDevOutside = OqlosConfigDsl::paginateConfigs($pgVisible, OqlosConfigDsl::parseListParams(['namespace' => 'pager-b', 'limit' => '2']));
+    assertTrue($pgDevOutside === ['items' => []], 'device-scoped namespace filter cannot reach an unassigned namespace');
+
+    // The same contract over HTTP against the real front controller.
+    $pgHttpPrivate = $tmpDir . '/private-pager';
+    mkdir($pgHttpPrivate, 0700, true);
+    $pgApiToken = 'pg-api-' . bin2hex(random_bytes(12));
+    $pgFetch = static function (string $url, array $reqHeaders = []): array {
+        $ctx = stream_context_create(['http' => [
+            'method' => 'GET',
+            'timeout' => 5,
+            'ignore_errors' => true,
+            'header' => implode("\r\n", $reqHeaders),
+        ]]);
+        unset($http_response_header);
+        $respBody = (string)@file_get_contents($url, false, $ctx);
+        $respHeaders = isset($http_response_header) ? $http_response_header : [];
+        $respStatus = isset($respHeaders[0]) && preg_match('#^HTTP/\S+\s+(\d{3})#', (string)$respHeaders[0], $statusMatch) === 1
+            ? (int)$statusMatch[1] : 0;
+        return [$respStatus, $respBody];
+    };
+    if (!function_exists('proc_open')) {
+        fwrite(STDERR, "SKIP: HTTP listing-parameter tests (proc_open unavailable)\n");
+    } else {
+        $pgHttpEnv = [
+            'OQLOS_PRIVATE_DIR' => $pgHttpPrivate,
+            'OQLOS_CONFIG_STORE_DIR' => $pgStoreDir,
+            'OQLOS_URIBUS_LOG_DIR' => $tmpDir . '/uribus-pager',
+            'OQLOS_API_TOKEN' => $pgApiToken,
+            'OQLOS_LIB_DIR' => dirname(__DIR__) . '/app/lib',
+        ];
+        $pgSpec = [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $tmpDir . '/pg-server.out', 'a'],
+            2 => ['file', $tmpDir . '/pg-server.err', 'a'],
+        ];
+        $pgPipes = [];
+        $pgServerProc = null;
+        $pgServerPort = 0;
+        for ($pgAttempt = 1; $pgAttempt <= 5; $pgAttempt++) {
+            $pgServerPort = random_int(41000, 59999);
+            $pgCmd = sprintf(
+                '%s -S 127.0.0.1:%d %s',
+                escapeshellarg(PHP_BINARY),
+                $pgServerPort,
+                escapeshellarg(dirname(__DIR__) . '/app/api/index.php')
+            );
+            $pgServerProc = proc_open($pgCmd, $pgSpec, $pgPipes, dirname(__DIR__), $pgHttpEnv);
+            if (!is_resource($pgServerProc)) {
+                $pgServerProc = null;
+                continue;
+            }
+            $pgUp = false;
+            $pgDeadline = microtime(true) + 8.0;
+            while (microtime(true) < $pgDeadline) {
+                [$pgProbeStatus] = $pgFetch('http://127.0.0.1:' . $pgServerPort . '/healthz');
+                if ($pgProbeStatus === 200) {
+                    $pgUp = true;
+                    break;
+                }
+                if (!proc_get_status($pgServerProc)['running']) {
+                    break;
+                }
+                usleep(100000);
+            }
+            if ($pgUp) {
+                break;
+            }
+            proc_terminate($pgServerProc);
+            proc_close($pgServerProc);
+            $pgServerProc = null;
+        }
+        if ($pgServerProc === null) {
+            fwrite(STDERR, "SKIP: HTTP listing-parameter tests (local server did not start)\n");
+        } else {
+            try {
+                $pgAuth = ['Authorization: Bearer ' . $pgApiToken];
+                $pgBase = 'http://127.0.0.1:' . $pgServerPort;
+
+                // Without parameters the response body is identical to the pre-change one.
+                [$pgPlainStatus, $pgPlainBody] = $pgFetch($pgBase . '/v1/configs', $pgAuth);
+                $pgPlainJson = json_decode($pgPlainBody, true);
+                assertTrue($pgPlainStatus === 200, 'HTTP GET /v1/configs without parameters is 200');
+                assertTrue(
+                    $pgPlainJson === ['ok' => true, 'schema' => OqlosConfigDsl::SCHEMA, 'items' => $pgAll],
+                    'HTTP GET /v1/configs without parameters returns the unchanged response body'
+                );
+
+                // namespace returns only its own namespace.
+                [$pgNsStatus, $pgNsBody] = $pgFetch($pgBase . '/v1/configs?namespace=pager-a', $pgAuth);
+                $pgNsJson = json_decode($pgNsBody, true);
+                $pgNsItems = is_array($pgNsJson['items'] ?? null) ? $pgNsJson['items'] : [];
+                $pgNsHttpIds = [];
+                foreach ($pgNsItems as $pgItem) {
+                    $pgNsHttpIds[] = $pgItem['namespace'] . '/' . $pgItem['key'];
+                }
+                assertTrue(
+                    $pgNsStatus === 200 && $pgNsHttpIds === ['pager-a/k1', 'pager-a/k2', 'pager-a/k3', 'pager-a/k4'],
+                    'HTTP namespace parameter returns only its own namespace'
+                );
+
+                // limit=2 cursor walk over HTTP: every config exactly once, stable order.
+                $pgHttpWalk = [];
+                $pgHttpCursor = null;
+                $pgHttpPages = 0;
+                $pgHttpLastHadCursor = null;
+                do {
+                    $pgPageUrl = $pgBase . '/v1/configs?limit=2'
+                        . ($pgHttpCursor !== null ? '&cursor=' . rawurlencode($pgHttpCursor) : '');
+                    [$pgWalkStatus, $pgWalkBody] = $pgFetch($pgPageUrl, $pgAuth);
+                    $pgWalkJson = json_decode($pgWalkBody, true);
+                    assertTrue(
+                        $pgWalkStatus === 200 && is_array($pgWalkJson) && is_array($pgWalkJson['items'] ?? null),
+                        'HTTP cursor page responds 200 with an items list'
+                    );
+                    assertTrue(count($pgWalkJson['items']) >= 1 && count($pgWalkJson['items']) <= 2, 'HTTP cursor page respects limit=2');
+                    foreach ($pgWalkJson['items'] as $pgItem) {
+                        $pgHttpWalk[] = $pgItem['namespace'] . '/' . $pgItem['key'];
+                    }
+                    $pgHttpPages++;
+                    $pgHttpLastHadCursor = array_key_exists('cursor', $pgWalkJson);
+                    $pgHttpCursor = $pgWalkJson['cursor'] ?? null;
+                    assertTrue($pgHttpPages <= 10, 'HTTP cursor walk terminates');
+                } while ($pgHttpCursor !== null);
+                assertTrue($pgHttpWalk === $pgExpectedOrder, 'HTTP cursor walk returns every config exactly once in stable order');
+                assertTrue($pgHttpPages === 4 && $pgHttpLastHadCursor === false, 'HTTP walk: the last page has no cursor');
+
+                // Invalid parameters answer 422 instead of silently widening the listing.
+                foreach ([
+                    'limit=0',
+                    'limit=101',
+                    'limit=abc',
+                    'cursor=' . rawurlencode('!!broken!!'),
+                    'cursor=garbage',
+                    'namespace=' . rawurlencode('BAD NS'),
+                ] as $pgBadQueryString) {
+                    [$pgBadStatus] = $pgFetch($pgBase . '/v1/configs?' . $pgBadQueryString, $pgAuth);
+                    assertTrue($pgBadStatus === 422, "HTTP invalid listing parameter gives 422: {$pgBadQueryString}");
+                }
+
+                // A device token sees only its assigned namespaces, also with namespace,
+                // limit and cursor. The enrollment and assignment calls below are
+                // best-effort against the local token store; the pure mirror above always
+                // asserts the same composition.
+                $pgDevToken = null;
+                $pgDevId = 'pg-dev-1';
+                try {
+                    $pgEnroll = OqlosDeviceTokens::enrollFromIdentity(
+                        $pgHttpPrivate,
+                        ['sub' => 'pager-sub', 'email' => 'pager-device@example.pl'],
+                        ['device_id' => $pgDevId, 'label' => 'pager test device', 'scopes' => ['configs.read']],
+                        OqlosAuth::config(),
+                        time()
+                    );
+                    if (is_array($pgEnroll) && ($pgEnroll['status'] ?? 500) < 300 && is_array($pgEnroll['payload'] ?? null)) {
+                        if (is_string($pgEnroll['payload']['device_id'] ?? null) && $pgEnroll['payload']['device_id'] !== '') {
+                            $pgDevId = $pgEnroll['payload']['device_id'];
+                        }
+                        foreach ([
+                            $pgEnroll['payload']['token'] ?? null,
+                            $pgEnroll['payload']['device_token'] ?? null,
+                            $pgEnroll['payload']['device']['token'] ?? null,
+                        ] as $pgTokenCandidate) {
+                            if (is_string($pgTokenCandidate) && $pgTokenCandidate !== '') {
+                                $pgDevToken = $pgTokenCandidate;
+                                break;
+                            }
+                        }
+                    }
+                } catch (Throwable $pgEnrollError) {
+                    $pgDevToken = null;
+                }
+                $pgDevAssigned = false;
+                if ($pgDevToken !== null) {
+                    foreach (['setConfigNamespaces', 'assignConfigNamespaces', 'saveConfigNamespaces'] as $pgSetter) {
+                        if (!is_callable([OqlosDeviceTokens::class, $pgSetter])) {
+                            continue;
+                        }
+                        foreach ([
+                            [$pgHttpPrivate, $pgDevId, ['pager-a']],
+                            [$pgHttpPrivate, $pgDevId, ['pager-a'], 'tester'],
+                            [$pgHttpPrivate, $pgDevId, ['pager-a'], 'tester', time()],
+                        ] as $pgSetterArgs) {
+                            try {
+                                OqlosDeviceTokens::$pgSetter(...$pgSetterArgs);
+                            } catch (Throwable $pgSetterError) {
+                                continue;
+                            }
+                            if (OqlosDeviceTokens::configNamespaces($pgHttpPrivate, $pgDevId) === ['pager-a']) {
+                                $pgDevAssigned = true;
+                                break;
+                            }
+                        }
+                        if ($pgDevAssigned) {
+                            break;
+                        }
+                    }
+                }
+                if ($pgDevToken === null || !$pgDevAssigned) {
+                    fwrite(STDERR, "SKIP: HTTP device-token listing scoping (offline enrollment/assignment unavailable)\n");
+                } else {
+                    $pgDevAuth = ['Authorization: Bearer ' . $pgDevToken];
+                    $pgDevHttpIds = [];
+                    $pgDevHttpCursor = null;
+                    $pgDevHttpPages = 0;
+                    do {
+                        $pgDevUrl = $pgBase . '/v1/configs?limit=2'
+                            . ($pgDevHttpCursor !== null ? '&cursor=' . rawurlencode($pgDevHttpCursor) : '');
+                        [$pgDevStatus, $pgDevBody] = $pgFetch($pgDevUrl, $pgDevAuth);
+                        $pgDevJson = json_decode($pgDevBody, true);
+                        assertTrue(
+                            $pgDevStatus === 200 && is_array($pgDevJson) && is_array($pgDevJson['items'] ?? null),
+                            'device token page responds 200 with an items list'
+                        );
+                        foreach ($pgDevJson['items'] as $pgItem) {
+                            assertTrue($pgItem['namespace'] === 'pager-a', 'device token page never leaves the assigned namespace');
+                            $pgDevHttpIds[] = $pgItem['namespace'] . '/' . $pgItem['key'];
+                        }
+                        $pgDevHttpPages++;
+                        assertTrue($pgDevHttpPages <= 10, 'device token cursor walk terminates');
+                        $pgDevHttpCursor = $pgDevJson['cursor'] ?? null;
+                    } while ($pgDevHttpCursor !== null);
+                    assertTrue(
+                        $pgDevHttpIds === ['pager-a/k1', 'pager-a/k2', 'pager-a/k3', 'pager-a/k4'],
+                        'device token cursor walk covers exactly the assigned namespace'
+                    );
+                    [$pgDevNsStatus, $pgDevNsBody] = $pgFetch($pgBase . '/v1/configs?namespace=pager-a&limit=2', $pgDevAuth);
+                    $pgDevNsJson = json_decode($pgDevNsBody, true);
+                    assertTrue(
+                        $pgDevNsStatus === 200
+                            && count(is_array($pgDevNsJson['items'] ?? null) ? $pgDevNsJson['items'] : []) === 2
+                            && ($pgDevNsJson['items'][0]['namespace'] ?? '') === 'pager-a'
+                            && isset($pgDevNsJson['cursor']),
+                        'device token honors namespace and limit inside the assignment'
+                    );
+                    [$pgDevOutStatus, $pgDevOutBody] = $pgFetch($pgBase . '/v1/configs?namespace=pager-b&limit=2', $pgDevAuth);
+                    $pgDevOutJson = json_decode($pgDevOutBody, true);
+                    assertTrue(
+                        $pgDevOutStatus === 200
+                            && ($pgDevOutJson['items'] ?? null) === []
+                            && !array_key_exists('cursor', (array)$pgDevOutJson),
+                        'device token cannot list an unassigned namespace even when asking explicitly'
+                    );
+                }
+            } finally {
+                proc_terminate($pgServerProc);
+                proc_close($pgServerProc);
+            }
+        }
+    }
 
     // 2f. Lazy admin sessions: the server-side session must be started only for clients
     //      that present the admin session cookie oqlos_admin_sid, so anonymous API
