@@ -77,6 +77,34 @@ PHP;
 };
 
 try {
+    // 0-etag. ?op=config and ?op=openapi serve deterministic SHA-256 ETags and honor If-None-Match with 304
+    $publicIndexScript = dirname(__DIR__) . '/app/public/index.php';
+    $expectedEtagOf = static function (string $body): string {
+        return '"' . substr(hash('sha256', $body), 0, 24) . '"';
+    };
+    foreach (['config', 'openapi'] as $etagOp) {
+        $etagPlainA = $invokeLocalPhp($publicIndexScript, ['op' => $etagOp], [], $sessDir);
+        assertTrue($etagPlainA['exit'] === 0, "op={$etagOp} plain request exits 0");
+        assertTrue($etagPlainA['status'] === 200, "op={$etagOp} plain request returns HTTP 200");
+        assertTrue($etagPlainA['body'] !== '', "op={$etagOp} plain request returns a non-empty body");
+        $etagPlainB = $invokeLocalPhp($publicIndexScript, ['op' => $etagOp], [], $sessDir);
+        assertTrue($etagPlainB['status'] === 200 && $etagPlainB['body'] === $etagPlainA['body'], "op={$etagOp} serves a byte-identical body across requests, so the SHA-256 ETag input is deterministic");
+        $etagExpected = $expectedEtagOf($etagPlainA['body']);
+        $etagExactHit = $invokeLocalPhp($publicIndexScript, ['op' => $etagOp], [], $sessDir, ['HTTP_IF_NONE_MATCH' => $etagExpected]);
+        assertTrue($etagExactHit['status'] === 304, "op={$etagOp} returns 304 Not Modified for the exact SHA-256 ETag");
+        assertTrue($etagExactHit['body'] === '', "op={$etagOp} sends no body with the 304 response");
+        $etagWeakHit = $invokeLocalPhp($publicIndexScript, ['op' => $etagOp], [], $sessDir, ['HTTP_IF_NONE_MATCH' => 'W/' . $etagExpected]);
+        assertTrue($etagWeakHit['status'] === 304 && $etagWeakHit['body'] === '', "op={$etagOp} returns a bodiless 304 for the weak W/ ETag form");
+        $etagListHit = $invokeLocalPhp($publicIndexScript, ['op' => $etagOp], [], $sessDir, ['HTTP_IF_NONE_MATCH' => '"stale", ' . $etagExpected]);
+        assertTrue($etagListHit['status'] === 304 && $etagListHit['body'] === '', "op={$etagOp} returns a bodiless 304 when the ETag matches inside an If-None-Match list");
+        $etagWildcardHit = $invokeLocalPhp($publicIndexScript, ['op' => $etagOp], [], $sessDir, ['HTTP_IF_NONE_MATCH' => '*']);
+        assertTrue($etagWildcardHit['status'] === 304 && $etagWildcardHit['body'] === '', "op={$etagOp} returns a bodiless 304 for the If-None-Match wildcard");
+        $etagMiss = $invokeLocalPhp($publicIndexScript, ['op' => $etagOp], [], $sessDir, ['HTTP_IF_NONE_MATCH' => '"0000000000000000000000"']);
+        assertTrue($etagMiss['status'] === 200 && $etagMiss['body'] === $etagPlainA['body'], "op={$etagOp} returns 200 with the full body for a stale If-None-Match");
+    }
+    $publicIndexSource = (string)file_get_contents($publicIndexScript);
+    assertTrue(str_contains($publicIndexSource, 'function oqlos_etag_for(string $body): string'), 'index.php defines the pure deterministic SHA-256 ETag helper oqlos_etag_for');
+    assertTrue(substr_count($publicIndexSource, "oqlos_serve_with_etag(\$json, 'application/json; charset=utf-8');") === 2, 'op=config and op=openapi both delegate ETag/304 handling to oqlos_serve_with_etag');
     // 0-themes. OqlosPageDsl::countSupportedThemes: pure count of the THEMES constant without side effects
     assertTrue(is_int(OqlosPageDsl::countSupportedThemes()), 'countSupportedThemes returns an int');
     assertTrue(OqlosPageDsl::countSupportedThemes() === count(OqlosPageDsl::THEMES), 'countSupportedThemes returns count(self::THEMES)');
