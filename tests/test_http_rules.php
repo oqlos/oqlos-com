@@ -71,9 +71,9 @@ try {
     $env = ['OQLOS_API_TOKEN' => 'full-access-value'];
     if ($api = $start('api/index.php', $env + ['OQLOS_CONFIG_STORE_DIR' => "{$tmp}/configs"])) {
         // 405 with the exact methods, 404 for an unknown address, 401 before 405
-        foreach (['/healthz' => 'GET', '/openapi.json' => 'GET', '/v1/configs' => 'GET', '/v1/configs/n/k' => 'GET, POST, PUT',
-                  '/v1/configs/n/k/view' => 'GET', '/v1/configs/n/k/history' => 'GET', '/v1/configs/n/k/rollback' => 'POST',
-                  '/v1/uribus/logs' => 'GET, POST', '/v1/uribus/logs/x' => 'GET', '/v1/devices' => 'GET',
+        foreach (['/healthz' => 'GET, HEAD', '/openapi.json' => 'GET, HEAD', '/v1/configs' => 'GET, HEAD', '/v1/configs/n/k' => 'GET, HEAD, POST, PUT',
+                  '/v1/configs/n/k/view' => 'GET, HEAD', '/v1/configs/n/k/history' => 'GET, HEAD', '/v1/configs/n/k/rollback' => 'POST',
+                  '/v1/uribus/logs' => 'GET, HEAD, POST', '/v1/uribus/logs/x' => 'GET, HEAD', '/v1/devices' => 'GET, HEAD',
                   '/v1/devices/enroll-personauth' => 'POST', '/v1/devices/d/revoke' => 'POST'] as $path => $allow) {
             $r = $api('DELETE', $path, $auth);
             check($r[0] === 405 && ($r[2]['allow'] ?? '') === $allow, "DELETE {$path}: 405, Allow {$allow}, got {$r[0]} " . ($r[2]['allow'] ?? '-'));
