@@ -22,6 +22,9 @@ declare(strict_types=1);
  *   GET  /v1/data/{namespace}/{key}
  *   GET  /v1/data/{namespace}/{key}/history
  *   PUT  /v1/data/{namespace}/{key}
+ *   GET  /v1/devices
+ *   POST /v1/devices/enroll-personauth
+ *   POST /v1/devices/{device_id}/revoke
  */
 
 $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/lib')
@@ -132,6 +135,9 @@ try {
                     'put' => ['summary' => 'Save a version up to 16 MB; needs X-Content-Sha256 and If-Match or If-None-Match: *', 'security' => [['bearerAuth' => []]]],
                 ],
                 '/v1/data/{namespace}/{key}/history' => ['get' => ['summary' => 'List kept versions and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
+                '/v1/devices' => ['get' => ['summary' => 'List the device registry: tokens, shares and the audit trail (full API token or PersonAuth session; the URI Bus read token is refused)', 'security' => [['bearerAuth' => []]]]],
+                '/v1/devices/enroll-personauth' => ['post' => ['summary' => 'Enroll a least-privilege device token bound to one PersonAuth identity (PersonAuth bearer required)', 'security' => [['bearerAuth' => []]]]],
+                '/v1/devices/{device_id}/revoke' => ['post' => ['summary' => 'Revoke every token of one device with an explicit reason (full API token or PersonAuth session; the URI Bus read token is refused)', 'security' => [['bearerAuth' => []]]]],
                 '/v1/uribus/logs' => [
                     'post' => ['summary' => 'Ingest bounded redacted device URI Bus logs (uritime.uribus/v1)', 'security' => [['bearerAuth' => []]]],
                     'get' => ['summary' => 'List recent device URI Bus log envelopes (read token or PersonAuth)', 'security' => [['bearerAuth' => []]]],
