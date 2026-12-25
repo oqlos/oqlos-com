@@ -169,10 +169,15 @@ try {
             ], ['device_id' => 'dev-b', 'scopes' => ['uribus.logs.write'], 'days' => 10, 'reason' => 'Live HTTP B'], [], $liveNow);
             $tokA = (string)$devA['payload']['device_token'];
             $tokB = (string)$devB['payload']['device_token'];
-            [$upSt, $upRaw] = $req('POST', '/v1/uribus/logs', $tokA, json_encode(['actor' => 'device:dev-b', 'logs' => ['secret-from-a']]));
+            [$upSt, $upRaw] = $req('POST', '/v1/uribus/logs', $tokA, json_encode(['logs' => ['secret-from-a']]));
             $logIdA = (string)(json_decode($upRaw, true)['log_event_id'] ?? '');
             assertTrue($upSt === 200 && $logIdA !== '', 'Upload from dev-a failed');
-            // dev-b spoofed actor='device:dev-b' in payload, but ingest_auth is device:dev-a so dev-b MUST be denied!
+            assertTrue((string)(json_decode($upRaw, true)['actor'] ?? '') === 'device:dev-a', 'An omitted actor is saved as the device from the token');
+            // Token a with actor=device:dev-b is refused with 422 and writes no new file
+            $logFiles = count(glob($tmp . '/uribus-logs/uribus-log-*.json') ?: []);
+            assertTrue($req('POST', '/v1/uribus/logs', $tokA, json_encode(['actor' => 'device:dev-b', 'logs' => ['spoof-from-a']]))[0] === 422, 'Token a with actor=device:dev-b must give 422');
+            assertTrue(count(glob($tmp . '/uribus-logs/uribus-log-*.json') ?: []) === $logFiles, 'A refused upload writes no new file');
+            // ingest_auth stays device:dev-a, so dev-b without read or share MUST be denied!
             assertTrue($req('GET', '/v1/uribus/logs', $tokB)[0] === 403, 'dev-b without read or share must get 403');
             assertTrue($req('GET', '/v1/uribus/logs?device_id=dev-a', $tokB)[0] === 403, 'dev-b asking for dev-a must get 403');
             assertTrue($req('GET', '/v1/uribus/logs/' . $logIdA, $tokB)[0] === 403, 'dev-b reading dev-a record must get 403');
