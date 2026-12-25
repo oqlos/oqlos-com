@@ -171,6 +171,23 @@ try {
     assertTrue(OqlosAuth::maskEmail('to m@sapletta.com') === '', 'maskEmail returns an empty string for an address containing a space');
     assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === OqlosAuth::maskEmail('tom@sapletta.com'), 'maskEmail is deterministic across repeated calls');
 
+    // 0-return-path. OqlosAuth::sanitizeReturnPath: pure same-origin return-path gate normalizing malicious input to '/'
+    assertTrue(is_string(OqlosAuth::sanitizeReturnPath('/admin/')), 'sanitizeReturnPath returns a string');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/') === '/', 'sanitizeReturnPath keeps the bare root path');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/admin/') === '/admin/', 'sanitizeReturnPath keeps a safe relative path verbatim');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/admin/index.php?tab=versions&page=2') === '/admin/index.php?tab=versions&page=2', 'sanitizeReturnPath keeps the query string of a safe relative path');
+    assertTrue(OqlosAuth::sanitizeReturnPath('') === '/', 'sanitizeReturnPath normalizes the empty string to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('admin/') === '/', 'sanitizeReturnPath normalizes a path without the leading slash to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('https://evil.example/phish') === '/', 'sanitizeReturnPath normalizes an absolute https:// URL to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('javascript:alert(1)') === '/', 'sanitizeReturnPath normalizes a javascript: scheme payload to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('//evil.example/phish') === '/', 'sanitizeReturnPath normalizes a protocol-relative // URL to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('//') === '/', 'sanitizeReturnPath normalizes a bare // to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/\\evil.example') === '/', 'sanitizeReturnPath normalizes a backslash payload to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath("/admin/\r\nSet-Cookie: pwn=1") === '/', 'sanitizeReturnPath normalizes a CRLF header-injection payload to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath("/admin/\nnext") === '/', 'sanitizeReturnPath normalizes an embedded newline to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath("/admin/\x00") === '/', 'sanitizeReturnPath normalizes an embedded NUL byte to /');
+    assertTrue(OqlosAuth::sanitizeReturnPath('/admin/') === OqlosAuth::sanitizeReturnPath('/admin/'), 'sanitizeReturnPath is deterministic across repeated calls');
+
     // 0-admin-openapi. GET api.php?op=openapi: public OpenAPI 3.1.0 document served before the requireAdmin guard
     $adminApiScript = dirname(__DIR__) . '/app/admin/api.php';
     $openapiRes = $invokeLocalPhp($adminApiScript, ['op' => 'openapi'], [], $sessDir);
@@ -194,6 +211,49 @@ try {
     $saveRequired = $openapiDoc['paths']['/api.php?op=apply']['post']['requestBody']['content']['application/json']['schema']['required'] ?? [];
     assertTrue(in_array('revision', $saveRequired, true) && in_array('draft', $saveRequired, true), 'openapi save schema requires the revision and draft fields');
     assertTrue(isset($openapiDoc['components']['securitySchemes']['personAuthSession']), 'openapi declares the personAuthSession cookie security scheme');
+    // 0-admin-openapi-coverage. Every $op handled by api.php must be documented in the openapi paths and vice versa; guarded writes must document session, CSRF, 401 and 403.
+    $apiCoverageSrc = (string)file_get_contents($adminApiScript);
+    $apiCoverageGuardPos = strpos($apiCoverageSrc, 'OqlosAuth::requireAdmin()');
+    assertTrue(is_int($apiCoverageGuardPos), 'api.php keeps the OqlosAuth::requireAdmin guard for the coverage scan');
+    $apiHandledOps = [];
+    if (preg_match_all("/\\\$op === '([^']+)'/", $apiCoverageSrc, $apiOpMatches, PREG_OFFSET_CAPTURE) > 0) {
+        foreach ($apiOpMatches[1] as $apiOpMatch) {
+            $apiHandledOps[$apiOpMatch[0]] = (int)$apiOpMatch[1];
+        }
+    }
+    assertTrue(count($apiHandledOps) >= 24, 'the coverage scan finds every $op handler in api.php, including config/save, config/render, config/rollback, propose, preview and rollback');
+    $apiDocumentedOps = [];
+    foreach (array_keys($openapiDoc['paths'] ?? []) as $apiPathKey) {
+        assertTrue(is_string($apiPathKey) && preg_match('#^/api\.php\?op=([A-Za-z0-9._/-]+)$#', $apiPathKey, $apiPathOp) === 1, 'every openapi path key follows the /api.php?op=<name> convention');
+        $apiDocumentedOps[] = $apiPathOp[1];
+    }
+    assertTrue(count($apiDocumentedOps) === count(array_unique($apiDocumentedOps)), 'the openapi paths document each op exactly once');
+    foreach (array_keys($apiHandledOps) as $apiOp) {
+        assertTrue(in_array($apiOp, $apiDocumentedOps, true), "op={$apiOp} handled by api.php is documented in the openapi paths");
+    }
+    foreach ($apiDocumentedOps as $apiOp) {
+        assertTrue(isset($apiHandledOps[$apiOp]), "op={$apiOp} documented in the openapi paths is handled by api.php");
+    }
+    foreach ($apiHandledOps as $apiOp => $apiOpPos) {
+        if ($apiOpPos <= $apiCoverageGuardPos) {
+            continue;
+        }
+        $apiOpDoc = $openapiDoc['paths']['/api.php?op=' . $apiOp] ?? null;
+        assertTrue(is_array($apiOpDoc), "op={$apiOp} behind the admin guard has an openapi path entry");
+        if (!is_array($apiOpDoc)) {
+            continue;
+        }
+        if (isset($apiOpDoc['post'])) {
+            assertTrue(($apiOpDoc['post']['security'] ?? null) === [['personAuthSession' => []]], "op={$apiOp} post documents the personAuthSession security requirement");
+            assertTrue(str_contains((string)($apiOpDoc['post']['summary'] ?? ''), 'CSRF'), "op={$apiOp} post summary documents the CSRF requirement");
+            assertTrue(isset($apiOpDoc['post']['responses']['401']), "op={$apiOp} post documents the 401 not-authenticated response");
+            assertTrue(isset($apiOpDoc['post']['responses']['403']), "op={$apiOp} post documents the 403 CSRF rejection response");
+        }
+        if (isset($apiOpDoc['get'])) {
+            assertTrue(($apiOpDoc['get']['security'] ?? null) === [['personAuthSession' => []]], "op={$apiOp} get documents the personAuthSession security requirement");
+            assertTrue(isset($apiOpDoc['get']['responses']['401']), "op={$apiOp} get documents the 401 not-authenticated response");
+        }
+    }
     $adminApiSource = (string)file_get_contents($adminApiScript);
     $adminGuardPos = strpos($adminApiSource, 'OqlosAuth::requireAdmin()');
     assertTrue(is_int($adminGuardPos), 'admin api.php keeps the OqlosAuth::requireAdmin guard');
@@ -918,9 +978,9 @@ try {
     try {
         OqlosPageDsl::current($tamperStore, 1);
     } catch (\RuntimeException $e) {
-        $tamperCaught = ($e->getCode() === 409);
+        $tamperCaught = ($e->getCode() === 500);
     }
-    assertTrue($tamperCaught, 'tampered SHA-256 store rejected with 409');
+    assertTrue($tamperCaught, 'tampered SHA-256 store rejected with 500');
 
     // 3a. listRevisions: pure ordered revision summaries (revision, schema, theme, updated_at, actor, note)
     $storeBytesBefore = (string)file_get_contents($storeFile);

@@ -249,6 +249,119 @@ final class OqlosConfigDsl
         }
     }
 
+    /**
+     * Validate and normalize the GET /v1/configs listing parameters.
+     *
+     * Reads only the namespace, limit and cursor keys of the raw query array and returns
+     * the effective parameters: namespace (validated slug or null), limit (int 1..100 or
+     * null for the whole filtered list) and after (the decoded "namespace/key" keyset
+     * position or null). Any malformed value throws 422 so a typo is never silently
+     * ignored. Pure: performs no I/O and mutates no state.
+     */
+    public static function parseListParams(array $query): array
+    {
+        $namespace = null;
+        if (isset($query['namespace'])) {
+            if (!is_string($query['namespace']) || !self::isValidNamespace($query['namespace'])) {
+                throw new RuntimeException('Nieprawidłowy parametr namespace.', 422);
+            }
+            $namespace = strtolower(trim($query['namespace']));
+        }
+        $limit = null;
+        if (isset($query['limit'])) {
+            $rawLimit = is_string($query['limit']) ? trim($query['limit']) : '';
+            if (preg_match('/^[1-9]\d{0,2}$/D', $rawLimit) !== 1 || (int)$rawLimit > 100) {
+                throw new RuntimeException('Nieprawidłowy parametr limit (dozwolone 1-100).', 422);
+            }
+            $limit = (int)$rawLimit;
+        }
+        $after = null;
+        if (isset($query['cursor'])) {
+            $after = is_string($query['cursor']) ? self::decodeListCursor($query['cursor']) : null;
+            if ($after === null) {
+                throw new RuntimeException('Nieprawidłowy parametr cursor.', 422);
+            }
+        }
+        return ['namespace' => $namespace, 'limit' => $limit, 'after' => $after];
+    }
+
+    /**
+     * Filter and paginate a listConfigs() result with parsed listing parameters.
+     *
+     * $items must already be sorted by "namespace/key" ascending (listConfigs()
+     * guarantees it), so the cursor is a stable keyset position: every page continues
+     * strictly after the last emitted "namespace/key" and a full cursor walk returns
+     * each configuration exactly once in a fixed order. Returns ['items' => page] plus
+     * an opaque 'cursor' only while more items follow — the last page carries no
+     * cursor key. Without parameters the result is exactly ['items' => $items], so
+     * the response body stays identical to the pre-pagination listing.
+     */
+    public static function paginateConfigs(array $items, array $params): array
+    {
+        $namespace = $params['namespace'] ?? null;
+        $limit = isset($params['limit']) ? max(1, (int)$params['limit']) : null;
+        $after = $params['after'] ?? null;
+        if ($namespace !== null) {
+            $items = array_values(array_filter(
+                $items,
+                static fn (array $item): bool => (string)($item['namespace'] ?? '') === $namespace
+            ));
+        }
+        if ($after !== null) {
+            $items = array_values(array_filter(
+                $items,
+                static fn (array $item): bool => strcmp(
+                    (string)($item['namespace'] ?? '') . '/' . (string)($item['key'] ?? ''),
+                    (string)$after
+                ) > 0
+            ));
+        }
+        if ($limit === null) {
+            return ['items' => array_values($items)];
+        }
+        $page = ['items' => array_values(array_slice($items, 0, $limit))];
+        if (count($items) > $limit) {
+            $last = $page['items'][$limit - 1];
+            $page['cursor'] = self::encodeListCursor((string)$last['namespace'] . '/' . (string)$last['key']);
+        }
+        return $page;
+    }
+
+    /** Encode a "namespace/key" keyset position into the opaque base64url cursor token. */
+    private static function encodeListCursor(string $after): string
+    {
+        return rtrim(strtr((string)base64_encode((string)json_encode(['after' => $after])), '+/', '-_'), '=');
+    }
+
+    /** Decode an opaque cursor back to its "namespace/key" position, or null when malformed. */
+    private static function decodeListCursor(string $cursor): ?string
+    {
+        if ($cursor === '' || strlen($cursor) > 512 || preg_match('#^[A-Za-z0-9_-]+$#D', $cursor) !== 1) {
+            return null;
+        }
+        $b64 = strtr($cursor, '-_', '+/');
+        $remainder = strlen($b64) % 4;
+        if ($remainder === 1) {
+            return null;
+        }
+        $json = base64_decode($remainder === 0 ? $b64 : $b64 . str_repeat('=', 4 - $remainder), true);
+        if (!is_string($json)) {
+            return null;
+        }
+        $data = json_decode($json, true);
+        if (!is_array($data) || !isset($data['after']) || !is_string($data['after'])) {
+            return null;
+        }
+        $slash = strpos($data['after'], '/');
+        if ($slash === false) {
+            return null;
+        }
+        if (!self::isValidNamespace(substr($data['after'], 0, $slash)) || !self::isValidKey(substr($data['after'], $slash + 1))) {
+            return null;
+        }
+        return $data['after'];
+    }
+
     public static function getConfig(string $storeDir, string $namespace, string $key, ?int $version = null): array
     {
         $ns = self::validateSlug($namespace, 'namespace');

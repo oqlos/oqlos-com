@@ -1239,7 +1239,7 @@ final class OqlosPageDsl
         }
         $computed = self::profileHash($row['profile']);
         if (!hash_equals((string)$row['sha'], $computed)) {
-            throw new \RuntimeException('Corrupted profile SHA-256 integrity checksum.', 409);
+            throw new \RuntimeException('Corrupted profile SHA-256 integrity checksum.', 500);
         }
         return self::validate($row['profile']);
     }
@@ -1282,7 +1282,7 @@ final class OqlosPageDsl
         }
         $latest = $versions[count($versions) - 1];
         if (!hash_equals((string)$latest['sha'], self::profileHash($latest['profile']))) {
-            throw new \RuntimeException('Corrupted profile SHA-256 integrity checksum.', 409);
+            throw new \RuntimeException('Corrupted profile SHA-256 integrity checksum.', 500);
         }
         $currentRev = (int)$latest['profile']['revision'];
         if ($expectedRevision !== null && $expectedRevision !== $currentRev) {
@@ -1452,7 +1452,7 @@ final class OqlosPageDsl
         }
         $decoded = json_decode($raw, true);
         if (!is_array($decoded)) {
-            throw new \RuntimeException('Invalid JSON in version store.', 409);
+            throw new \RuntimeException('Invalid JSON in version store.', 500);
         }
         return $decoded;
     }

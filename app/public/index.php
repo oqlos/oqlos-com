@@ -8,7 +8,9 @@ $libDir = getenv('OQLOS_LIB_DIR') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-app/
 
 require_once $libDir . '/OqlosPageDsl.php';
 require_once $libDir . '/OqlosRenderer.php';
+require_once $libDir . '/OqlosHttp.php';
 
+use Oqlos\Site\OqlosHttp;
 use Oqlos\Site\OqlosPageDsl;
 use Oqlos\Site\OqlosRenderer;
 
@@ -321,9 +323,14 @@ try {
     header('Link: </llms.txt>; rel="alternate"; type="text/plain"', false);
     echo OqlosRenderer::render(OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile)));
 } catch (\Throwable $e) {
-    $code = $e->getCode();
-    $status = (is_int($code) && $code >= 400 && $code < 600) ? $code : 500;
+    $status = OqlosHttp::statusOf($e);
     http_response_code($status);
     header('Content-Type: text/plain; charset=utf-8');
+    if ($status >= 500) {
+        header_remove('ETag');
+        header('Cache-Control: no-store');
+        echo 'Przepraszamy, strona jest chwilowo niedostępna. Identyfikator błędu: ' . OqlosHttp::logError($e, 'oqlos.com') . "\n";
+        exit;
+    }
     echo 'OqlOS page error: ' . $e->getMessage();
 }
