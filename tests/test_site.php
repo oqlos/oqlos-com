@@ -99,6 +99,40 @@ try {
     assertTrue(OqlosAuth::maskEmail('to m@sapletta.com') === '', 'maskEmail returns an empty string for an address containing a space');
     assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === OqlosAuth::maskEmail('tom@sapletta.com'), 'maskEmail is deterministic across repeated calls');
 
+    // 0-admin-openapi. GET api.php?op=openapi: public OpenAPI 3.1.0 document served before the requireAdmin guard
+    $adminApiScript = dirname(__DIR__) . '/app/admin/api.php';
+    $openapiRes = $invokeLocalPhp($adminApiScript, ['op' => 'openapi'], [], $sessDir);
+    assertTrue($openapiRes['exit'] === 0, 'GET api.php?op=openapi exits cleanly for an anonymous caller');
+    assertTrue($openapiRes['status'] === 200, 'GET api.php?op=openapi answers HTTP 200 without any session cookie');
+    $openapiDoc = json_decode($openapiRes['body'], true);
+    assertTrue(is_array($openapiDoc), 'GET api.php?op=openapi returns a JSON object body');
+    assertTrue(($openapiDoc['openapi'] ?? null) === '3.1.0', 'openapi document declares version 3.1.0');
+    assertTrue(($openapiDoc['info']['title'] ?? null) === 'OqlOS Admin Studio API', 'openapi info.title names the Admin Studio API');
+    assertTrue(is_array($openapiDoc['paths'] ?? null), 'openapi document exposes a paths map');
+    assertTrue(isset($openapiDoc['paths']['/api.php?op=healthz']['get']), 'openapi documents the public healthz operation');
+    assertTrue(isset($openapiDoc['paths']['/api.php?op=session']['get']), 'openapi documents the public session operation');
+    assertTrue(isset($openapiDoc['paths']['/api.php?op=config']['get']), 'openapi documents the admin config read operation');
+    assertTrue(isset($openapiDoc['paths']['/api.php?op=apply']['post']), 'openapi documents the admin save (apply) operation');
+    assertTrue(($openapiDoc['paths']['/api.php?op=healthz']['get']['security'] ?? null) === [], 'openapi marks healthz as public with an empty security requirement');
+    assertTrue(($openapiDoc['paths']['/api.php?op=session']['get']['security'] ?? null) === [], 'openapi marks session as public with an empty security requirement');
+    assertTrue(isset($openapiDoc['paths']['/api.php?op=config']['get']['responses']['401']), 'openapi documents the 401 PersonAuth gate on config reads');
+    assertTrue(isset($openapiDoc['paths']['/api.php?op=apply']['post']['responses']['401']), 'openapi documents the 401 PersonAuth gate on save');
+    assertTrue(isset($openapiDoc['paths']['/api.php?op=apply']['post']['responses']['403']), 'openapi documents the 403 CSRF gate on save');
+    assertTrue(isset($openapiDoc['paths']['/api.php?op=apply']['post']['responses']['409']), 'openapi documents the 409 stale-revision conflict on save');
+    $saveRequired = $openapiDoc['paths']['/api.php?op=apply']['post']['requestBody']['content']['application/json']['schema']['required'] ?? [];
+    assertTrue(in_array('revision', $saveRequired, true) && in_array('draft', $saveRequired, true), 'openapi save schema requires the revision and draft fields');
+    assertTrue(isset($openapiDoc['components']['securitySchemes']['personAuthSession']), 'openapi declares the personAuthSession cookie security scheme');
+    $adminApiSource = (string)file_get_contents($adminApiScript);
+    $adminGuardPos = strpos($adminApiSource, 'OqlosAuth::requireAdmin()');
+    assertTrue(is_int($adminGuardPos), 'admin api.php keeps the OqlosAuth::requireAdmin guard');
+    assertTrue(str_contains($adminApiSource, "\$op === 'openapi' && \$method === 'GET'"), 'openapi op is registered as a GET-only operation');
+    $openapiOpPos = strpos($adminApiSource, "\$op === 'openapi'");
+    assertTrue(is_int($openapiOpPos) && $openapiOpPos < $adminGuardPos, 'openapi op is handled before the requireAdmin guard so it stays public');
+    assertTrue(is_int(strpos($adminApiSource, "\$op === 'session'")) && strpos($adminApiSource, "\$op === 'session'") < $adminGuardPos, 'session op stays before the requireAdmin guard');
+    assertTrue(is_int(strpos($adminApiSource, "\$op === 'config'")) && strpos($adminApiSource, "\$op === 'config'") > $adminGuardPos, 'config op stays behind the requireAdmin guard');
+    $adminConfigAnon = $invokeLocalPhp($adminApiScript, ['op' => 'config'], [], $sessDir);
+    assertTrue($adminConfigAnon['status'] === 401, 'GET api.php?op=config still answers 401 for anonymous callers after exposing openapi');
+
     // 0-state. isValidStateToken: pure base64url OIDC state token format check without session access
     $validState = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     assertTrue(is_bool(OqlosAuth::isValidStateToken($validState)), 'isValidStateToken returns a bool');
