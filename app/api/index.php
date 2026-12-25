@@ -399,7 +399,10 @@ try {
             static fn(array $item): bool => in_array($item['namespace'], $allowed, true)
         ));
         if ($allowed !== [] && $path === '/v1/configs') {
-            $sendJson(200, ['ok' => true, 'schema' => OqlosConfigDsl::SCHEMA, 'items' => $visible]);
+            // Listing parameters (namespace, limit, cursor) narrow the device-visible subset only.
+            $listParams = OqlosConfigDsl::parseListParams($_GET);
+            $sendJson(200, ['ok' => true, 'schema' => OqlosConfigDsl::SCHEMA]
+                + OqlosConfigDsl::paginateConfigs($visible, $listParams));
         }
         // The names come from the stored file, so a similar file name never opens another namespace.
         $granted = false;
@@ -419,11 +422,9 @@ try {
     }
 
     if ($method === 'GET' && $path === '/v1/configs') {
-        $sendJson(200, [
-            'ok' => true,
-            'schema' => OqlosConfigDsl::SCHEMA,
-            'items' => OqlosConfigDsl::listConfigs($configStoreDir),
-        ]);
+        $listParams = OqlosConfigDsl::parseListParams($_GET);
+        $sendJson(200, ['ok' => true, 'schema' => OqlosConfigDsl::SCHEMA]
+            + OqlosConfigDsl::paginateConfigs(OqlosConfigDsl::listConfigs($configStoreDir), $listParams));
     }
 
     if (preg_match('#^/v1/configs/([^/]+)/([^/]+)(?:/(view|history|rollback))?$#', $path, $m) === 1) {
