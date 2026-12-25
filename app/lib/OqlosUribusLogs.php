@@ -87,6 +87,25 @@ final class OqlosUribusLogs
         return mb_strcut(mb_scrub($text, 'UTF-8'), 0, $bytes, 'UTF-8');
     }
 
+    /**
+     * A log sent with a device token carries the actor of that token:
+     * a missing or empty actor is completed, any other value is refused with 422.
+     * Other credentials (shared ingest token, API token, PersonAuth) keep the payload actor.
+     */
+    public static function bindDeviceActor(array $payload, string $authActor): array
+    {
+        if (!str_starts_with($authActor, 'device:')) {
+            return $payload;
+        }
+        $given = trim((string)($payload['actor'] ?? ''));
+        if ($given === '') {
+            $payload['actor'] = $authActor;
+        } elseif ($given !== $authActor) {
+            throw new \InvalidArgumentException('Pole actor musi być puste albo zgodne z tokenem urządzenia (' . $authActor . ').', 422);
+        }
+        return $payload;
+    }
+
     public static function validateActor(string $actor): string
     {
         $a = trim($actor);
@@ -139,6 +158,9 @@ final class OqlosUribusLogs
 
     public static function ingest(string $storeDir, array $payload, string $authActor): array
     {
+        // With a device token the actor is bound to the token before the store is touched,
+        // so a spoofed actor is refused with 422 and writes no new file.
+        $payload = self::bindDeviceActor($payload, $authActor);
         self::ensureDir($storeDir);
         // Finding a free identifier and writing under it belong together.
         $lock = @fopen(rtrim($storeDir, '/') . '/.lock', 'c');

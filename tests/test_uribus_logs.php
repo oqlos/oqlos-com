@@ -134,6 +134,25 @@ try {
         }
     }
 
+    // With a device token the actor comes from the token, never from the payload
+    $bOmit = OqlosUribusLogs::ingest($tmp, ['logs' => ['actor omitted']], 'device:b');
+    assertTrue($bOmit['ok'] === true && $bOmit['actor'] === 'device:b', 'An omitted actor is saved as the device from the token');
+    $bEmpty = OqlosUribusLogs::ingest($tmp, ['actor' => '', 'logs' => ['actor empty']], 'device:b');
+    assertTrue($bEmpty['ok'] === true && $bEmpty['actor'] === 'device:b', 'An empty actor is saved as the device from the token');
+    $bOwn = OqlosUribusLogs::ingest($tmp, ['actor' => 'device:b', 'logs' => ['actor own']], 'device:b');
+    assertTrue($bOwn['ok'] === true && $bOwn['actor'] === 'device:b', 'An actor equal to the token device is accepted');
+    $filesBefore = count(glob($tmp . '/uribus-log-*.json') ?: []);
+    $spoofCode = 0;
+    try {
+        OqlosUribusLogs::ingest($tmp, ['actor' => 'device:a', 'logs' => ['spoof']], 'device:b');
+    } catch (\InvalidArgumentException $e) {
+        $spoofCode = $e->getCode();
+    }
+    assertTrue($spoofCode === 422, 'Token b with actor=device:a must give 422');
+    assertTrue(count(glob($tmp . '/uribus-log-*.json') ?: []) === $filesBefore, 'A refused upload writes no new file');
+    $sharedTok = OqlosUribusLogs::ingest($tmp, ['actor' => 'device:a', 'logs' => ['shared token keeps actor']], 'uribus-ingest-token');
+    assertTrue($sharedTok['ok'] === true && $sharedTok['actor'] === 'device:a', 'The shared ingest token still saves the payload actor');
+
     echo "ALL_URIBUS_LOG_TESTS_PASSED\n";
 } finally {
     foreach (glob($tmp . '/{*,.lock}', GLOB_BRACE) ?: [] as $f) {
