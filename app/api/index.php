@@ -37,11 +37,13 @@ require_once $libDir . '/OqlosReadTokens.php';
 require_once $libDir . '/OqlosDeviceTokens.php';
 require_once $libDir . '/OqlosDataStore.php';
 require_once $libDir . '/OqlosAuth.php';
+require_once $libDir . '/OqlosHttp.php';
 
 use Oqlos\Site\OqlosAuth;
 use Oqlos\Site\OqlosConfigDsl;
 use Oqlos\Site\OqlosDataStore;
 use Oqlos\Site\OqlosDeviceTokens;
+use Oqlos\Site\OqlosHttp;
 use Oqlos\Site\OqlosReadTokens;
 use Oqlos\Site\OqlosUribusLogs;
 
@@ -101,6 +103,60 @@ try {
     $path = parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
     $path = rtrim($path, '/') ?: '/';
 
+    // The public description is also the list of addresses and methods used for 404 and 405 below.
+    $openapi = [
+        'openapi' => '3.1.0',
+        'info' => [
+            'title' => 'api.oqlos.com — OqlOS DSL Config Store API',
+            'version' => '1.0.0',
+            'description' => 'Multi-namespace versioned DSL configuration store and HTML view renderer for OqlOS.',
+        ],
+        'servers' => [['url' => 'https://api.oqlos.com']],
+        'paths' => [
+            '/healthz' => ['get' => ['summary' => 'Public health probe and config count']],
+            '/openapi.json' => ['get' => ['summary' => 'Public OpenAPI 3.1.0 specification']],
+            '/v1/configs' => ['get' => ['summary' => 'List stored namespace/key configurations', 'security' => [['bearerAuth' => []]]]],
+            '/v1/configs/{namespace}/{key}' => [
+                'get' => ['summary' => 'Read current or historical DSL config with ETag', 'security' => [['bearerAuth' => []]]],
+                'put' => ['summary' => 'Save versioned DSL config with If-Match optimistic lock or If-None-Match: * create-only', 'security' => [['bearerAuth' => []]]],
+                'post' => ['summary' => 'Alias of PUT (If-Match optimistic lock or If-None-Match: * create-only)', 'security' => [['bearerAuth' => []]]],
+            ],
+            '/v1/configs/{namespace}/{key}/view' => ['get' => ['summary' => 'Render XSS-safe HTML view with live overlay data', 'security' => [['bearerAuth' => []]]]],
+            '/v1/configs/{namespace}/{key}/history' => ['get' => ['summary' => 'List version history and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
+            '/v1/configs/{namespace}/{key}/rollback' => ['post' => ['summary' => 'Roll back config to target_version', 'security' => [['bearerAuth' => []]]]],
+            '/v1/data/{namespace}' => ['get' => ['summary' => 'List data files of one namespace (data token only)', 'security' => [['bearerAuth' => []]]]],
+            '/v1/data/{namespace}/{key}' => [
+                'get' => ['summary' => 'Download the current or ?version=N content with ETag', 'security' => [['bearerAuth' => []]]],
+                'put' => ['summary' => 'Save a version up to 16 MB; needs X-Content-Sha256 and If-Match or If-None-Match: *', 'security' => [['bearerAuth' => []]]],
+            ],
+            '/v1/data/{namespace}/{key}/history' => ['get' => ['summary' => 'List kept versions and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
+            '/v1/devices' => ['get' => ['summary' => 'List the device registry: tokens, shares and the audit trail (full API token or PersonAuth session; the URI Bus read token is refused)', 'security' => [['bearerAuth' => []]]]],
+            '/v1/devices/enroll-personauth' => ['post' => ['summary' => 'Enroll a least-privilege device token bound to one PersonAuth identity (PersonAuth bearer required)', 'security' => [['bearerAuth' => []]]]],
+            '/v1/devices/{device_id}/revoke' => ['post' => ['summary' => 'Revoke every token of one device with an explicit reason (full API token or PersonAuth session; the URI Bus read token is refused)', 'security' => [['bearerAuth' => []]]]],
+            '/v1/uribus/logs' => [
+                'post' => ['summary' => 'Ingest bounded redacted device URI Bus logs (uritime.uribus/v1)', 'security' => [['bearerAuth' => []]]],
+                'get' => ['summary' => 'List recent device URI Bus log envelopes (read token or PersonAuth)', 'security' => [['bearerAuth' => []]]],
+            ],
+            '/v1/uribus/logs/{log_event_id}' => [
+                'get' => ['summary' => 'Read a stored URI Bus log envelope and sanitized lines', 'security' => [['bearerAuth' => []]]],
+            ],
+        ],
+        'components' => [
+            'securitySchemes' => [
+                'bearerAuth' => ['type' => 'http', 'scheme' => 'bearer'],
+            ],
+        ],
+    ];
+
+    // An unknown address is 404 for everyone. A wrong method is 405, but where access is needed only after it was checked.
+    $allow = OqlosHttp::allowedMethods($openapi['paths'], $path === '/' ? '/healthz' : $path);
+    if ($allow === '') {
+        $sendJson(404, ['ok' => false, 'error' => 'Nieznany endpoint api.oqlos.com.']);
+    }
+    if ($method !== 'GET' && in_array($path, ['/', '/healthz', '/openapi.json'], true)) {
+        $sendJson(405, ['ok' => false, 'error' => 'Metoda niedozwolona.'], ['Allow' => $allow]);
+    }
+
     // Reject oversized request bodies up front so nothing is silently truncated into a
     // misleading invalid-JSON error. /v1/data endpoints allow up to 16 MB separately.
     $requestBodyLimit = 262144; // 256 KB
@@ -109,49 +165,7 @@ try {
     }
 
     if ($method === 'GET' && ($path === '/openapi.json' || ($path === '/' && ($_GET['op'] ?? '') === 'openapi'))) {
-        $sendJson(200, [
-            'openapi' => '3.1.0',
-            'info' => [
-                'title' => 'api.oqlos.com — OqlOS DSL Config Store API',
-                'version' => '1.0.0',
-                'description' => 'Multi-namespace versioned DSL configuration store and HTML view renderer for OqlOS.',
-            ],
-            'servers' => [['url' => 'https://api.oqlos.com']],
-            'paths' => [
-                '/healthz' => ['get' => ['summary' => 'Public health probe and config count']],
-                '/openapi.json' => ['get' => ['summary' => 'Public OpenAPI 3.1.0 specification']],
-                '/v1/configs' => ['get' => ['summary' => 'List stored namespace/key configurations', 'security' => [['bearerAuth' => []]]]],
-                '/v1/configs/{namespace}/{key}' => [
-                    'get' => ['summary' => 'Read current or historical DSL config with ETag', 'security' => [['bearerAuth' => []]]],
-                    'put' => ['summary' => 'Save versioned DSL config with If-Match optimistic lock or If-None-Match: * create-only', 'security' => [['bearerAuth' => []]]],
-                    'post' => ['summary' => 'Alias of PUT (If-Match optimistic lock or If-None-Match: * create-only)', 'security' => [['bearerAuth' => []]]],
-                ],
-                '/v1/configs/{namespace}/{key}/view' => ['get' => ['summary' => 'Render XSS-safe HTML view with live overlay data', 'security' => [['bearerAuth' => []]]]],
-                '/v1/configs/{namespace}/{key}/history' => ['get' => ['summary' => 'List version history and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
-                '/v1/configs/{namespace}/{key}/rollback' => ['post' => ['summary' => 'Roll back config to target_version', 'security' => [['bearerAuth' => []]]]],
-                '/v1/data/{namespace}' => ['get' => ['summary' => 'List data files of one namespace (data token only)', 'security' => [['bearerAuth' => []]]]],
-                '/v1/data/{namespace}/{key}' => [
-                    'get' => ['summary' => 'Download the current or ?version=N content with ETag', 'security' => [['bearerAuth' => []]]],
-                    'put' => ['summary' => 'Save a version up to 16 MB; needs X-Content-Sha256 and If-Match or If-None-Match: *', 'security' => [['bearerAuth' => []]]],
-                ],
-                '/v1/data/{namespace}/{key}/history' => ['get' => ['summary' => 'List kept versions and SHA-256 digests', 'security' => [['bearerAuth' => []]]]],
-                '/v1/devices' => ['get' => ['summary' => 'List the device registry: tokens, shares and the audit trail (full API token or PersonAuth session; the URI Bus read token is refused)', 'security' => [['bearerAuth' => []]]]],
-                '/v1/devices/enroll-personauth' => ['post' => ['summary' => 'Enroll a least-privilege device token bound to one PersonAuth identity (PersonAuth bearer required)', 'security' => [['bearerAuth' => []]]]],
-                '/v1/devices/{device_id}/revoke' => ['post' => ['summary' => 'Revoke every token of one device with an explicit reason (full API token or PersonAuth session; the URI Bus read token is refused)', 'security' => [['bearerAuth' => []]]]],
-                '/v1/uribus/logs' => [
-                    'post' => ['summary' => 'Ingest bounded redacted device URI Bus logs (uritime.uribus/v1)', 'security' => [['bearerAuth' => []]]],
-                    'get' => ['summary' => 'List recent device URI Bus log envelopes (read token or PersonAuth)', 'security' => [['bearerAuth' => []]]],
-                ],
-                '/v1/uribus/logs/{log_event_id}' => [
-                    'get' => ['summary' => 'Read a stored URI Bus log envelope and sanitized lines', 'security' => [['bearerAuth' => []]]],
-                ],
-            ],
-            'components' => [
-                'securitySchemes' => [
-                    'bearerAuth' => ['type' => 'http', 'scheme' => 'bearer'],
-                ],
-            ],
-        ]);
+        $sendJson(200, $openapi);
     }
 
     if ($method === 'GET' && ($path === '/healthz' || $path === '/')) {
@@ -357,7 +371,7 @@ try {
                 $known ? $em[1] : '', $grant['label'], time());
             $sendJson(200, ['ok' => true, 'schema' => OqlosDataStore::SCHEMA] + $row, ['ETag' => '"' . $row['sha256'] . '"']);
         }
-        $sendJson(405, ['ok' => false, 'error' => 'Nieobsługiwana operacja na danych.']);
+        $sendJson(405, ['ok' => false, 'error' => 'Nieobsługiwana operacja na danych.'], ['Allow' => $allow]);
     }
 
     if (OqlosReadTokens::isReadToken($authHeader)) {
@@ -385,7 +399,10 @@ try {
             static fn(array $item): bool => in_array($item['namespace'], $allowed, true)
         ));
         if ($allowed !== [] && $path === '/v1/configs') {
-            $sendJson(200, ['ok' => true, 'schema' => OqlosConfigDsl::SCHEMA, 'items' => $visible]);
+            // Listing parameters (namespace, limit, cursor) narrow the device-visible subset only.
+            $listParams = OqlosConfigDsl::parseListParams($_GET);
+            $sendJson(200, ['ok' => true, 'schema' => OqlosConfigDsl::SCHEMA]
+                + OqlosConfigDsl::paginateConfigs($visible, $listParams));
         }
         // The names come from the stored file, so a similar file name never opens another namespace.
         $granted = false;
@@ -405,11 +422,9 @@ try {
     }
 
     if ($method === 'GET' && $path === '/v1/configs') {
-        $sendJson(200, [
-            'ok' => true,
-            'schema' => OqlosConfigDsl::SCHEMA,
-            'items' => OqlosConfigDsl::listConfigs($configStoreDir),
-        ]);
+        $listParams = OqlosConfigDsl::parseListParams($_GET);
+        $sendJson(200, ['ok' => true, 'schema' => OqlosConfigDsl::SCHEMA]
+            + OqlosConfigDsl::paginateConfigs(OqlosConfigDsl::listConfigs($configStoreDir), $listParams));
     }
 
     if (preg_match('#^/v1/configs/([^/]+)/([^/]+)(?:/(view|history|rollback))?$#', $path, $m) === 1) {
@@ -422,8 +437,7 @@ try {
             $ver = (is_string($verParam) && preg_match('/^[1-9]\d{0,6}$/', $verParam) === 1) ? (int)$verParam : null;
             $rec = OqlosConfigDsl::getConfig($configStoreDir, $ns, $key, $ver);
             $etag = OqlosConfigDsl::computeEtag($rec);
-            $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-            if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+            if (OqlosHttp::etagMatches((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), $etag)) {
                 http_response_code(304);
                 header('Cache-Control: no-store');
                 header('ETag: ' . $etag);
@@ -514,9 +528,11 @@ try {
         }
     }
 
-    $sendJson(404, ['ok' => false, 'error' => 'Nieznany endpoint api.oqlos.com.']);
+    $sendJson(405, ['ok' => false, 'error' => 'Metoda niedozwolona.'], ['Allow' => $allow]);
 } catch (\Throwable $e) {
-    $code = $e->getCode();
-    $status = (is_int($code) && $code >= 400 && $code < 600) ? $code : 500;
+    $status = OqlosHttp::statusOf($e);
+    if ($status >= 500) {
+        $sendJson($status, ['ok' => false, 'error' => 'Wewnętrzny błąd serwera. Podaj ten identyfikator w zgłoszeniu.', 'error_id' => OqlosHttp::logError($e, 'api.oqlos.com')]);
+    }
     $sendJson($status, ['ok' => false, 'error' => $e->getMessage()]);
 }
