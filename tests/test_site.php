@@ -148,6 +148,27 @@ try {
     $escapeHtmlBroken = OqlosRenderer::escapeHtml("bad\x80utf8");
     assertTrue($escapeHtmlBroken !== '' && str_contains($escapeHtmlBroken, "\u{FFFD}") && !str_contains($escapeHtmlBroken, "\x80"), 'escapeHtml substitutes U+FFFD for malformed UTF-8 bytes instead of returning an empty string');
 
+    // 0-canonical-url. OqlosRenderer::canonicalUrl is a pure https:// URL builder: the host is sanitized exactly like renderRobotsTxt and the path is normalized to one leading slash, while control characters and dot-dot traversal segments fall back to the root path
+    assertTrue(method_exists(OqlosRenderer::class, 'canonicalUrl'), 'OqlosRenderer defines the pure canonicalUrl helper');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com') === 'https://oqlos.com/', 'canonicalUrl maps a bare domain to the https root URL through the default root path');
+    assertTrue(OqlosRenderer::canonicalUrl('OQLOS.COM') === 'https://oqlos.com/', 'canonicalUrl lowercases the host');
+    assertTrue(OqlosRenderer::canonicalUrl('  oqlos.com  ') === 'https://oqlos.com/', 'canonicalUrl trims surrounding whitespace from the host');
+    assertTrue(OqlosRenderer::canonicalUrl('https://oqlos.com') === 'https://oqlos.com/', 'canonicalUrl strips an explicit https:// scheme from the host');
+    assertTrue(OqlosRenderer::canonicalUrl('http://oqlos.com:8080/extra') === 'https://oqlos.com/', 'canonicalUrl drops the scheme, port and path from the host and always emits https');
+    assertTrue(OqlosRenderer::canonicalUrl("oqlos.com\r\nX-Injected: 1", '/') === 'https://oqlos.com/', 'canonicalUrl never lets control characters in the host reach the URL');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/') === 'https://oqlos.com/', 'canonicalUrl keeps the explicit root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', 'oferta/b2b') === 'https://oqlos.com/oferta/b2b', 'canonicalUrl prepends the missing leading slash to the path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '///oferta') === 'https://oqlos.com/oferta', 'canonicalUrl normalizes the path to exactly one leading slash');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta/b2b?x=1') === 'https://oqlos.com/oferta/b2b?x=1', 'canonicalUrl preserves query strings inside the path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/../admin') === 'https://oqlos.com/', 'canonicalUrl rejects a leading traversal segment by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta/../admin') === 'https://oqlos.com/', 'canonicalUrl rejects an inner dot-dot traversal segment by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta/..') === 'https://oqlos.com/', 'canonicalUrl rejects a trailing dot-dot traversal segment by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/oferta\nx") === 'https://oqlos.com/', 'canonicalUrl rejects newline control characters by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/oferta\x00") === 'https://oqlos.com/', 'canonicalUrl rejects NUL control characters by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/oferta\x7f") === 'https://oqlos.com/', 'canonicalUrl rejects DEL control characters by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/..hidden') === 'https://oqlos.com/..hidden', 'canonicalUrl keeps a dot-dot prefix that is not a whole traversal segment');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta..b2b') === 'https://oqlos.com/oferta..b2b', 'canonicalUrl keeps a dot-dot run inside a segment that is not a traversal');
+
     // 0-etag. ?op=config, ?op=openapi and ?op=sitemap serve deterministic SHA-256 ETags and honor If-None-Match with 304
     $publicIndexScript = dirname(__DIR__) . '/app/public/index.php';
     $expectedEtagOf = static function (string $body): string {
