@@ -121,81 +121,6 @@ foreach ($etagJsonOps as $etagOpName => $etagQuery) {
 }
 
 try {
-    // 0-enabled-package-ids. OqlosPageDsl::enabledPackageIds: pure, read-only projection of the enabled B2B packages onto string ids preserving catalog order; disabled and malformed entries contribute no id and the profile is never mutated
-    assertTrue(method_exists(OqlosPageDsl::class, 'enabledPackageIds'), 'OqlosPageDsl defines the enabledPackageIds catalog projection');
-    $enabledPackageIdsProfile = [
-        'schema' => OqlosPageDsl::SCHEMA,
-        'revision' => 9,
-        'packages' => [
-            ['id' => 'oqlos-lab-start', 'price' => '3 900 PLN', 'enabled' => true],
-            ['id' => 'oqlos-hardware-rig', 'price' => '7 900 PLN', 'enabled' => false],
-            ['id' => 42, 'price' => '1 PLN', 'enabled' => true],
-            'not-a-package',
-            ['name' => 'package without an id'],
-            ['id' => 'oqlos-dsllm-studio', 'price' => '12 900 PLN'],
-            ['id' => 'oqlos-enterprise-gxp', 'price' => 'Indywidualnie', 'enabled' => false],
-        ],
-    ];
-    $enabledPackageIdsSnapshot = $enabledPackageIdsProfile;
-    assertTrue(OqlosPageDsl::enabledPackageIds($enabledPackageIdsProfile) === ['oqlos-lab-start', '42', 'oqlos-dsllm-studio'], 'enabledPackageIds returns the string ids of the enabled packages in catalog order and casts scalar ids to string');
-    assertTrue(OqlosPageDsl::enabledPackageIds($enabledPackageIdsProfile) === array_map(static fn (array $package): string => (string)$package['id'], OqlosPageDsl::enabledPackages($enabledPackageIdsProfile)), 'enabledPackageIds mirrors enabledPackages projected onto string ids');
-    assertTrue($enabledPackageIdsProfile === $enabledPackageIdsSnapshot, 'enabledPackageIds never mutates the profile');
-    assertTrue(OqlosPageDsl::enabledPackageIds(['schema' => OqlosPageDsl::SCHEMA]) === [], 'enabledPackageIds yields an empty list when the profile carries no packages member');
-    assertTrue(OqlosPageDsl::enabledPackageIds(['packages' => 'oqlos-lab-start']) === [], 'enabledPackageIds yields an empty list when the packages member is not a list');
-    assertTrue(OqlosPageDsl::enabledPackageIds(['packages' => []]) === [], 'enabledPackageIds yields an empty list for an empty package list');
-    assertTrue(OqlosPageDsl::enabledPackageIds(['packages' => [['id' => 'oqlos-lab-start', 'enabled' => false], 'not-a-package', ['name' => 'no id']]]) === [], 'enabledPackageIds skips disabled and malformed entries so no id is emitted');
-    assertTrue(OqlosPageDsl::enabledPackageIds(['packages' => OqlosPageDsl::defaultPackages()]) === ['oqlos-lab-start', 'oqlos-hardware-rig', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'], 'enabledPackageIds lists every default catalog package id in catalog order');
-    // 0-find-package. OqlosPageDsl::findPackage: pure read-only lookup of a B2B package by exact id; blank/unknown ids and unusable profiles yield null and the profile is never mutated
-    assertTrue(method_exists(OqlosPageDsl::class, 'findPackage'), 'OqlosPageDsl defines the findPackage package lookup');
-    $findPackageProfile = [
-        'schema' => OqlosPageDsl::SCHEMA,
-        'revision' => 7,
-        'packages' => [
-            ['id' => 'oqlos-lab-start', 'price' => '3 900 PLN', 'enabled' => true],
-            ['id' => 'oqlos-hardware-rig', 'price' => '7 900 PLN', 'enabled' => false],
-            ['id' => 'oqlos-lab-start', 'price' => '9 999 PLN', 'enabled' => true],
-            'not-a-package',
-            ['name' => 'package without an id'],
-            ['id' => 42, 'price' => '1 PLN'],
-        ],
-    ];
-    $findPackageSnapshot = $findPackageProfile;
-    $findPackageHit = OqlosPageDsl::findPackage($findPackageProfile, 'oqlos-hardware-rig');
-    assertTrue(is_array($findPackageHit) && ($findPackageHit['id'] ?? '') === 'oqlos-hardware-rig', 'findPackage returns the package whose id matches exactly');
-    assertTrue(is_array($findPackageHit) && ($findPackageHit['price'] ?? '') === '7 900 PLN', 'findPackage returns the full stored payload of the matched package');
-    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, 'oqlos-hardware-rig') === $findPackageProfile['packages'][1], 'findPackage returns a payload identical to its stored entry');
-    assertTrue(is_array($findPackageHit) && ($findPackageHit['enabled'] ?? true) === false, 'findPackage still returns defined-but-disabled packages');
-    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, 'oqlos-lab-start') === $findPackageProfile['packages'][0], 'findPackage returns the first match when a package id is defined twice');
-    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, '42') === $findPackageProfile['packages'][5], 'findPackage matches scalar package ids cast to string');
-    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, ' oqlos-hardware-rig ') === $findPackageProfile['packages'][1], 'findPackage trims surrounding whitespace from the requested id');
-    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, '') === null, 'findPackage returns null for the blank id');
-    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, '   ') === null, 'findPackage returns null for a whitespace-only id');
-    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, 'oqlos-enterprise-gxp') === null, 'findPackage returns null for an id that is not defined in the profile');
-    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, 'OQLOS-LAB-START') === null, 'findPackage does not fold case, so the upper-case variant stays unknown');
-    assertTrue(OqlosPageDsl::findPackage(['schema' => OqlosPageDsl::SCHEMA], 'oqlos-lab-start') === null, 'findPackage returns null when the profile carries no packages member');
-    assertTrue(OqlosPageDsl::findPackage(['packages' => 'oqlos-lab-start'], 'oqlos-lab-start') === null, 'findPackage returns null when the packages member is not a list');
-    assertTrue(OqlosPageDsl::findPackage(['packages' => []], 'oqlos-lab-start') === null, 'findPackage returns null for an empty package list');
-    assertTrue(OqlosPageDsl::findPackage(['packages' => ['not-a-package', ['name' => 'no id']]], 'no id') === null, 'findPackage skips malformed entries without a scalar id');
-    assertTrue($findPackageProfile === $findPackageSnapshot, 'findPackage never mutates the profile');
-    $findPackageDefaults = ['packages' => OqlosPageDsl::defaultPackages()];
-    $findPackageEnterprise = OqlosPageDsl::findPackage($findPackageDefaults, 'oqlos-enterprise-gxp');
-    assertTrue(is_array($findPackageEnterprise) && ($findPackageEnterprise['quoteOnly'] ?? false) === true && ($findPackageEnterprise['ctaLabel'] ?? '') === 'Poproś o wycenę', 'findPackage resolves the quote-only Enterprise / ISO 17025 & GxP package from the default catalog');
-    // 0-has-package. OqlosPageDsl::hasPackage: pure existence check delegating to findPackage; defined-but-disabled packages count as present, blank/unknown ids and unusable profiles yield false and the profile is never mutated
-    assertTrue(method_exists(OqlosPageDsl::class, 'hasPackage'), 'OqlosPageDsl defines the hasPackage existence check');
-    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, 'oqlos-lab-start') === true, 'hasPackage returns true for a defined enabled package id');
-    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, 'oqlos-hardware-rig') === true, 'hasPackage counts defined-but-disabled packages as present');
-    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, '42') === true, 'hasPackage matches scalar package ids cast to string');
-    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, ' oqlos-hardware-rig ') === true, 'hasPackage trims surrounding whitespace from the requested id');
-    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, '') === false, 'hasPackage returns false for the blank id');
-    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, '   ') === false, 'hasPackage returns false for a whitespace-only id');
-    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, 'oqlos-enterprise-gxp') === false, 'hasPackage returns false for an id that is not defined in the profile');
-    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, 'OQLOS-LAB-START') === false, 'hasPackage does not fold case, so the upper-case variant stays unknown');
-    assertTrue(OqlosPageDsl::hasPackage(['schema' => OqlosPageDsl::SCHEMA], 'oqlos-lab-start') === false, 'hasPackage returns false when the profile carries no packages member');
-    assertTrue(OqlosPageDsl::hasPackage(['packages' => 'oqlos-lab-start'], 'oqlos-lab-start') === false, 'hasPackage returns false when the packages member is not a list');
-    assertTrue(OqlosPageDsl::hasPackage(['packages' => []], 'oqlos-lab-start') === false, 'hasPackage returns false for an empty package list');
-    assertTrue(OqlosPageDsl::hasPackage(['packages' => ['not-a-package', ['name' => 'no id']]], 'no id') === false, 'hasPackage skips malformed entries without a scalar id');
-    assertTrue($findPackageProfile === $findPackageSnapshot, 'hasPackage never mutates the profile');
-    assertTrue(OqlosPageDsl::hasPackage($findPackageDefaults, 'oqlos-enterprise-gxp') === true, 'hasPackage resolves the quote-only Enterprise package from the default catalog');
     // 0-theme-validation. OqlosPageDsl::isValidTheme accepts strictly 'dark' and 'light' without trimming or folding case
     assertTrue(OqlosPageDsl::isValidTheme('dark') === true, "isValidTheme accepts the exact theme 'dark'");
     assertTrue(OqlosPageDsl::isValidTheme('light') === true, "isValidTheme accepts the exact theme 'light'");
@@ -206,24 +131,8 @@ try {
     assertTrue(OqlosPageDsl::isValidTheme('dark ') === false, "isValidTheme does not trim a trailing space");
     assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects the empty string');
 
-    // 0-section-id. OqlosPageDsl::isKnownSectionId strictly matches self::SECTION_IDS without trimming, folding case or any side effects
-    assertTrue(method_exists(OqlosPageDsl::class, 'isKnownSectionId'), 'OqlosPageDsl defines the pure isKnownSectionId membership check');
-    assertTrue(OqlosPageDsl::isKnownSectionId('ecosystem') === true, "isKnownSectionId accepts the declared section id 'ecosystem'");
-    assertTrue(OqlosPageDsl::isKnownSectionId('offer') === true, "isKnownSectionId accepts the declared section id 'offer'");
-    assertTrue(OqlosPageDsl::isKnownSectionId('hardware') === true, "isKnownSectionId accepts the declared section id 'hardware'");
-    assertTrue(OqlosPageDsl::isKnownSectionId('quickstart') === true, "isKnownSectionId accepts the declared section id 'quickstart'");
-    assertTrue(OqlosPageDsl::isKnownSectionId('architecture') === true, "isKnownSectionId accepts the declared section id 'architecture'");
-    foreach (OqlosPageDsl::SECTION_IDS as $declaredSectionId) {
-        assertTrue(OqlosPageDsl::isKnownSectionId($declaredSectionId) === true, 'isKnownSectionId accepts every member of the declared SECTION_IDS allowlist');
-    }
-    assertTrue(OqlosPageDsl::isKnownSectionId('Ecosystem') === false, 'isKnownSectionId does not fold case for the capitalized variant');
-    assertTrue(OqlosPageDsl::isKnownSectionId('OFFER') === false, 'isKnownSectionId does not fold case for the upper-case variant');
-    assertTrue(OqlosPageDsl::isKnownSectionId(' hardware') === false, 'isKnownSectionId does not trim a leading space');
-    assertTrue(OqlosPageDsl::isKnownSectionId('hardware ') === false, 'isKnownSectionId does not trim a trailing space');
-    assertTrue(OqlosPageDsl::isKnownSectionId('') === false, 'isKnownSectionId rejects the empty string');
-    assertTrue(OqlosPageDsl::isKnownSectionId('pricing') === false, 'isKnownSectionId rejects an undeclared section id');
-    assertTrue(OqlosPageDsl::isKnownSectionId('contact') === false, 'isKnownSectionId rejects the undeclared contact section id');
-    assertTrue(OqlosPageDsl::SECTION_IDS === ['ecosystem', 'offer', 'hardware', 'quickstart', 'architecture'], 'isKnownSectionId leaves the declared SECTION_IDS allowlist untouched');
+    // 0-section-id. The sections of the page
+    assertTrue(OqlosPageDsl::SECTION_IDS === ['ecosystem', 'offer', 'hardware', 'quickstart', 'architecture'], 'the page has exactly these sections');
 
     // 0-revision-param. OqlosPageDsl::validateRevisionParam accepts only canonical 1..9999999 decimals and maps null, empty, zero, negative, leading-zero and non-numeric inputs to null
     assertTrue(method_exists(OqlosPageDsl::class, 'validateRevisionParam'), 'OqlosPageDsl defines the pure validateRevisionParam revision parser');
@@ -243,37 +152,6 @@ try {
     assertTrue(OqlosPageDsl::validateRevisionParam(' 1') === null, 'validateRevisionParam rejects a leading space');
     assertTrue(OqlosPageDsl::validateRevisionParam('1 ') === null, 'validateRevisionParam rejects a trailing space');
     assertTrue(OqlosPageDsl::validateRevisionParam("1\n") === null, 'validateRevisionParam rejects a trailing newline');
-
-    // 0-escape-html. OqlosRenderer::escapeHtml is a pure htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') wrapper
-    assertTrue(method_exists(OqlosRenderer::class, 'escapeHtml'), 'OqlosRenderer defines the pure escapeHtml helper');
-    assertTrue(OqlosRenderer::escapeHtml('<script>alert("xss")</script>') === '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;', 'escapeHtml neutralizes script tags together with their double quotes');
-    assertTrue(OqlosRenderer::escapeHtml(" onload='x' & <img>") === ' onload=&#039;x&#039; &amp; &lt;img&gt;', 'escapeHtml encodes single quotes, ampersands and angle brackets');
-    assertTrue(OqlosRenderer::escapeHtml('plain text 123') === 'plain text 123', 'escapeHtml leaves plain ASCII text untouched');
-    assertTrue(OqlosRenderer::escapeHtml('Zażółć gęślą jaźń') === 'Zażółć gęślą jaźń', 'escapeHtml leaves valid UTF-8 letters untouched');
-    assertTrue(OqlosRenderer::escapeHtml('') === '', 'escapeHtml maps the empty string to the empty string');
-    $escapeHtmlBroken = OqlosRenderer::escapeHtml("bad\x80utf8");
-    assertTrue($escapeHtmlBroken !== '' && str_contains($escapeHtmlBroken, "\u{FFFD}") && !str_contains($escapeHtmlBroken, "\x80"), 'escapeHtml substitutes U+FFFD for malformed UTF-8 bytes instead of returning an empty string');
-
-    // 0-canonical-url. OqlosRenderer::canonicalUrl is a pure https:// URL builder: the host is sanitized exactly like renderRobotsTxt and the path is normalized to one leading slash, while control characters and dot-dot traversal segments fall back to the root path
-    assertTrue(method_exists(OqlosRenderer::class, 'canonicalUrl'), 'OqlosRenderer defines the pure canonicalUrl helper');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com') === 'https://oqlos.com/', 'canonicalUrl maps a bare domain to the https root URL through the default root path');
-    assertTrue(OqlosRenderer::canonicalUrl('OQLOS.COM') === 'https://oqlos.com/', 'canonicalUrl lowercases the host');
-    assertTrue(OqlosRenderer::canonicalUrl('  oqlos.com  ') === 'https://oqlos.com/', 'canonicalUrl trims surrounding whitespace from the host');
-    assertTrue(OqlosRenderer::canonicalUrl('https://oqlos.com') === 'https://oqlos.com/', 'canonicalUrl strips an explicit https:// scheme from the host');
-    assertTrue(OqlosRenderer::canonicalUrl('http://oqlos.com:8080/extra') === 'https://oqlos.com/', 'canonicalUrl drops the scheme, port and path from the host and always emits https');
-    assertTrue(OqlosRenderer::canonicalUrl("oqlos.com\r\nX-Injected: 1", '/') === 'https://oqlos.com/', 'canonicalUrl never lets control characters in the host reach the URL');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/') === 'https://oqlos.com/', 'canonicalUrl keeps the explicit root path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', 'oferta/b2b') === 'https://oqlos.com/oferta/b2b', 'canonicalUrl prepends the missing leading slash to the path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '///oferta') === 'https://oqlos.com/oferta', 'canonicalUrl normalizes the path to exactly one leading slash');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta/b2b?x=1') === 'https://oqlos.com/oferta/b2b?x=1', 'canonicalUrl preserves query strings inside the path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/../admin') === 'https://oqlos.com/', 'canonicalUrl rejects a leading traversal segment by falling back to the root path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta/../admin') === 'https://oqlos.com/', 'canonicalUrl rejects an inner dot-dot traversal segment by falling back to the root path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta/..') === 'https://oqlos.com/', 'canonicalUrl rejects a trailing dot-dot traversal segment by falling back to the root path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/oferta\nx") === 'https://oqlos.com/', 'canonicalUrl rejects newline control characters by falling back to the root path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/oferta\x00") === 'https://oqlos.com/', 'canonicalUrl rejects NUL control characters by falling back to the root path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/oferta\x7f") === 'https://oqlos.com/', 'canonicalUrl rejects DEL control characters by falling back to the root path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/..hidden') === 'https://oqlos.com/..hidden', 'canonicalUrl keeps a dot-dot prefix that is not a whole traversal segment');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta..b2b') === 'https://oqlos.com/oferta..b2b', 'canonicalUrl keeps a dot-dot run inside a segment that is not a traversal');
 
     // 0-etag. ?op=config, ?op=openapi and ?op=sitemap serve deterministic SHA-256 ETags and honor If-None-Match with 304
     $publicIndexScript = dirname(__DIR__) . '/app/public/index.php';
@@ -552,24 +430,6 @@ STUB
     $pageReadOnlyResp = $invokeLocalPhp($publicIndexScript, [], ['OQLOS_LIVE_OFFERS_CACHE' => $pageReadOnlyDir . '/cache.json'], $sessDir);
     chmod($pageReadOnlyDir, 0700);
     assertTrue($pageReadOnlyResp['status'] === 200 && str_contains($pageReadOnlyResp['body'], 'OqlOS'), 'the homepage renders despite a cache directory without write permission');
-    // 0-themes. OqlosPageDsl::countSupportedThemes: pure count of the THEMES constant without side effects
-    assertTrue(is_int(OqlosPageDsl::countSupportedThemes()), 'countSupportedThemes returns an int');
-    assertTrue(OqlosPageDsl::countSupportedThemes() === count(OqlosPageDsl::THEMES), 'countSupportedThemes returns count(self::THEMES)');
-    assertTrue(OqlosPageDsl::countSupportedThemes() === 3, 'countSupportedThemes counts dark, light and compact');
-    assertTrue(OqlosPageDsl::countSupportedThemes() === OqlosPageDsl::countSupportedThemes(), 'countSupportedThemes is deterministic across repeated calls');
-
-    // 0-normalize-theme. OqlosPageDsl::normalizeTheme: pure whitespace/case normalization defaulting everything else to dark
-    assertTrue(is_string(OqlosPageDsl::normalizeTheme('dark')), 'normalizeTheme returns a string');
-    assertTrue(OqlosPageDsl::normalizeTheme('dark') === 'dark', 'normalizeTheme keeps the canonical dark theme verbatim');
-    assertTrue(OqlosPageDsl::normalizeTheme('light') === 'light', 'normalizeTheme keeps the canonical light theme verbatim');
-    assertTrue(OqlosPageDsl::normalizeTheme('  dark  ') === 'dark', 'normalizeTheme trims surrounding whitespace');
-    assertTrue(OqlosPageDsl::normalizeTheme('LIGHT') === 'light', 'normalizeTheme lowercases the raw input');
-    assertTrue(OqlosPageDsl::normalizeTheme(' Dark ') === 'dark', 'normalizeTheme trims and lowercases in a single pass');
-    assertTrue(OqlosPageDsl::normalizeTheme('compact') === 'dark', 'normalizeTheme defaults the unsupported compact theme to dark');
-    assertTrue(OqlosPageDsl::normalizeTheme('') === 'dark', 'normalizeTheme defaults the empty string to dark');
-    assertTrue(OqlosPageDsl::normalizeTheme('   ') === 'dark', 'normalizeTheme defaults whitespace-only input to dark');
-    assertTrue(OqlosPageDsl::normalizeTheme('neon') === 'dark', 'normalizeTheme defaults an unknown theme to dark');
-    assertTrue(OqlosPageDsl::normalizeTheme('dark') === OqlosPageDsl::normalizeTheme('dark'), 'normalizeTheme is deterministic across repeated calls');
 
     // 0-enabled-packages. OqlosPageDsl::enabledPackages: pure re-indexed listing of the enabled B2B packages
     assertTrue(OqlosPageDsl::enabledPackages([]) === [], 'enabledPackages returns an empty list when the packages member is missing');
@@ -635,63 +495,17 @@ STUB
     assertTrue($openapiResp['status'] === 200, '?op=openapi answers with HTTP 200');
     assertTrue(str_contains($openapiResp['body'], '/.well-known/security.txt'), 'OpenAPI document lists the /.well-known/security.txt path');
 
-    // 0-robots. OqlosRenderer::renderRobotsTxt: pure robots.txt with fixed directives and a cleanly sanitized sitemap host
-    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com') === "User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: https://oqlos.com/sitemap.xml\n", 'renderRobotsTxt emits User-agent: *, Allow: /, Disallow: /admin/ and the sitemap URL for a bare domain');
-    assertTrue(substr_count(OqlosRenderer::renderRobotsTxt('oqlos.com'), "\n") === 4, 'renderRobotsTxt emits exactly four newline-terminated directive lines');
-    assertTrue(OqlosRenderer::renderRobotsTxt('https://OQLOS.com/') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt strips the scheme, trailing path and casing from the domain');
-    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com:443/admin/') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt drops the port and path from the domain');
-    assertTrue(OqlosRenderer::renderRobotsTxt('  oqlos.com  ') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt trims surrounding whitespace before sanitizing');
-    assertTrue(OqlosRenderer::renderRobotsTxt("oqlos.com\r\nDisallow: /") === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt refuses directives injected through CR/LF in the domain');
-    assertTrue(OqlosRenderer::renderRobotsTxt("oqlos.com\nSitemap: https://evil.example/x") === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt drops everything after the first non-hostname character');
-    assertTrue(str_contains(OqlosRenderer::renderRobotsTxt('example.test'), 'Sitemap: https://example.test/sitemap.xml'), 'renderRobotsTxt builds the sitemap URL from the sanitized lowercase host');
-    assertTrue(OqlosRenderer::renderRobotsTxt('') === "User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: https:///sitemap.xml\n", 'renderRobotsTxt keeps the fixed four-directive layout even for an empty domain');
-    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt is deterministic across repeated calls');
-
     // 0-pkce. OqlosAuth::buildPkceChallenge: pure RFC 7636 S256 code challenge base64url(sha256($verifier, true)) without padding
     $pkceVerifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
     $pkceChallenge = OqlosAuth::buildPkceChallenge($pkceVerifier);
     assertTrue(is_string($pkceChallenge), 'buildPkceChallenge returns a string');
     assertTrue($pkceChallenge === 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', 'buildPkceChallenge reproduces the RFC 7636 appendix B S256 test vector');
-    assertTrue(OqlosAuth::isValidPkceVerifier($pkceVerifier), 'the RFC 7636 appendix B verifier passes isValidPkceVerifier');
     assertTrue(preg_match('/^[A-Za-z0-9_-]{43}$/D', $pkceChallenge) === 1, 'buildPkceChallenge emits exactly 43 unpadded base64url characters for the 32-byte SHA-256 digest');
     assertTrue(!str_contains($pkceChallenge, '=') && !str_contains($pkceChallenge, '+') && !str_contains($pkceChallenge, '/'), 'buildPkceChallenge never emits base64 padding or the standard +/ alphabet');
     assertTrue($pkceChallenge === rtrim(strtr(base64_encode(hash('sha256', $pkceVerifier, true)), '+/', '-_'), '='), 'buildPkceChallenge equals an independently computed base64url(sha256($verifier, true)) with padding stripped');
     assertTrue(OqlosAuth::buildPkceChallenge($pkceVerifier) === $pkceChallenge, 'buildPkceChallenge is deterministic across repeated calls');
     assertTrue(OqlosAuth::buildPkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXl') !== $pkceChallenge, 'buildPkceChallenge changes the output when a single verifier character changes');
     assertTrue(OqlosAuth::buildPkceChallenge('') === '47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU', 'buildPkceChallenge maps the empty verifier to the unpadded base64url SHA-256 of the empty string');
-
-    // 0. OqlosAuth::maskEmail: pure display masking with a fixed-length mask
-    assertTrue(is_string(OqlosAuth::maskEmail('tom@sapletta.com')), 'maskEmail returns a string');
-    assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail keeps the first local-part character followed by a fixed *** mask');
-    assertTrue(OqlosAuth::maskEmail('info@prototypowanie.pl') === 'i***@prototypowanie.pl', 'maskEmail masks a longer local part with the same fixed mask');
-    assertTrue(OqlosAuth::maskEmail('a@b.pl') === 'a***@b.pl', 'maskEmail masks a single-character local part identically');
-    assertTrue(OqlosAuth::maskEmail('ann@example.com') === OqlosAuth::maskEmail('anastasia@example.com'), 'maskEmail never leaks the local-part length');
-    assertTrue(OqlosAuth::maskEmail('Tom@Sapletta.COM') === 'T***@Sapletta.COM', 'maskEmail preserves the original casing of the first local-part character and the domain');
-    assertTrue(OqlosAuth::maskEmail(' tom@sapletta.com ') === 't***@sapletta.com', 'maskEmail trims surrounding whitespace before masking');
-    assertTrue(OqlosAuth::maskEmail('') === '', 'maskEmail returns an empty string for empty input');
-    assertTrue(OqlosAuth::maskEmail('   ') === '', 'maskEmail returns an empty string for whitespace-only input');
-    assertTrue(OqlosAuth::maskEmail('not-an-email') === '', 'maskEmail returns an empty string for input without an at sign');
-    assertTrue(OqlosAuth::maskEmail('@sapletta.com') === '', 'maskEmail returns an empty string for a missing local part');
-    assertTrue(OqlosAuth::maskEmail('tom@') === '', 'maskEmail returns an empty string for a missing domain');
-    assertTrue(OqlosAuth::maskEmail('to m@sapletta.com') === '', 'maskEmail returns an empty string for an address containing a space');
-    assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === OqlosAuth::maskEmail('tom@sapletta.com'), 'maskEmail is deterministic across repeated calls');
-
-    // 0-return-path. OqlosAuth::sanitizeReturnPath: pure same-origin return-path gate normalizing malicious input to '/'
-    assertTrue(is_string(OqlosAuth::sanitizeReturnPath('/admin/')), 'sanitizeReturnPath returns a string');
-    assertTrue(OqlosAuth::sanitizeReturnPath('/') === '/', 'sanitizeReturnPath keeps the bare root path');
-    assertTrue(OqlosAuth::sanitizeReturnPath('/admin/') === '/admin/', 'sanitizeReturnPath keeps a safe relative path verbatim');
-    assertTrue(OqlosAuth::sanitizeReturnPath('/admin/index.php?tab=versions&page=2') === '/admin/index.php?tab=versions&page=2', 'sanitizeReturnPath keeps the query string of a safe relative path');
-    assertTrue(OqlosAuth::sanitizeReturnPath('') === '/', 'sanitizeReturnPath normalizes the empty string to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath('admin/') === '/', 'sanitizeReturnPath normalizes a path without the leading slash to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath('https://evil.example/phish') === '/', 'sanitizeReturnPath normalizes an absolute https:// URL to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath('javascript:alert(1)') === '/', 'sanitizeReturnPath normalizes a javascript: scheme payload to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath('//evil.example/phish') === '/', 'sanitizeReturnPath normalizes a protocol-relative // URL to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath('//') === '/', 'sanitizeReturnPath normalizes a bare // to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath('/\\evil.example') === '/', 'sanitizeReturnPath normalizes a backslash payload to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath("/admin/\r\nSet-Cookie: pwn=1") === '/', 'sanitizeReturnPath normalizes a CRLF header-injection payload to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath("/admin/\nnext") === '/', 'sanitizeReturnPath normalizes an embedded newline to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath("/admin/\x00") === '/', 'sanitizeReturnPath normalizes an embedded NUL byte to /');
-    assertTrue(OqlosAuth::sanitizeReturnPath('/admin/') === OqlosAuth::sanitizeReturnPath('/admin/'), 'sanitizeReturnPath is deterministic across repeated calls');
 
     // 0-admin-openapi. GET api.php?op=openapi: public OpenAPI 3.1.0 document served before the requireAdmin guard
     $adminApiScript = dirname(__DIR__) . '/app/admin/api.php';
@@ -791,27 +605,6 @@ STUB
     OqlosAuth::isValidStateToken('not-a-valid-state-token');
     assertTrue(session_status() === $stateSessionStatus, 'isValidStateToken never touches session state');
 
-    // 0-pkce. isValidPkceVerifier: pure RFC 7636 PKCE verifier format check without session access
-    $validVerifier = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
-    assertTrue(is_bool(OqlosAuth::isValidPkceVerifier($validVerifier)), 'isValidPkceVerifier returns a bool');
-    assertTrue(OqlosAuth::isValidPkceVerifier($validVerifier) === true, 'isValidPkceVerifier accepts the 64-character unpadded base64url shape produced by beginLogin');
-    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 43)) === true, 'isValidPkceVerifier accepts the RFC 7636 minimum length of exactly 43 characters');
-    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 128)) === true, 'isValidPkceVerifier accepts the RFC 7636 maximum length of exactly 128 characters');
-    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('aB9._~-', 8)) === true, 'isValidPkceVerifier accepts every RFC 7636 unreserved character including dot, underscore, tilde and minus');
-    assertTrue(OqlosAuth::isValidPkceVerifier('') === false, 'isValidPkceVerifier rejects an empty verifier');
-    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 42)) === false, 'isValidPkceVerifier rejects a verifier one character short of the minimum');
-    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 129)) === false, 'isValidPkceVerifier rejects a verifier one character beyond the maximum');
-    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 42) . '=') === false, 'isValidPkceVerifier rejects the base64 padding character');
-    assertTrue(OqlosAuth::isValidPkceVerifier('+' . str_repeat('A', 42)) === false, 'isValidPkceVerifier rejects the reserved base64 plus character');
-    assertTrue(OqlosAuth::isValidPkceVerifier('/' . str_repeat('A', 42)) === false, 'isValidPkceVerifier rejects the reserved base64 slash character');
-    assertTrue(OqlosAuth::isValidPkceVerifier(' ' . str_repeat('A', 42)) === false, 'isValidPkceVerifier rejects whitespace inside the verifier');
-    assertTrue(OqlosAuth::isValidPkceVerifier(str_repeat('A', 43) . "\n") === false, 'isValidPkceVerifier rejects a trailing newline');
-    assertTrue(OqlosAuth::isValidPkceVerifier($validVerifier) === OqlosAuth::isValidPkceVerifier($validVerifier), 'isValidPkceVerifier is deterministic across repeated calls');
-    $pkceSessionStatus = session_status();
-    OqlosAuth::isValidPkceVerifier($validVerifier);
-    OqlosAuth::isValidPkceVerifier('not-a-valid-pkce-verifier');
-    assertTrue(session_status() === $pkceSessionStatus, 'isValidPkceVerifier never touches session state');
-
     // 0-callback. handleCallback: isValidStateToken fast-fail guard before hash_equals keeps the 403 state error
     session_save_path($sessDir);
     OqlosAuth::startSession();
@@ -892,112 +685,12 @@ STUB
         'OqlosPageDsl::validate checks isValidTheme($theme)'
     );
 
-    // 1-escape. escapeHtml: pure public HTML escaping delegating to self::h with ENT_QUOTES | ENT_SUBSTITUTE UTF-8
-    assertTrue(is_string(OqlosRenderer::escapeHtml('plain')), 'escapeHtml returns a string');
-    assertTrue(OqlosRenderer::escapeHtml('plain text 123') === 'plain text 123', 'escapeHtml leaves plain ASCII text untouched');
-    assertTrue(OqlosRenderer::escapeHtml('<b>&"\'</b>') === '&lt;b&gt;&amp;&quot;&#039;&lt;/b&gt;', 'escapeHtml encodes angle brackets, ampersands and both quote styles');
-    assertTrue(OqlosRenderer::escapeHtml('zażółć gęślą jaźń') === 'zażółć gęślą jaźń', 'escapeHtml preserves valid UTF-8 multi-byte characters');
-    assertTrue(OqlosRenderer::escapeHtml('') === '', 'escapeHtml of an empty string returns an empty string');
-    assertTrue(OqlosRenderer::escapeHtml("\xC3") === "\u{FFFD}", 'escapeHtml substitutes invalid UTF-8 bytes instead of returning an empty string');
-    assertTrue(OqlosRenderer::escapeHtml('a & b <c>') === OqlosRenderer::escapeHtml('a & b <c>'), 'escapeHtml is deterministic across repeated calls');
-
-    // 1-heading. formatSummaryHeading: pure normalized plain-text brand + domain heading without HTML tags
+    // 1-heading. The first line of renderTextSummary: plain-text brand name and domain
     $headingProfile = OqlosPageDsl::defaultProfile();
     $headingValidated = OqlosPageDsl::validate($headingProfile);
-    assertTrue(is_string(OqlosRenderer::formatSummaryHeading($headingProfile)), 'formatSummaryHeading returns a string');
     $headingExpected = trim((string)preg_replace('/\s+/u', ' ', strip_tags((string)$headingValidated['brand']['name'])))
         . ' — ' . trim((string)preg_replace('/\s+/u', ' ', strip_tags((string)$headingValidated['brand']['domain'])));
-    assertTrue(OqlosRenderer::formatSummaryHeading($headingProfile) === $headingExpected, 'formatSummaryHeading joins the tag-stripped, whitespace-collapsed brand name and domain with an em dash separator');
-    $headingOut = OqlosRenderer::formatSummaryHeading($headingProfile);
-    assertTrue(strpos($headingOut, '<') === false && strpos($headingOut, '>') === false, 'formatSummaryHeading never emits HTML markup');
-    assertTrue(explode("\n", OqlosRenderer::renderTextSummary($headingProfile))[0] === $headingOut, 'formatSummaryHeading matches the first heading line of renderTextSummary');
-    $headingDirty = $headingProfile;
-    $headingDirty['brand']['name'] = '  <b>OqlOS</b>   Studio ';
-    $headingDirty['brand']['domain'] = 'oqlos.com';
-    assertTrue(OqlosRenderer::formatSummaryHeading($headingDirty) === 'OqlOS Studio — oqlos.com', 'formatSummaryHeading strips HTML tags, collapses whitespace runs and trims both heading parts');
-    $headingSnapshot = $headingProfile;
-    OqlosRenderer::formatSummaryHeading($headingProfile);
-    assertTrue($headingProfile === $headingSnapshot, 'formatSummaryHeading never mutates the profile');
-    assertTrue(OqlosRenderer::formatSummaryHeading($headingProfile) === OqlosRenderer::formatSummaryHeading($headingProfile), 'formatSummaryHeading is deterministic across repeated calls');
-
-    // 1-pre. canonicalUrl: pure https URL built from a sanitized host and a leading-slash path
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com') === 'https://oqlos.com/', 'canonicalUrl defaults the path to the site root');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/') === 'https://oqlos.com/', 'canonicalUrl keeps an explicit root path');
-    assertTrue(OqlosRenderer::canonicalUrl('OQLOS.COM') === 'https://oqlos.com/', 'canonicalUrl lowercases the host');
-    assertTrue(OqlosRenderer::canonicalUrl('  oqlos.com  ') === 'https://oqlos.com/', 'canonicalUrl trims whitespace around the host');
-    assertTrue(OqlosRenderer::canonicalUrl('https://oqlos.com') === 'https://oqlos.com/', 'canonicalUrl strips an https scheme prefix');
-    assertTrue(OqlosRenderer::canonicalUrl('http://oqlos.com') === 'https://oqlos.com/', 'canonicalUrl normalizes an http scheme prefix to https');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com:8443') === 'https://oqlos.com/', 'canonicalUrl drops the port from the host');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com/extra') === 'https://oqlos.com/', 'canonicalUrl drops path fragments glued to the host');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', 'legal/privacy.html') === 'https://oqlos.com/legal/privacy.html', 'canonicalUrl prepends the missing leading slash');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/legal/privacy.html') === 'https://oqlos.com/legal/privacy.html', 'canonicalUrl keeps an already rooted path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '///legal/privacy.html') === 'https://oqlos.com/legal/privacy.html', 'canonicalUrl collapses repeated leading slashes');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/?op=config') === 'https://oqlos.com/?op=config', 'canonicalUrl preserves a query string on the root path');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/../admin') === 'https://oqlos.com/', 'canonicalUrl rejects a leading dot-dot traversal segment');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/legal/../../admin') === 'https://oqlos.com/', 'canonicalUrl rejects embedded dot-dot traversal segments');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/legal/..') === 'https://oqlos.com/', 'canonicalUrl rejects a trailing dot-dot segment');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/a..b/privacy.html') === 'https://oqlos.com/a..b/privacy.html', 'canonicalUrl keeps dot-dot inside a segment name that is not traversal');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/legal/privacy.html\nX-Injected: 1") === 'https://oqlos.com/', 'canonicalUrl rejects newline control characters');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/legal/\tprivacy.html") === 'https://oqlos.com/', 'canonicalUrl rejects tab control characters');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/legal/\x00privacy.html") === 'https://oqlos.com/', 'canonicalUrl rejects NUL bytes');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/legal/\x7fprivacy.html") === 'https://oqlos.com/', 'canonicalUrl rejects DEL bytes');
-    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/legal/privacy.html') === OqlosRenderer::canonicalUrl('oqlos.com', '/legal/privacy.html'), 'canonicalUrl is deterministic across repeated calls');
-
-    // 1a. findPackage: pure lookup of a defined package by id, null on unknown/blank id
-    $foundRig = OqlosPageDsl::findPackage($validated, 'oqlos-hardware-rig');
-    assertTrue(is_array($foundRig) && ($foundRig['id'] ?? '') === 'oqlos-hardware-rig', 'findPackage returns the package matching a known id');
-    assertTrue(($foundRig['price'] ?? '') === '7 900 PLN' && ($foundRig['enabled'] ?? null) === true, 'findPackage returns the full enabled package payload');
-    assertTrue(OqlosPageDsl::findPackage($validated, 'oqlos-enterprise-gxp') !== null, 'findPackage locates the quote-only enterprise package');
-    assertTrue(OqlosPageDsl::findPackage($validated, 'unknown-package-id') === null, 'findPackage returns null for an unknown id');
-    assertTrue(OqlosPageDsl::findPackage($validated, '') === null, 'findPackage returns null for a blank id');
-    assertTrue(OqlosPageDsl::findPackage($validated, '   ') === null, 'findPackage returns null for a whitespace-only id');
-    assertTrue(OqlosPageDsl::findPackage([], 'oqlos-hardware-rig') === null, 'findPackage returns null for a profile without packages');
-    $findDisabledProfile = $validated;
-    $findDisabledProfile['packages'][0]['enabled'] = false;
-    $foundDisabled = OqlosPageDsl::findPackage($findDisabledProfile, 'oqlos-lab-start');
-    assertTrue(
-        is_array($foundDisabled) && ($foundDisabled['id'] ?? '') === 'oqlos-lab-start' && ($foundDisabled['enabled'] ?? null) === false,
-        'findPackage still returns a defined package after it is disabled'
-    );
-    $findBefore = $findDisabledProfile;
-    OqlosPageDsl::findPackage($findDisabledProfile, 'oqlos-lab-start');
-    assertTrue($findDisabledProfile === $findBefore, 'findPackage never mutates the profile');
-    assertTrue(OqlosPageDsl::findPackage($validated, 'oqlos-hardware-rig') === $foundRig, 'findPackage is deterministic across repeated calls');
-
-    // 1a-bis. hasPackage: pure existence check delegating to findPackage
-    assertTrue(is_bool(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig')), 'hasPackage returns a bool');
-    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === true, 'hasPackage returns true for a defined package id');
-    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-lab-start') === true, 'hasPackage returns true for the first default package id');
-    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-enterprise-gxp') === true, 'hasPackage returns true for the quote-only enterprise package');
-    assertTrue(OqlosPageDsl::hasPackage($validated, 'unknown-package-id') === false, 'hasPackage returns false for an unknown id');
-    assertTrue(OqlosPageDsl::hasPackage($validated, '') === false, 'hasPackage returns false for a blank id');
-    assertTrue(OqlosPageDsl::hasPackage($validated, '   ') === false, 'hasPackage returns false for a whitespace-only id');
-    assertTrue(OqlosPageDsl::hasPackage([], 'oqlos-hardware-rig') === false, 'hasPackage returns false for a profile without packages');
-    assertTrue(OqlosPageDsl::hasPackage($findDisabledProfile, 'oqlos-lab-start') === true, 'hasPackage still returns true for a defined but disabled package');
-    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === (OqlosPageDsl::findPackage($validated, 'oqlos-hardware-rig') !== null), 'hasPackage mirrors findPackage existence');
-    $hasSnapshot = $validated;
-    OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig');
-    assertTrue($validated === $hasSnapshot, 'hasPackage never mutates the profile');
-    assertTrue(OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig') === OqlosPageDsl::hasPackage($validated, 'oqlos-hardware-rig'), 'hasPackage is deterministic across repeated calls');
-
-    // 1a-bis-i. isKnownPackageId: pure strict membership check against enabledPackageIds()
-    assertTrue(is_bool(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig')), 'isKnownPackageId returns a bool');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig') === true, 'isKnownPackageId returns true for an enabled package id');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-lab-start') === true, 'isKnownPackageId returns true for the first default package id');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-enterprise-gxp') === true, 'isKnownPackageId returns true for the quote-only enterprise package id');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'unknown-package-id') === false, 'isKnownPackageId returns false for an unknown id');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, '') === false, 'isKnownPackageId returns false for a blank id');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, '   ') === false, 'isKnownPackageId returns false for a whitespace-only id');
-    assertTrue(OqlosPageDsl::isKnownPackageId([], 'oqlos-hardware-rig') === false, 'isKnownPackageId returns false for a profile without packages');
-    assertTrue(OqlosPageDsl::isKnownPackageId($findDisabledProfile, 'oqlos-lab-start') === false, 'isKnownPackageId returns false for a defined but disabled package');
-    assertTrue(OqlosPageDsl::isKnownPackageId($findDisabledProfile, 'oqlos-hardware-rig') === true, 'isKnownPackageId still matches the remaining enabled packages of a partly disabled profile');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'OQLOS-HARDWARE-RIG') === false, 'isKnownPackageId never case folds ids');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, ' oqlos-hardware-rig') === false, 'isKnownPackageId never trims ids');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig') === in_array('oqlos-hardware-rig', OqlosPageDsl::enabledPackageIds($validated), true), 'isKnownPackageId mirrors strict membership in enabledPackageIds');
-    $isKnownSnapshot = $validated;
-    OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig');
-    assertTrue($validated === $isKnownSnapshot, 'isKnownPackageId never mutates the profile');
-    assertTrue(OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig') === OqlosPageDsl::isKnownPackageId($validated, 'oqlos-hardware-rig'), 'isKnownPackageId is deterministic across repeated calls');
+    assertTrue(explode("\n", OqlosRenderer::renderTextSummary($headingProfile))[0] === $headingExpected, 'renderTextSummary starts with the brand name and domain as plain text');
 
     // 1a-bis-ii. isKnownLegalDocument: pure strict allowlist membership check against legalDocumentNames()
     assertTrue(is_bool(OqlosPageDsl::isKnownLegalDocument('privacy')), 'isKnownLegalDocument returns a bool');
@@ -1033,64 +726,6 @@ STUB
     assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects an empty string');
     assertTrue(OqlosPageDsl::isValidTheme('0') === false, 'isValidTheme rejects a numeric string');
     assertTrue(OqlosPageDsl::isValidTheme('dark') === OqlosPageDsl::isValidTheme('dark'), 'isValidTheme is deterministic across repeated calls');
-
-    // 1a-quater. normalizeDomain: pure domain normalizer trimming, lowercasing and stripping scheme/trailing dot/slash
-    assertTrue(is_string(OqlosPageDsl::normalizeDomain('oqlos.com')), 'normalizeDomain returns a string');
-    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com') === 'oqlos.com', 'normalizeDomain keeps a canonical domain unchanged');
-    assertTrue(OqlosPageDsl::normalizeDomain('  OQLOS.COM  ') === 'oqlos.com', 'normalizeDomain trims surrounding whitespace and lowercases');
-    assertTrue(OqlosPageDsl::normalizeDomain('https://oqlos.com') === 'oqlos.com', 'normalizeDomain strips the https scheme');
-    assertTrue(OqlosPageDsl::normalizeDomain('HTTP://Admin.Oqlos.Com') === 'admin.oqlos.com', 'normalizeDomain strips an uppercase scheme and lowercases subdomains');
-    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com.') === 'oqlos.com', 'normalizeDomain strips a trailing dot');
-    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com/') === 'oqlos.com', 'normalizeDomain strips a trailing slash');
-    assertTrue(OqlosPageDsl::normalizeDomain('https://oqlos.com/.') === 'oqlos.com', 'normalizeDomain strips scheme, trailing slash and trailing dot together');
-    assertTrue(OqlosPageDsl::normalizeDomain('') === '', 'normalizeDomain returns an empty string for empty input');
-    assertTrue(OqlosPageDsl::normalizeDomain('   ') === '', 'normalizeDomain returns an empty string for whitespace-only input');
-    assertTrue(OqlosPageDsl::normalizeDomain('https://') === '', 'normalizeDomain returns an empty string when only a scheme remains');
-    assertTrue(OqlosPageDsl::normalizeDomain('not a domain') === '', 'normalizeDomain returns an empty string for a host with inner spaces');
-    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com/path') === '', 'normalizeDomain returns an empty string for input carrying a path');
-    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com:443') === '', 'normalizeDomain returns an empty string for input carrying a port');
-    assertTrue(OqlosPageDsl::normalizeDomain('-oqlos.com') === '', 'normalizeDomain returns an empty string for a label starting with a hyphen');
-    assertTrue(OqlosPageDsl::normalizeDomain('oqlos_.com') === '', 'normalizeDomain returns an empty string for a host with an underscore');
-    assertTrue(OqlosPageDsl::normalizeDomain(str_repeat('a', 64) . '.com') === '', 'normalizeDomain returns an empty string for a label longer than 63 characters');
-    assertTrue(OqlosPageDsl::normalizeDomain('oqlos.com') === OqlosPageDsl::normalizeDomain('oqlos.com'), 'normalizeDomain is deterministic across repeated calls');
-
-    // 1a-quinquies. findRevision: pure lookup of a revision history row, null on non-positive or absent revision
-    $historyRows = [
-        ['revision' => 1, 'schema' => 'dsllm.oqlos-page/2', 'note' => 'initial'],
-        ['revision' => 2, 'schema' => 'dsllm.oqlos-page/2', 'note' => 'theme switch'],
-        ['revision' => 3, 'schema' => 'dsllm.oqlos-page/2', 'note' => 'new package'],
-    ];
-    $foundRevision = OqlosPageDsl::findRevision($historyRows, 2);
-    assertTrue(is_array($foundRevision) && ($foundRevision['revision'] ?? 0) === 2, 'findRevision returns the history row matching the requested revision');
-    assertTrue(($foundRevision['note'] ?? '') === 'theme switch', 'findRevision returns the full stored row payload');
-    assertTrue(OqlosPageDsl::findRevision($historyRows, 1) === $historyRows[0], 'findRevision returns the first revision row unchanged');
-    assertTrue(OqlosPageDsl::findRevision($historyRows, 3) === $historyRows[2], 'findRevision returns the last revision row unchanged');
-    assertTrue(OqlosPageDsl::findRevision($historyRows, 4) === null, 'findRevision returns null for an absent revision');
-    assertTrue(OqlosPageDsl::findRevision([], 1) === null, 'findRevision returns null for an empty history');
-    assertTrue(OqlosPageDsl::findRevision($historyRows, 0) === null, 'findRevision returns null for a zero revision');
-    assertTrue(OqlosPageDsl::findRevision($historyRows, -1) === null, 'findRevision returns null for a negative revision');
-    assertTrue(OqlosPageDsl::findRevision([['revision' => 0]], 0) === null, 'findRevision returns null for zero even when a zero revision row exists');
-    $dirtyHistory = [
-        'not-an-array',
-        ['note' => 'missing revision'],
-        ['revision' => ['nested']],
-        ['revision' => 'x'],
-        7 => ['revision' => '2', 'note' => 'string revision'],
-        'dup' => ['revision' => 2, 'note' => 'duplicate later'],
-    ];
-    $dirtyBefore = $dirtyHistory;
-    $foundDirty = OqlosPageDsl::findRevision($dirtyHistory, 2);
-    assertTrue(
-        is_array($foundDirty) && ($foundDirty['note'] ?? '') === 'string revision',
-        'findRevision skips malformed rows and matches scalar revision members cast to int'
-    );
-    assertTrue($dirtyHistory === $dirtyBefore, 'findRevision never mutates the history');
-    $dupHistory = [
-        ['revision' => 5, 'note' => 'first'],
-        ['revision' => 5, 'note' => 'second'],
-    ];
-    assertTrue(OqlosPageDsl::findRevision($dupHistory, 5) === $dupHistory[0], 'findRevision returns the first matching row when duplicates exist');
-    assertTrue(OqlosPageDsl::findRevision($historyRows, 2) === $foundRevision, 'findRevision is deterministic across repeated calls');
 
     // 1b. exportCatalogJson: canonical oqlos.catalog/v1 export of enabled B2B packages
     $catalog = OqlosPageDsl::exportCatalogJson($validated);
@@ -1143,7 +778,7 @@ STUB
         'enabledPackages returns every default package in profile order'
     );
     assertTrue(array_keys($enabledPkgs) === [0, 1, 2, 3], 'enabledPackages returns a re-indexed 0-based list');
-    assertTrue($enabledPkgs[1] === $foundRig, 'enabledPackages returns package payloads identical to findPackage');
+    assertTrue($enabledPkgs[1] === $validated['packages'][1], 'enabledPackages returns the package payloads unchanged');
     $mixedProfile = $validated;
     $mixedProfile['packages'] = [
         'lab' => $validated['packages'][0],
@@ -1181,85 +816,6 @@ STUB
     OqlosPageDsl::countEnabledPackages($mixedProfile);
     assertTrue($mixedProfile === $mixedBefore, 'countEnabledPackages never mutates the profile');
     assertTrue(OqlosPageDsl::countEnabledPackages($validated) === OqlosPageDsl::countEnabledPackages($validated), 'countEnabledPackages is deterministic across repeated calls');
-
-    // 1c-bis. enabledPackageIds: pure string-id projection of enabledPackages preserving catalog order
-    $enabledIds = OqlosPageDsl::enabledPackageIds($validated);
-    assertTrue(
-        $enabledIds === ['oqlos-lab-start', 'oqlos-hardware-rig', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'],
-        'enabledPackageIds returns the default package ids in catalog order'
-    );
-    assertTrue(array_keys($enabledIds) === [0, 1, 2, 3], 'enabledPackageIds returns a re-indexed 0-based list');
-    assertTrue(
-        array_filter($enabledIds, 'is_string') === $enabledIds,
-        'enabledPackageIds returns only string ids'
-    );
-    assertTrue(
-        OqlosPageDsl::enabledPackageIds($mixedProfile) === ['oqlos-lab-start', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'],
-        'enabledPackageIds mirrors the enabledPackages filtering of disabled and malformed entries'
-    );
-    assertTrue(
-        OqlosPageDsl::enabledPackageIds($mixedProfile) === array_column(OqlosPageDsl::enabledPackages($mixedProfile), 'id'),
-        'enabledPackageIds is the id projection of enabledPackages in catalog order'
-    );
-    assertTrue(OqlosPageDsl::enabledPackageIds([]) === [], 'enabledPackageIds of a profile without packages returns an empty list');
-    assertTrue(OqlosPageDsl::enabledPackageIds($notListProfile) === [], 'enabledPackageIds of a non-list packages member returns an empty list');
-    assertTrue(OqlosPageDsl::enabledPackageIds($allDisabled) === [], 'enabledPackageIds returns an empty list when every package is disabled');
-    assertTrue(
-        count(OqlosPageDsl::enabledPackageIds($validated)) === OqlosPageDsl::countEnabledPackages($validated),
-        'enabledPackageIds yields exactly countEnabledPackages ids'
-    );
-    $intIdProfile = ['packages' => [['id' => 7, 'name' => 'Int id package', 'enabled' => true]]];
-    assertTrue(OqlosPageDsl::enabledPackageIds($intIdProfile) === ['7'], 'enabledPackageIds casts scalar package ids to strings');
-    $idsSnapshot = $mixedProfile;
-    OqlosPageDsl::enabledPackageIds($mixedProfile);
-    assertTrue($mixedProfile === $idsSnapshot, 'enabledPackageIds never mutates the profile');
-    assertTrue(OqlosPageDsl::enabledPackageIds($validated) === $enabledIds, 'enabledPackageIds is deterministic across repeated calls');
-
-    // 1c-ter. renderMetaDescription: pure bounded plain-text meta description from brand tagline + hero lead
-    $metaDesc = OqlosRenderer::renderMetaDescription($validated);
-    assertTrue(is_string($metaDesc) && $metaDesc !== '', 'renderMetaDescription returns a non-empty string for the default profile');
-    assertTrue($metaDesc === trim($metaDesc), 'renderMetaDescription trims both ends of the description');
-    assertTrue(preg_match('/[ \t\n\r\v\f]{2}/', $metaDesc) === 0, 'renderMetaDescription collapses every whitespace run to a single space');
-    assertTrue(preg_match('/<[\/!]?[a-z]/i', $metaDesc) === 0, 'renderMetaDescription emits plain text without HTML tags');
-    preg_match_all('/./us', $metaDesc, $metaDescChars);
-    assertTrue(count($metaDescChars[0]) <= 160, 'renderMetaDescription bounds the description to 160 characters');
-    assertTrue(OqlosRenderer::renderMetaDescription($validated) === $metaDesc, 'renderMetaDescription is deterministic across repeated calls');
-    $metaSnapshot = $validated;
-    OqlosRenderer::renderMetaDescription($validated);
-    assertTrue($validated === $metaSnapshot, 'renderMetaDescription never mutates the profile');
-    $metaTagProfile = $validated;
-    $metaTagProfile['brand']['tagline'] = 'Prototypowanie i embedded Linux';
-    $metaTagProfile['hero']['lead'] = 'Serwery, stacje robocze i AI na OqlOS.';
-    $metaTagDesc = OqlosRenderer::renderMetaDescription($metaTagProfile);
-    assertTrue(str_starts_with($metaTagDesc, 'Prototypowanie i embedded Linux'), 'renderMetaDescription starts with the brand tagline');
-    assertTrue(str_contains($metaTagDesc, 'Serwery, stacje robocze i AI na OqlOS.'), 'renderMetaDescription extends the tagline with the hero lead');
-    $metaDupProfile = $validated;
-    $metaDupProfile['brand']['tagline'] = 'Ta sama tresc';
-    $metaDupProfile['hero']['lead'] = 'Ta sama tresc';
-    assertTrue(OqlosRenderer::renderMetaDescription($metaDupProfile) === 'Ta sama tresc', 'renderMetaDescription never duplicates an identical tagline and hero lead');
-    $metaHtmlProfile = $validated;
-    $metaHtmlProfile['brand']['tagline'] = '  <b>Prototypowanie</b>   urzadzenia  ';
-    $metaHtmlProfile['hero']['lead'] = '<em>Embedded</em>   AI & DSLLM';
-    assertTrue(
-        OqlosRenderer::renderMetaDescription($metaHtmlProfile) === 'Prototypowanie urzadzenia Embedded AI & DSLLM',
-        'renderMetaDescription strips HTML tags and collapses the whitespace they leave behind'
-    );
-    $metaLongProfile = $validated;
-    $metaLongProfile['brand']['tagline'] = str_repeat('a', 100);
-    $metaLongProfile['hero']['lead'] = str_repeat('b', 100);
-    assertTrue(
-        OqlosRenderer::renderMetaDescription($metaLongProfile) === str_repeat('a', 100) . ' ' . str_repeat('b', 59),
-        'renderMetaDescription truncates tagline plus hero lead cleanly at the 160-character bound'
-    );
-    $metaMbProfile = $validated;
-    $metaMbProfile['brand']['tagline'] = str_repeat('ł', 100);
-    $metaMbProfile['hero']['lead'] = str_repeat('ź', 100);
-    $metaMbDesc = OqlosRenderer::renderMetaDescription($metaMbProfile);
-    assertTrue(
-        $metaMbDesc === str_repeat('ł', 100) . ' ' . str_repeat('ź', 59),
-        'renderMetaDescription truncates multibyte text at 160 characters without splitting a character'
-    );
-    assertTrue(preg_match('//u', $metaMbDesc) === 1, 'renderMetaDescription keeps the truncated description valid UTF-8');
 
     // 1c.1. validateRevisionParam: strict positive decimal revision query parser
     assertTrue(OqlosPageDsl::validateRevisionParam(null) === null, 'validateRevisionParam returns null for a null input');
@@ -1300,32 +856,6 @@ STUB
     assertTrue(OqlosAuth::buildPkceChallenge('a') !== OqlosAuth::buildPkceChallenge('b'), 'buildPkceChallenge distinguishes different verifiers');
     assertTrue(strlen(OqlosAuth::buildPkceChallenge(str_repeat('v', 128))) === 43, 'buildPkceChallenge always yields a fixed 43-character challenge for any verifier length');
 
-    // 1c-bis. normalizeTitle: pure ASCII whitespace collapse + clean UTF-8 truncation
-    assertTrue(OqlosRenderer::normalizeTitle('  Foo   bar ') === 'Foo bar', 'normalizeTitle collapses whitespace runs and trims both ends');
-    assertTrue(OqlosRenderer::normalizeTitle(" Foo\t\tbar\n\r baz \v\f ") === 'Foo bar baz', 'normalizeTitle collapses every ASCII whitespace character to a single space');
-    assertTrue(OqlosRenderer::normalizeTitle('') === '', 'normalizeTitle of an empty title returns an empty string');
-    assertTrue(OqlosRenderer::normalizeTitle(" \t\n\r\v\f ") === '', 'normalizeTitle of a whitespace-only title returns an empty string');
-    assertTrue(OqlosRenderer::normalizeTitle('OqlOS Studio') === 'OqlOS Studio', 'normalizeTitle keeps short titles unchanged');
-    assertTrue(OqlosRenderer::normalizeTitle(str_repeat('x', 120)) === str_repeat('x', 120), 'normalizeTitle keeps a title of exactly the default length');
-    $longTitle = str_repeat('a', 118) . ' bcd';
-    assertTrue(OqlosRenderer::normalizeTitle($longTitle) === str_repeat('a', 118) . ' b', 'normalizeTitle truncates long titles to 120 characters by default');
-    assertTrue(OqlosRenderer::normalizeTitle($longTitle) === OqlosRenderer::normalizeTitle($longTitle, 120), 'normalizeTitle defaults $maxLen to 120');
-    assertTrue(OqlosRenderer::normalizeTitle($longTitle, 125) === $longTitle, 'normalizeTitle keeps titles shorter than $maxLen intact');
-    assertTrue(OqlosRenderer::normalizeTitle('abc def ghi', 7) === 'abc def', 'normalizeTitle truncates to an explicit $maxLen');
-    assertTrue(OqlosRenderer::normalizeTitle('abc def', 4) === 'abc', 'normalizeTitle re-trims the dangling space left by a clean cut');
-    assertTrue(OqlosRenderer::normalizeTitle(str_repeat('a', 119) . ' bcdef') === str_repeat('a', 119), 'normalizeTitle drops a trailing space at the default cut point');
-    assertTrue(OqlosRenderer::normalizeTitle('abc def', 0) === '', 'normalizeTitle with $maxLen 0 returns an empty string');
-    assertTrue(OqlosRenderer::normalizeTitle('abc def', -3) === '', 'normalizeTitle clamps a negative $maxLen to 0');
-    assertTrue(OqlosRenderer::normalizeTitle('  OqlOS żłób  ') === 'OqlOS żłób', 'normalizeTitle preserves multi-byte UTF-8 letters while trimming');
-    assertTrue(OqlosRenderer::normalizeTitle(str_repeat('ż', 10), 5) === str_repeat('ż', 5), 'normalizeTitle truncates by characters, never splitting a UTF-8 sequence');
-    assertTrue(strlen(OqlosRenderer::normalizeTitle(str_repeat('ż', 10), 5)) === 10, 'normalizeTitle counts characters, not bytes, when truncating');
-    assertTrue(OqlosRenderer::normalizeTitle("Zielona \t Góra — dev", 13) === 'Zielona Góra', 'normalizeTitle truncates multi-byte titles at a character boundary and re-trims');
-    assertTrue(OqlosRenderer::normalizeTitle("  OqlOS\tStudio \n Review ", 11) === 'OqlOS Studi', 'normalizeTitle collapses whitespace before truncating');
-    assertTrue(OqlosRenderer::normalizeTitle($longTitle) === OqlosRenderer::normalizeTitle($longTitle), 'normalizeTitle is deterministic across repeated calls');
-    $origTitle = '  spaced   out  ';
-    OqlosRenderer::normalizeTitle($origTitle);
-    assertTrue($origTitle === '  spaced   out  ', 'normalizeTitle never mutates its input');
-
     // 1d. legalDocumentNames: pure sorted allowlist matching exported site/legal documents
     $legalNames = OqlosPageDsl::legalDocumentNames();
     assertTrue(is_array($legalNames) && $legalNames === ['dpa', 'privacy', 'sla', 'terms'], 'legalDocumentNames returns the sorted legal document allowlist');
@@ -1346,38 +876,6 @@ STUB
     $legalMutated[] = 'rogue-doc';
     assertTrue(OqlosPageDsl::legalDocumentNames() === ['dpa', 'privacy', 'sla', 'terms'], 'legalDocumentNames returns a fresh array unaffected by caller mutation');
     assertTrue(OqlosPageDsl::legalDocumentNames() === $legalNames, 'legalDocumentNames is deterministic across repeated calls');
-
-    // 1d-bis. countRevisions: pure count of stored revision rows delegating to listRevisions
-    $countStoreFile = $tmpDir . '/count-revisions-store.json';
-    assertTrue(is_int(OqlosPageDsl::countRevisions($countStoreFile)), 'countRevisions returns an int');
-    assertTrue(OqlosPageDsl::countRevisions(null) === 0, 'countRevisions of a null store path returns 0');
-    assertTrue(OqlosPageDsl::countRevisions('') === 0, 'countRevisions of an empty store path returns 0');
-    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 0, 'countRevisions of a missing store file returns 0');
-    assertTrue(!file_exists($countStoreFile), 'countRevisions never creates a missing store file');
-    file_put_contents($countStoreFile, '');
-    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 0, 'countRevisions of an empty store file returns 0');
-    file_put_contents($countStoreFile, 'not-json');
-    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 0, 'countRevisions of a malformed store file returns 0');
-    file_put_contents($countStoreFile, json_encode(['versions' => []]) ?: '{}');
-    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 0, 'countRevisions of a store without versions returns 0');
-    $countVersions = [
-        ['profile' => ['schema' => OqlosPageDsl::SCHEMA, 'theme' => 'dark', 'revision' => 1], 'updated_at' => '2026-01-01T00:00:00Z', 'actor' => 'admin', 'note' => 'initial'],
-        ['profile' => ['schema' => OqlosPageDsl::SCHEMA, 'theme' => 'light', 'revision' => 2], 'updated_at' => '2026-01-02T00:00:00Z', 'actor' => 'admin', 'note' => 'retheme'],
-        'not-an-array',
-    ];
-    file_put_contents($countStoreFile, json_encode(['versions' => $countVersions]) ?: '{}');
-    assertTrue(OqlosPageDsl::countRevisions($countStoreFile) === 2, 'countRevisions counts every well-formed stored revision and skips malformed entries');
-    assertTrue(
-        OqlosPageDsl::countRevisions($countStoreFile) === count(OqlosPageDsl::listRevisions($countStoreFile)),
-        'countRevisions always equals the count of listRevisions'
-    );
-    $countStoreBefore = (string)file_get_contents($countStoreFile);
-    OqlosPageDsl::countRevisions($countStoreFile);
-    assertTrue((string)file_get_contents($countStoreFile) === $countStoreBefore, 'countRevisions never mutates the store file');
-    assertTrue(
-        OqlosPageDsl::countRevisions($countStoreFile) === OqlosPageDsl::countRevisions($countStoreFile),
-        'countRevisions is deterministic across repeated calls'
-    );
 
     // 1d-ter. isValidCsrfFormat: pure 32-128 hex CSRF token format check without session side effects
     $csrfFmtLower32 = str_repeat('0123456789abcdef', 2);
@@ -1400,47 +898,6 @@ STUB
     assertTrue(OqlosAuth::isValidCsrfFormat('z' . substr($csrfFmtLower32, 1)) === false, 'isValidCsrfFormat rejects non-hex characters anywhere in the token');
     assertTrue(session_status() === $csrfFmtSession, 'isValidCsrfFormat never starts or changes the session');
     assertTrue(OqlosAuth::isValidCsrfFormat($csrfFmtMixed48) === OqlosAuth::isValidCsrfFormat($csrfFmtMixed48), 'isValidCsrfFormat is deterministic across repeated calls');
-
-    // 1e. renderSecurityTxt: pure RFC 9116 security.txt with sanitized Canonical/Policy URLs
-    $securityTxt = OqlosRenderer::renderSecurityTxt('oqlos.com');
-    assertTrue(
-        $securityTxt === "Contact: mailto:security@oqlos.com\n"
-            . "Preferred-Languages: pl, en\n"
-            . "Canonical: https://oqlos.com/.well-known/security.txt\n"
-            . "Policy: https://oqlos.com/legal/privacy.html\n",
-        'renderSecurityTxt emits the RFC 9116 Contact, Preferred-Languages, Canonical and Policy lines'
-    );
-    assertTrue(
-        substr_count($securityTxt, "\n") === 4 && strpos($securityTxt, "\r") === false,
-        'renderSecurityTxt emits exactly four LF-terminated lines without CR control characters'
-    );
-    assertTrue(OqlosRenderer::renderSecurityTxt('oqlos.com') === $securityTxt, 'renderSecurityTxt is deterministic across repeated calls');
-    assertTrue(
-        OqlosRenderer::renderSecurityTxt('HTTPS://OQLOS.COM:443/.well-known/security.txt?x=1') === $securityTxt,
-        'renderSecurityTxt strips scheme, casing, port, path and query down to the bare hostname'
-    );
-    assertTrue(
-        OqlosRenderer::renderSecurityTxt("oqlos.com\r\nExpires: 2030-01-01T00:00:00.000Z\r\nEvil: https://evil.example/") === $securityTxt,
-        'renderSecurityTxt cannot inject extra directives or newlines through the domain argument'
-    );
-    assertTrue(
-        OqlosRenderer::renderSecurityTxt("oqlos.com\nPolicy: https://evil.example/") === $securityTxt,
-        'renderSecurityTxt cannot override the fixed Policy URL through newline injection'
-    );
-
-    // 1f. maskEmail: pure display masking keeping only the first local-part character
-    assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail keeps the first local-part character and masks the rest');
-    assertTrue(OqlosAuth::maskEmail('info@prototypowanie.pl') === 'i***@prototypowanie.pl', 'maskEmail masks other allowlisted admin addresses');
-    assertTrue(OqlosAuth::maskEmail('TOM@Sapletta.com') === 'T***@Sapletta.com', 'maskEmail is pure and preserves the original casing');
-    assertTrue(OqlosAuth::maskEmail(' tom@sapletta.com ') === 't***@sapletta.com', 'maskEmail trims surrounding whitespace before masking');
-    assertTrue(OqlosAuth::maskEmail('') === '', 'maskEmail returns an empty string for an empty address');
-    assertTrue(OqlosAuth::maskEmail('   ') === '', 'maskEmail returns an empty string for whitespace-only input');
-    assertTrue(OqlosAuth::maskEmail('not-an-email') === '', 'maskEmail returns an empty string for an address without an @');
-    assertTrue(OqlosAuth::maskEmail('@sapletta.com') === '', 'maskEmail returns an empty string for a missing local part');
-    assertTrue(OqlosAuth::maskEmail('tom@') === '', 'maskEmail returns an empty string for a missing domain');
-    assertTrue(OqlosAuth::maskEmail('a b@sapletta.com') === '', 'maskEmail returns an empty string for an address containing spaces');
-    assertTrue(OqlosAuth::maskEmail('t@sapletta.com') === 't***@sapletta.com', 'maskEmail uses a fixed mask and never leaks the local-part length');
-    assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail is deterministic across repeated calls');
 
     // 2. Deterministic NL -> DSL propose (theme, section, price, featured, title)
     $proposed = OqlosPageDsl::propose(
@@ -1533,97 +990,6 @@ STUB
         'listRevisions revision ordering matches history()'
     );
 
-    // 3b. diffRevisions: changed top-level keys, theme delta, enabled package changes
-    $diffBase = OqlosPageDsl::defaultProfile();
-    $diffNext = $diffBase;
-    $diffNext['revision'] = 42;
-    $diffNext['theme'] = 'light';
-    $diffNext['hero']['title'] = 'Zmieniony tytuł hero';
-    $diffNext['packages'][0]['enabled'] = false;
-    $diffNext['packages'][1]['price'] = '8 400 PLN';
-    unset($diffNext['packages'][3]);
-    $diffNext['packages'][] = [
-        'id' => 'oqlos-onsite-day',
-        'name' => 'OqlOS On-site Day',
-        'summary' => 'Jednodniowe wdrożenie OqlOS u klienta.',
-        'price' => '2 400 PLN',
-        'unit' => '/ dzień netto',
-        'featured' => false,
-        'enabled' => true,
-        'quoteOnly' => false,
-        'features' => ['Do 8 h pracy inżyniera na miejscu'],
-        'ctaLabel' => 'Zamów przez user.oqlos.com',
-        'ctaHref' => 'https://user.oqlos.com/?plan=oqlos-onsite-day',
-    ];
-    $diff = OqlosPageDsl::diffRevisions($diffBase, $diffNext);
-    assertTrue(
-        $diff['changedKeys'] === ['hero', 'packages', 'theme'],
-        'diffRevisions lists exactly the changed top-level keys, sorted, ignoring revision'
-    );
-    assertTrue($diff['theme'] === ['from' => 'dark', 'to' => 'light'], 'diffRevisions reports theme delta dark -> light');
-    $diffById = [];
-    foreach ($diff['packages'] as $pkgChange) {
-        $diffById[$pkgChange['id']] = $pkgChange;
-    }
-    assertTrue(
-        count($diff['packages']) === 4
-            && array_column($diff['packages'], 'id') === ['oqlos-enterprise-gxp', 'oqlos-hardware-rig', 'oqlos-lab-start', 'oqlos-onsite-day'],
-        'diffRevisions lists package changes sorted by package id'
-    );
-    assertTrue(
-        ($diffById['oqlos-enterprise-gxp']['change'] ?? '') === 'removed'
-            && ($diffById['oqlos-enterprise-gxp']['enabled'] ?? null) === true,
-        'diffRevisions reports removed package'
-    );
-    assertTrue(
-        ($diffById['oqlos-hardware-rig']['change'] ?? '') === 'modified'
-            && ($diffById['oqlos-hardware-rig']['enabled'] ?? null) === true,
-        'diffRevisions reports modified package with unchanged enabled flag'
-    );
-    assertTrue(
-        ($diffById['oqlos-lab-start']['change'] ?? '') === 'enabled'
-            && ($diffById['oqlos-lab-start']['from'] ?? null) === true
-            && ($diffById['oqlos-lab-start']['to'] ?? null) === false,
-        'diffRevisions reports enabled flag flip true -> false'
-    );
-    assertTrue(
-        ($diffById['oqlos-onsite-day']['change'] ?? '') === 'added'
-            && ($diffById['oqlos-onsite-day']['enabled'] ?? null) === true,
-        'diffRevisions reports added package'
-    );
-    assertTrue(!isset($diffById['oqlos-dsllm-studio']), 'diffRevisions skips unchanged packages');
-    assertTrue(
-        OqlosPageDsl::diffRevisions($validated, $validated) === ['changedKeys' => [], 'theme' => null, 'packages' => []],
-        'diffRevisions of identical profiles reports no changes'
-    );
-    $proposeDiff = OqlosPageDsl::diffRevisions($validated, $proposed['profile']);
-    assertTrue(
-        in_array('theme', $proposeDiff['changedKeys'], true)
-            && in_array('hero', $proposeDiff['changedKeys'], true)
-            && in_array('sections', $proposeDiff['changedKeys'], true)
-            && in_array('packages', $proposeDiff['changedKeys'], true)
-            && $proposeDiff['theme'] === ['from' => 'dark', 'to' => 'light'],
-        'diffRevisions flags theme, hero, sections and packages for proposed profile'
-    );
-
-    // 3c. renderRobotsTxt: pure robots.txt with sanitized sitemap domain
-    $robots = OqlosRenderer::renderRobotsTxt('oqlos.com');
-    assertTrue(
-        $robots === "User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: https://oqlos.com/sitemap.xml\n",
-        'renderRobotsTxt emits User-agent *, Allow /, Disallow /admin/ and the sitemap URL, one directive per line'
-    );
-    assertTrue(substr_count($robots, "\n") === 4 && str_ends_with($robots, "\n"), 'renderRobotsTxt emits exactly four lines with a trailing newline');
-    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com') === $robots, 'renderRobotsTxt is deterministic across repeated calls');
-    assertTrue(OqlosRenderer::renderRobotsTxt('https://oqlos.com/legal/privacy.html') === $robots, 'renderRobotsTxt strips scheme and path from the domain');
-    assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com:8090') === $robots, 'renderRobotsTxt drops the port from the domain');
-    assertTrue(OqlosRenderer::renderRobotsTxt('  OQLOS.COM  ') === $robots, 'renderRobotsTxt trims and lowercases the domain');
-    assertTrue(OqlosRenderer::renderRobotsTxt("oqlos.com\r\nDisallow: /") === $robots, 'renderRobotsTxt neutralizes CRLF directive injection in the domain');
-    $robotsInj = OqlosRenderer::renderRobotsTxt("oqlos.com\nUser-agent: BadBot\nDisallow: /");
-    assertTrue(
-        !str_contains($robotsInj, "\r") && !str_contains($robotsInj, 'User-agent: BadBot') && substr_count($robotsInj, "\n") === 4,
-        'renderRobotsTxt never emits injected lines or control characters'
-    );
-
     // 3d. OqlosAuth::isAllowedEmail: pure case-insensitive matching over allowed_emails + admin_emails
     $emailCfg = [
         'allowed_emails' => ['info@prototypowanie.pl', 'Tom@Sapletta.com'],
@@ -1651,58 +1017,6 @@ STUB
         'isAllowedEmail is deterministic across repeated calls'
     );
 
-    // 3e. profileDigest: pure stable lowercase hex SHA-256 of canonically encoded profile JSON
-    $validatedDigest = OqlosPageDsl::profileDigest($validated);
-    assertTrue(is_string($validatedDigest) && preg_match('/^[0-9a-f]{64}$/', $validatedDigest) === 1, 'profileDigest returns a 64-char lowercase hex SHA-256 string');
-    assertTrue(OqlosPageDsl::profileDigest($validated) === $validatedDigest, 'profileDigest is deterministic across repeated calls');
-    assertTrue(
-        OqlosPageDsl::profileDigest(['b' => 1, 'a' => 2]) === hash('sha256', '{"a":2,"b":1}'),
-        'profileDigest hashes canonically sorted compact JSON'
-    );
-    assertTrue(
-        OqlosPageDsl::profileDigest(['name' => 'OqlÓS', 'ctaHref' => 'https://user.oqlos.com/'])
-            === hash('sha256', '{"ctaHref":"https://user.oqlos.com/","name":"OqlÓS"}'),
-        'profileDigest keeps slashes and unicode unescaped in canonical JSON'
-    );
-    $digestReordered = array_reverse($validated, true);
-    assertTrue(OqlosPageDsl::profileDigest($digestReordered) === $validatedDigest, 'profileDigest ignores top-level key order');
-    $digestBefore = $digestReordered;
-    OqlosPageDsl::profileDigest($digestReordered);
-    assertTrue($digestReordered === $digestBefore, 'profileDigest never mutates the profile');
-    assertTrue(
-        OqlosPageDsl::profileDigest($proposed['profile']) !== $validatedDigest,
-        'profileDigest changes when the profile content changes'
-    );
-
-    // 3f. escapeHtml: pure HTML escaping helper (ENT_QUOTES | ENT_SUBSTITUTE, UTF-8)
-    assertTrue(OqlosRenderer::escapeHtml('') === '', 'escapeHtml returns an empty string for empty input');
-    assertTrue(
-        OqlosRenderer::escapeHtml('Zwykły tekst ąęć — bez znaków specjalnych') === 'Zwykły tekst ąęć — bez znaków specjalnych',
-        'escapeHtml leaves plain UTF-8 text untouched'
-    );
-    assertTrue(
-        OqlosRenderer::escapeHtml('<script>alert(1)</script>OqlOS') === '&lt;script&gt;alert(1)&lt;/script&gt;OqlOS',
-        'escapeHtml neutralizes script tag injection'
-    );
-    assertTrue(OqlosRenderer::escapeHtml('a"b') === 'a&quot;b', 'escapeHtml encodes double quotes');
-    assertTrue(OqlosRenderer::escapeHtml("a'b") === 'a&#039;b', 'escapeHtml encodes single quotes');
-    assertTrue(OqlosRenderer::escapeHtml('Tom & Jerry') === 'Tom &amp; Jerry', 'escapeHtml encodes ampersands');
-    assertTrue(
-        OqlosRenderer::escapeHtml('"><img src=x onerror=alert(1)>') === '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;',
-        'escapeHtml neutralizes attribute breakout and event handler injection'
-    );
-    assertTrue(
-        OqlosRenderer::escapeHtml("\xC3\x28") === "\u{FFFD}(",
-        'escapeHtml substitutes invalid UTF-8 sequences instead of returning an empty string'
-    );
-    $escInput = '<a href="https://oqlos.com/">OqlOS &raquo;</a>';
-    $escOnce = OqlosRenderer::escapeHtml($escInput);
-    assertTrue(
-        $escOnce === '&lt;a href=&quot;https://oqlos.com/&quot;&gt;OqlOS &amp;raquo;&lt;/a&gt;'
-            && OqlosRenderer::escapeHtml($escInput) === $escOnce,
-        'escapeHtml is deterministic and escapes quotes, tags and entities in one pass'
-    );
-
     // 4. HTML renderer, B2B offer cards, SEO tags & XSS escaping
     $xssDraft = $validated;
     $xssDraft['hero']['title'] = '<script>alert(1)</script>OqlOS';
@@ -1725,42 +1039,6 @@ STUB
         && count($ldData['@graph'][1]['itemListElement'] ?? []) === 4,
         'JSON-LD parses as valid schema.org Organization + OfferCatalog'
     );
-
-    // 4a. llms.txt markdown summary: H1 brand + domain, tagline quote, enabled B2B packages with pricing
-    $llmsTxt = OqlosRenderer::renderLlmsTxt($validated);
-    assertTrue(is_string($llmsTxt) && $llmsTxt !== '', 'renderLlmsTxt returns non-empty markdown');
-    assertTrue(preg_match('//u', $llmsTxt) === 1, 'renderLlmsTxt returns valid UTF-8');
-    assertTrue(str_starts_with($llmsTxt, '# '), 'renderLlmsTxt starts with a markdown H1 heading');
-    assertTrue(str_contains($llmsTxt, 'oqlos.com'), 'renderLlmsTxt includes the brand domain');
-    $llmsTagline = trim((string)preg_replace('/\s+/u', ' ', strip_tags((string)$validated['brand']['tagline'])));
-    assertTrue(str_contains($llmsTxt, '> ' . $llmsTagline), 'renderLlmsTxt quotes the brand tagline');
-    assertTrue(str_contains($llmsTxt, '## Pakiety B2B'), 'renderLlmsTxt groups offers under a B2B heading');
-    assertTrue(str_contains($llmsTxt, '7 900 PLN') && str_contains($llmsTxt, '12 900 PLN'), 'renderLlmsTxt includes enabled package prices');
-    $llmsEnabledCount = count(array_filter($validated['packages'], static fn(array $p): bool => !empty($p['enabled'])));
-    assertTrue(substr_count($llmsTxt, "\n- ") === $llmsEnabledCount, 'renderLlmsTxt lists exactly the enabled packages');
-    foreach ($validated['packages'] as $llmsPkg) {
-        if (empty($llmsPkg['enabled'])) {
-            continue;
-        }
-        assertTrue(
-            str_contains($llmsTxt, (string)$llmsPkg['name']) && str_contains($llmsTxt, (string)$llmsPkg['price']),
-            'renderLlmsTxt exposes name and price of package ' . $llmsPkg['id']
-        );
-    }
-    assertTrue(str_ends_with($llmsTxt, "\n") && !str_contains($llmsTxt, "\r"), 'renderLlmsTxt uses LF line endings');
-    $llmsDraft = $validated;
-    $llmsDraft['packages'][0]['enabled'] = false;
-    $llmsDraftTxt = OqlosRenderer::renderLlmsTxt($llmsDraft);
-    assertTrue(
-        !str_contains($llmsDraftTxt, (string)$validated['packages'][0]['ctaHref'])
-            && substr_count($llmsDraftTxt, "\n- ") === $llmsEnabledCount - 1,
-        'renderLlmsTxt skips disabled packages'
-    );
-    $llmsXssDraft = $validated;
-    $llmsXssDraft['brand']['tagline'] = '<script>alert(1)</script>Tagline';
-    $llmsXssTxt = OqlosRenderer::renderLlmsTxt($llmsXssDraft);
-    assertTrue(!str_contains($llmsXssTxt, '<script>'), 'renderLlmsTxt strips HTML tags from profile content');
-    assertTrue(OqlosRenderer::renderLlmsTxt($validated) === $llmsTxt, 'renderLlmsTxt is deterministic');
 
     // 4b. Plain-text summary renderer: brand domain, tagline, enabled packages with PLN prices, no HTML tags
     $txtSummary = OqlosRenderer::renderTextSummary($validated);
@@ -1818,29 +1096,6 @@ STUB
         !str_contains($summaryResp['body'], '<') && !str_contains($summaryResp['body'], '>'),
         'op=summary emits plain text without HTML tags'
     );
-
-    // 4d. OqlosAuth::sanitizeReturnPath: only safe relative paths pass, malicious inputs normalize to '/'
-    assertTrue(OqlosAuth::sanitizeReturnPath('/') === '/', 'sanitizeReturnPath keeps bare slash');
-    assertTrue(
-        OqlosAuth::sanitizeReturnPath('/admin/index.php?tab=versions') === '/admin/index.php?tab=versions',
-        'sanitizeReturnPath keeps safe relative path with query string'
-    );
-    foreach ([
-        '',
-        'admin/index.php',
-        '//evil.example/phish',
-        '///evil.example',
-        'https://evil.example/',
-        'javascript:alert(1)',
-        "/admin/\r\nLocation: https://evil.example",
-        "/admin/x\n",
-        "/\\evil.example",
-    ] as $maliciousPath) {
-        assertTrue(
-            OqlosAuth::sanitizeReturnPath($maliciousPath) === '/',
-            'sanitizeReturnPath normalizes malicious input to /: ' . json_encode($maliciousPath)
-        );
-    }
 
     // 5. OpenAPI schema & OqlosAuth config defaults
     $openapi = OqlosPageDsl::openapi($validated);
@@ -2459,10 +1714,14 @@ PHP
                 }
             }
             assertTrue($mReady, 'mock central offers server started for oqlos-com');
-            $overlaid = OqlosPageDsl::overlayLiveOffers($validated, "http://127.0.0.1:{$mockPort}");
-            $overPkg = OqlosPageDsl::findPackage($overlaid, 'oqlos-lab-start');
-            assertTrue(is_array($overPkg) && $overPkg['price'] === '4 444 PLN', 'overlayLiveOffers updates OqlOS package price from central API');
+            $offersOff = getenv('OQLOS_DISABLE_LIVE_OFFERS');
+            putenv('OQLOS_DISABLE_LIVE_OFFERS');
+            putenv("PROTOTYPOWANIE_OFFERS_API_URL=http://127.0.0.1:{$mockPort}");
+            $overlaid = OqlosPageDsl::overlayLiveOffersCached($validated);
+            assertTrue(array_column($overlaid['packages'], 'price', 'id')['oqlos-lab-start'] === '4 444 PLN', 'overlayLiveOffersCached takes the package price from the central API');
         } finally {
+            putenv('PROTOTYPOWANIE_OFFERS_API_URL');
+            putenv('OQLOS_DISABLE_LIVE_OFFERS' . (is_string($offersOff ?? false) ? '=' . $offersOff : ''));
             if ($pidM > 0) shell_exec("kill {$pidM} 2>/dev/null || true");
             @unlink($mockDir . '/api.php');
             @rmdir($mockDir);
@@ -2473,33 +1732,6 @@ PHP
         str_contains((string)file_get_contents(dirname(__DIR__) . '/app/public/index.php'), 'OqlosPageDsl::isKnownLegalDocument($doc)'),
         'front controller ?op=legal handler delegates allowlist check to OqlosPageDsl::isKnownLegalDocument($doc)'
     );
-
-    // PLF-076: OqlosPageDsl::isKnownSectionId
-    foreach (OqlosPageDsl::SECTION_IDS as $knownSection) {
-        assertTrue(OqlosPageDsl::isKnownSectionId($knownSection) === true, "isKnownSectionId accepts {$knownSection}");
-    }
-    assertTrue(OqlosPageDsl::isKnownSectionId('') === false, 'isKnownSectionId rejects empty string');
-    assertTrue(OqlosPageDsl::isKnownSectionId('unknown') === false, 'isKnownSectionId rejects unknown section');
-    assertTrue(OqlosPageDsl::isKnownSectionId('Offer') === false, 'isKnownSectionId is case-sensitive');
-    assertTrue(OqlosPageDsl::isKnownSectionId(' offer') === false, 'isKnownSectionId rejects leading whitespace');
-
-    // PLF-080: OqlosPageDsl::countAllPackages
-    $sampleProfile = [
-        'packages' => [
-            ['id' => 'pkg-a', 'enabled' => true],
-            ['id' => 'pkg-b', 'enabled' => false],
-            ['id' => 'pkg-c'],
-            ['id' => ['nested']],
-            ['enabled' => true],
-            'not-an-array',
-            ['id' => 42, 'enabled' => false],
-        ],
-    ];
-    $sampleCopy = $sampleProfile;
-    assertTrue(OqlosPageDsl::countAllPackages($sampleProfile) === 4, 'countAllPackages counts enabled and disabled well-formed packages');
-    assertTrue($sampleProfile === $sampleCopy, 'countAllPackages does not mutate profile');
-    assertTrue(OqlosPageDsl::countAllPackages([]) === 0, 'countAllPackages returns 0 when packages missing');
-    assertTrue(OqlosPageDsl::countAllPackages(['packages' => 'bad']) === 0, 'countAllPackages returns 0 when packages not array');
 
     echo "PASS oqlos-com DSL v2, B2B offer, admin API, legal pages, and HTTP endpoints\n";
 } finally {

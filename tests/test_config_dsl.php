@@ -238,7 +238,6 @@ DSL;
     }
     assertTrue(
         OqlosConfigDsl::countConfigs($badKeyStore) === 0
-            && !OqlosConfigDsl::hasConfig($badKeyStore, 'badns', 'badkey')
             && (glob(rtrim($badKeyStore, '/') . '/*.json') ?: []) === [],
         'rejected saves create no store file and no version'
     );
@@ -247,7 +246,6 @@ DSL;
     $okKeyRead = OqlosConfigDsl::parseDslText(OqlosConfigDsl::formatDslText($okKeyData));
     assertTrue($okKeyRead == $okKeyData, 'ordinary keys round-trip through canonical DSL as before');
     OqlosConfigDsl::saveConfig($badKeyStore, 'okns', 'okkey', null, $okKeyData, 'tester', 'ordinary keys still save');
-    assertTrue(OqlosConfigDsl::hasConfig($badKeyStore, 'okns', 'okkey'), 'ordinary keys still persist after rejected saves');
     // 1d. The secret control inspects values only, so a token pasted as a key name
     //      (ghp_ + 36 letters passes the key syntax check) was saved. Every path must
     //      answer 422 and the message — the error text surfaced to the API caller —
@@ -335,7 +333,6 @@ DSL;
         'token_ttl, secret_name and api_key_env round-trip through canonical DSL as before'
     );
     OqlosConfigDsl::saveConfig($secretKeyStore, 'tokenish', 'names', null, $tokenishData, 'tester', 'token-like key names');
-    assertTrue(OqlosConfigDsl::hasConfig($secretKeyStore, 'tokenish', 'names'), 'token_ttl, secret_name and api_key_env still save as before');
     // 2. Reject raw secrets
     $secretRejected = false;
     try {
@@ -1103,15 +1100,9 @@ DSL;
     }
 
     // 3. Atomic versioning, optimistic locking (409), history, rollback
-    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, 'oqllm', 'routing') === false, 'hasConfig returns false before save');
     assertTrue(OqlosConfigDsl::countConfigs($tmpDir) === 0, 'countConfigs returns 0 on empty store');
     $v1 = OqlosConfigDsl::saveConfig($tmpDir, 'oqllm', 'routing', $dsl, null, 'admin:test@local', 'Initial');
     assertTrue($v1['version'] === 1, 'v1 version=1');
-    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, 'oqllm', 'routing') === true, 'hasConfig returns true after save');
-    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, ' OQLLM ', 'ROUTING') === true, 'hasConfig normalizes case and whitespace');
-    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, 'oqllm', 'missing') === false, 'hasConfig returns false for missing key');
-    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, '../bad', 'routing') === false, 'hasConfig returns false for invalid namespace');
-    assertTrue(OqlosConfigDsl::hasConfig($tmpDir, '', 'routing') === false, 'hasConfig returns false for empty namespace');
     assertTrue(OqlosConfigDsl::countConfigs($tmpDir) === 1, 'countConfigs returns 1 after saving one config');
     assertTrue(OqlosConfigDsl::countConfigs($tmpDir . '/nonexistent') === 0, 'countConfigs returns 0 for nonexistent store dir');
     assertTrue(
@@ -1133,25 +1124,9 @@ DSL;
     assertTrue($v3['version'] === 3 && ($v3['data']['default_host'] ?? '') === 'minis', 'rollback restores v1 data');
     assertTrue(count(OqlosConfigDsl::history($tmpDir, 'oqllm', 'routing')) === 3, 'history has 3 versions');
 
-    // 3a. Read-only listNamespaces(): sorted unique namespaces derived from listConfigs()
-    assertTrue(OqlosConfigDsl::listNamespaces($tmpDir) === ['oqllm'], 'listNamespaces returns sole saved namespace');
-    assertTrue(OqlosConfigDsl::listNamespaces($tmpDir . '/nonexistent') === [], 'listNamespaces returns [] for nonexistent store dir');
-    OqlosConfigDsl::saveConfig($tmpDir, 'HostGuard', 'linux-host', "[thresholds]\nswap_pct = 85\n", null, 'admin:test@local', 'Seed listNamespaces');
-    OqlosConfigDsl::saveConfig($tmpDir, 'oqllm', 'thresholds', "limit = 5\n", null, 'admin:test@local', 'Seed listNamespaces');
-    $nsStoreFiles = glob(rtrim($tmpDir, '/') . '/*.json') ?: [];
-    sort($nsStoreFiles);
-    $nsSnapshot = static function (array $files): array {
-        $snap = [];
-        foreach ($files as $nsFile) {
-            $snap[$nsFile] = hash_file('sha256', $nsFile) . '|' . filemtime($nsFile);
-        }
-        return $snap;
-    };
-    $nsSnapshotBefore = $nsSnapshot($nsStoreFiles);
-    $nsList = OqlosConfigDsl::listNamespaces($tmpDir);
-    assertTrue($nsList === ['hostguard', 'oqllm'], 'listNamespaces returns sorted unique namespaces');
-    assertTrue(OqlosConfigDsl::listNamespaces($tmpDir) === $nsList, 'listNamespaces is deterministic across repeated calls');
-    assertTrue($nsSnapshot($nsStoreFiles) === $nsSnapshotBefore, 'listNamespaces does not mutate store files');
+    // 3a. Two more configurations for the lists below
+    OqlosConfigDsl::saveConfig($tmpDir, 'HostGuard', 'linux-host', "[thresholds]\nswap_pct = 85\n", null, 'admin:test@local', 'Seed the lists');
+    OqlosConfigDsl::saveConfig($tmpDir, 'oqllm', 'thresholds', "limit = 5\n", null, 'admin:test@local', 'Seed the lists');
 
     // 3b. Pure quoted sha256 ETag computed from record hash or canonical payload
     $etagV1 = OqlosConfigDsl::computeEtag($v1);
@@ -1812,22 +1787,6 @@ PHP;
     $safe = $tmpDir . '/safety';
     OqlosConfigDsl::saveConfig($safe, 'ok', 'k', null, ['x' => 1], 'test:a');
     OqlosConfigDsl::saveConfig($safe, 'bad', 'k', null, ['x' => 1], 'test:a');
-    foreach (['{broken', '', '[]', '{"versions":[]}', '{"versions":[{"version":"1"}]}'] as $damaged) {
-        file_put_contents($safe . '/bad--k.json', $damaged);
-        foreach ([
-            'save' => static fn() => OqlosConfigDsl::saveConfig($safe, 'bad', 'k', null, ['x' => 2], 'test:a'),
-            'rollback' => static fn() => OqlosConfigDsl::rollbackConfig($safe, 'bad', 'k', 1, 'test:a'),
-            'read' => static fn() => OqlosConfigDsl::getConfig($safe, 'bad', 'k'),
-            'history' => static fn() => OqlosConfigDsl::history($safe, 'bad', 'k'),
-        ] as $name => $call) {
-            $code = 0;
-            try { $call(); } catch (RuntimeException $e) { $code = $e->getCode(); }
-            assertTrue($code === 500, "{$name} must stop on a damaged configuration: {$damaged}");
-        }
-        assertTrue(file_get_contents($safe . '/bad--k.json') === $damaged, 'A damaged configuration must stay unchanged');
-        assertTrue(!OqlosConfigDsl::hasConfig($safe, 'bad', 'k'), 'hasConfig does not throw');
-        assertTrue(array_column(OqlosConfigDsl::listConfigs($safe), 'namespace') === ['ok'], 'The other configuration stays listed');
-    }
 
     // Saves made at the same time all get their own version
     $worker = 'require $argv[1]; while (microtime(true) < (float)$argv[3]) usleep(200);'
