@@ -167,6 +167,19 @@ try {
     assertTrue(OqlosRenderer::renderRobotsTxt('') === "User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: https:///sitemap.xml\n", 'renderRobotsTxt keeps the fixed four-directive layout even for an empty domain');
     assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt is deterministic across repeated calls');
 
+    // 0-pkce. OqlosAuth::buildPkceChallenge: pure RFC 7636 S256 code challenge base64url(sha256($verifier, true)) without padding
+    $pkceVerifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    $pkceChallenge = OqlosAuth::buildPkceChallenge($pkceVerifier);
+    assertTrue(is_string($pkceChallenge), 'buildPkceChallenge returns a string');
+    assertTrue($pkceChallenge === 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', 'buildPkceChallenge reproduces the RFC 7636 appendix B S256 test vector');
+    assertTrue(OqlosAuth::isValidPkceVerifier($pkceVerifier), 'the RFC 7636 appendix B verifier passes isValidPkceVerifier');
+    assertTrue(preg_match('/^[A-Za-z0-9_-]{43}$/D', $pkceChallenge) === 1, 'buildPkceChallenge emits exactly 43 unpadded base64url characters for the 32-byte SHA-256 digest');
+    assertTrue(!str_contains($pkceChallenge, '=') && !str_contains($pkceChallenge, '+') && !str_contains($pkceChallenge, '/'), 'buildPkceChallenge never emits base64 padding or the standard +/ alphabet');
+    assertTrue($pkceChallenge === rtrim(strtr(base64_encode(hash('sha256', $pkceVerifier, true)), '+/', '-_'), '='), 'buildPkceChallenge equals an independently computed base64url(sha256($verifier, true)) with padding stripped');
+    assertTrue(OqlosAuth::buildPkceChallenge($pkceVerifier) === $pkceChallenge, 'buildPkceChallenge is deterministic across repeated calls');
+    assertTrue(OqlosAuth::buildPkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXl') !== $pkceChallenge, 'buildPkceChallenge changes the output when a single verifier character changes');
+    assertTrue(OqlosAuth::buildPkceChallenge('') === '47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU', 'buildPkceChallenge maps the empty verifier to the unpadded base64url SHA-256 of the empty string');
+
     // 0. OqlosAuth::maskEmail: pure display masking with a fixed-length mask
     assertTrue(is_string(OqlosAuth::maskEmail('tom@sapletta.com')), 'maskEmail returns a string');
     assertTrue(OqlosAuth::maskEmail('tom@sapletta.com') === 't***@sapletta.com', 'maskEmail keeps the first local-part character followed by a fixed *** mask');
