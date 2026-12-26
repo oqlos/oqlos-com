@@ -81,6 +81,18 @@ final class OqlosConfigDsl
      *   key = value
      *   dotted.key = value
      * Values may be booleans (true/false), numbers, JSON arrays/objects, or quoted/bare strings.
+     *
+     * A dotted key belongs to the active section: inside [srv] the line db.host = h
+     * nests as srv.db.host, so the three-level documents written by formatDslText()
+     * re-read unchanged and a rollback (which parses the stored DSL again) reproduces
+     * the saved data instead of flattening nested values to the top level. Before the
+     * first section a dotted key still lands on the top level (top.key = value).
+     *
+     * Compatibility with versions saved before this rule: GET serves the structured
+     * data stored with the version, not a re-parse, so those versions return exactly
+     * the same data as before. Old documents without dotted keys inside a section
+     * parse exactly as before; only a rollback of an old three-level version changes,
+     * restoring the nested values instead of the flattened top-level keys.
      */
     public static function parseDslText(string $dsl): array
     {
@@ -127,7 +139,9 @@ final class OqlosConfigDsl
                 throw new RuntimeException("Nieprawidłowy klucz DSL w linii {$lineNo}.", 422);
             }
             $val = self::parseScalarOrJson($rawVal);
-            $fullPath = ($section !== null && !str_contains($rawKey, '.')) ? ($section . '.' . $rawKey) : $rawKey;
+            // A dotted key belongs to the active section: [srv] + db.host nests as
+            // srv.db.host; only before the first section does it stay on the top level.
+            $fullPath = $section !== null ? $section . '.' . $rawKey : $rawKey;
             self::setNested($result, explode('.', $fullPath), $val);
         }
 
