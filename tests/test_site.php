@@ -137,6 +137,26 @@ try {
     assertTrue(OqlosPageDsl::enabledPackages($epProfile) === $epList, 'enabledPackages is deterministic across repeated calls');
     assertTrue(count(OqlosPageDsl::enabledPackages(['packages' => OqlosPageDsl::defaultPackages()])) === 4, 'enabledPackages keeps all four enabled default packages');
 
+    // 0-revision-param. OqlosPageDsl::validateRevisionParam: pure parser for canonical 1..9999999 revision query strings
+    assertTrue(is_int(OqlosPageDsl::validateRevisionParam('1')), 'validateRevisionParam returns an int for a canonical revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('1') === 1, 'validateRevisionParam accepts the smallest revision 1');
+    assertTrue(OqlosPageDsl::validateRevisionParam('42') === 42, 'validateRevisionParam parses a canonical decimal revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('9999999') === 9999999, 'validateRevisionParam accepts the largest revision 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam('10000000') === null, 'validateRevisionParam rejects revisions above 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam(null) === null, 'validateRevisionParam returns null for a missing (null) parameter');
+    assertTrue(OqlosPageDsl::validateRevisionParam('') === null, 'validateRevisionParam returns null for an empty string');
+    assertTrue(OqlosPageDsl::validateRevisionParam('0') === null, 'validateRevisionParam rejects the zero revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('-5') === null, 'validateRevisionParam rejects negative revisions');
+    assertTrue(OqlosPageDsl::validateRevisionParam('007') === null, 'validateRevisionParam rejects leading zeros');
+    assertTrue(OqlosPageDsl::validateRevisionParam('abc') === null, 'validateRevisionParam rejects alphabetic input');
+    assertTrue(OqlosPageDsl::validateRevisionParam('7a') === null, 'validateRevisionParam rejects digits followed by garbage');
+    assertTrue(OqlosPageDsl::validateRevisionParam('5.0') === null, 'validateRevisionParam rejects decimal fractions');
+    assertTrue(OqlosPageDsl::validateRevisionParam('+5') === null, 'validateRevisionParam rejects an explicit plus sign');
+    assertTrue(OqlosPageDsl::validateRevisionParam(' 5') === null, 'validateRevisionParam rejects leading whitespace');
+    assertTrue(OqlosPageDsl::validateRevisionParam('5 ') === null, 'validateRevisionParam rejects trailing whitespace');
+    assertTrue(OqlosPageDsl::validateRevisionParam("5\n") === null, 'validateRevisionParam rejects a trailing newline');
+    assertTrue(OqlosPageDsl::validateRevisionParam('10') === OqlosPageDsl::validateRevisionParam('10'), 'validateRevisionParam is deterministic across repeated calls');
+
     // 0-security. RFC 9116 security.txt asset, ?op=security fallback and the OpenAPI path listing
     $securityTxtPath = dirname(__DIR__) . '/app/public/.well-known/security.txt';
     assertTrue(is_file($securityTxtPath), 'security.txt asset exists under app/public/.well-known');
