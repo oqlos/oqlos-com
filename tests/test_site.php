@@ -196,6 +196,17 @@ try {
     assertTrue(OqlosPageDsl::hasPackage(['packages' => ['not-a-package', ['name' => 'no id']]], 'no id') === false, 'hasPackage skips malformed entries without a scalar id');
     assertTrue($findPackageProfile === $findPackageSnapshot, 'hasPackage never mutates the profile');
     assertTrue(OqlosPageDsl::hasPackage($findPackageDefaults, 'oqlos-enterprise-gxp') === true, 'hasPackage resolves the quote-only Enterprise package from the default catalog');
+    // 0-count-all-packages. OqlosPageDsl::countAllPackages: pure read-only count of all well-formed B2B packages (enabled or disabled); malformed entries and unusable profiles yield 0 and the profile is never mutated
+    assertTrue(method_exists(OqlosPageDsl::class, 'countAllPackages'), 'OqlosPageDsl defines the countAllPackages catalog counter');
+    assertTrue(OqlosPageDsl::countAllPackages($findPackageProfile) === 4, 'countAllPackages counts every well-formed package including disabled entries and duplicate ids');
+    assertTrue(OqlosPageDsl::countAllPackages($findPackageProfile) === OqlosPageDsl::countEnabledPackages($findPackageProfile) + 1, 'countAllPackages exceeds countEnabledPackages by exactly the defined-but-disabled package');
+    assertTrue(OqlosPageDsl::countAllPackages($enabledPackageIdsProfile) === 5, 'countAllPackages counts scalar ids and packages without an enabled flag');
+    assertTrue(OqlosPageDsl::countAllPackages(['schema' => OqlosPageDsl::SCHEMA]) === 0, 'countAllPackages yields 0 when the profile carries no packages member');
+    assertTrue(OqlosPageDsl::countAllPackages(['packages' => 'oqlos-lab-start']) === 0, 'countAllPackages yields 0 when the packages member is not a list');
+    assertTrue(OqlosPageDsl::countAllPackages(['packages' => []]) === 0, 'countAllPackages yields 0 for an empty package list');
+    assertTrue(OqlosPageDsl::countAllPackages(['packages' => ['not-a-package', ['name' => 'no id'], ['id' => null]]]) === 0, 'countAllPackages skips malformed entries without a scalar id');
+    assertTrue(OqlosPageDsl::countAllPackages(['packages' => OqlosPageDsl::defaultPackages()]) === 4, 'countAllPackages counts every default catalog package in the profile');
+    assertTrue($findPackageProfile === $findPackageSnapshot, 'countAllPackages never mutates the profile');
     // 0-theme-validation. OqlosPageDsl::isValidTheme accepts strictly 'dark' and 'light' without trimming or folding case
     assertTrue(OqlosPageDsl::isValidTheme('dark') === true, "isValidTheme accepts the exact theme 'dark'");
     assertTrue(OqlosPageDsl::isValidTheme('light') === true, "isValidTheme accepts the exact theme 'light'");
