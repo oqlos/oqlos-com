@@ -16,7 +16,9 @@ final class OqlosUribusLogs
     public const MAX_REQUEST_BYTES = 65536;
     public const MAX_LINES = 200;
     public const MAX_LINE_BYTES = 512;
-    public const MAX_STORED_FILES = 100;
+    // The two bounds of the store stand together: the whole store and one device (actor).
+    public const MAX_STORED_FILES = 200;
+    public const MAX_STORED_FILES_PER_ACTOR = 100;
 
     private const PASSWORD_KEY = '(?:wifi_pass|password|passwd|passphrase|pass|pwd|psk|hasło|haslo)';
     private const SECRET_KEY = '(?:' . self::PASSWORD_KEY . '|token|secret|(?:api|private|access)[_-]?key)';
@@ -147,13 +149,59 @@ final class OqlosUribusLogs
     private static function pruneOld(string $storeDir): void
     {
         $files = glob(rtrim($storeDir, '/') . '/uribus-log-*.json') ?: [];
-        if (count($files) <= self::MAX_STORED_FILES) {
+        // Up to the smaller bound neither the whole store nor one device can be over its limit.
+        if (count($files) <= min(self::MAX_STORED_FILES, self::MAX_STORED_FILES_PER_ACTOR)) {
             return;
         }
-        usort($files, static fn (string $a, string $b): int => (filemtime($a) ?: 0) <=> (filemtime($b) ?: 0));
-        $excess = count($files) - self::MAX_STORED_FILES;
-        for ($i = 0; $i < $excess; $i++) {
-            @unlink($files[$i]);
+        clearstatcache();
+        $byActor = [];
+        foreach ($files as $file) {
+            $data = json_decode((string)@file_get_contents($file), true);
+            $env = is_array($data) ? (isset($data['envelope']) && is_array($data['envelope']) ? $data['envelope'] : $data) : [];
+            $actor = is_string($env['actor'] ?? null) ? $env['actor'] : '';
+            $byActor[$actor][] = $file;
+        }
+        // The oldest entry goes first: by the write time and, at equal times, by the name,
+        // so the choice stays stable when many files share one second.
+        $oldestFirst = static function (string $a, string $b): int {
+            return [(filemtime($a) ?: 0), basename($a)] <=> [(filemtime($b) ?: 0), basename($b)];
+        };
+        $total = 0;
+        foreach ($byActor as $actor => $group) {
+            usort($group, $oldestFirst);
+            // A device keeps its newest entries, so one device never pushes out the log of another.
+            $excess = count($group) - self::MAX_STORED_FILES_PER_ACTOR;
+            for ($i = 0; $i < $excess; $i++) {
+                @unlink($group[$i]);
+            }
+            if ($excess > 0) {
+                $group = array_slice($group, $excess);
+            }
+            $byActor[$actor] = $group;
+            $total += count($group);
+        }
+        // Above the total bound the oldest entry of the device with the most entries goes first.
+        while ($total > self::MAX_STORED_FILES) {
+            $fullest = null;
+            foreach ($byActor as $actor => $group) {
+                if ($group === []) {
+                    continue;
+                }
+                if ($fullest === null) {
+                    $fullest = $actor;
+                    continue;
+                }
+                $best = $byActor[$fullest];
+                if (count($group) > count($best)
+                    || (count($group) === count($best) && $oldestFirst($group[0], $best[0]) < 0)) {
+                    $fullest = $actor;
+                }
+            }
+            if ($fullest === null) {
+                break;
+            }
+            @unlink((string)array_shift($byActor[$fullest]));
+            $total--;
         }
     }
 
@@ -334,7 +382,7 @@ final class OqlosUribusLogs
         $files = glob(rtrim($storeDir, '/') . '/uribus-log-*.json') ?: [];
         usort($files, static fn (string $a, string $b): int => (filemtime($b) ?: 0) <=> (filemtime($a) ?: 0));
         $items = [];
-        foreach (array_slice($files, 0, max(1, min(100, $limit))) as $file) {
+        foreach (array_slice($files, 0, max(1, min(self::MAX_STORED_FILES, $limit))) as $file) {
             $decoded = json_decode((string)file_get_contents($file), true);
             if (is_array($decoded) && isset($decoded['envelope']) && is_array($decoded['envelope'])) {
                 $items[] = $decoded['envelope'];
