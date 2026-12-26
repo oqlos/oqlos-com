@@ -362,89 +362,53 @@ final class OqlosPageDsl
     public const LIVE_OFFERS_COOLDOWN = 30;
 
     /**
-     * Disk-backed 5-minute price cache with a 30-second failure cooldown
-     * in front of overlayLiveOffers() (the live B2B price overlay).
+     * The profile with live prices, asked for at most once per LIVE_OFFERS_TTL
+     * and, after a failure, once per LIVE_OFFERS_COOLDOWN. While the price API
+     * is down the last good prices stay; without any the profile prices show.
      *
-     * $overlay performs one live merge attempt and returns the overlaid
-     * profile, or null when the price API is unreachable, times out or
-     * answers with an unusable payload; when omitted it defaults to
-     * overlayLiveOffers(), treating an unchanged profile as a failed
-     * attempt. Serving rules, with $now (unix seconds) injectable so
-     * tests never have to wait:
-     *  - cached prices younger than LIVE_OFFERS_TTL are served with no
-     *    request at all;
-     *  - within LIVE_OFFERS_COOLDOWN after a failed attempt no request is
-     *    sent and the last good cached prices are served, falling back to
-     *    the plain $profile prices when nothing was ever cached;
-     *  - otherwise exactly one fresh attempt is made and, when valid,
-     *    cached for LIVE_OFFERS_TTL seconds.
-     * A structurally invalid overlay (changed package ids, missing,
-     * empty or non-string prices) never replaces good cached prices.
-     * A missing, corrupt or unwritable $cacheFile degrades silently to
-     * no-cache behavior, so the page never breaks; $profile is never
-     * mutated.
+     * Only prices are cached, never the profile: an edit or a rollback of the
+     * page must show at once, also while the price API is down. A missing,
+     * damaged or unwritable $cacheFile means no cache, never a broken page.
+     * $fetch returns what fetchLiveOffers() does; $now is for tests.
      */
-    public static function overlayLiveOffersCached(array $profile, ?string $cacheFile = null, ?callable $overlay = null, ?int $now = null): array
+    public static function overlayLiveOffersCached(array $profile, ?string $cacheFile = null, ?callable $fetch = null, ?int $now = null): array
     {
+        if ($fetch === null && getenv('OQLOS_DISABLE_LIVE_OFFERS') === '1') {
+            return $profile;
+        }
         $now = $now ?? time();
-        if ($overlay === null) {
-            $overlay = static function (array $current): ?array {
-                $overlaid = self::overlayLiveOffers($current);
-                return $overlaid === $current ? null : $overlaid;
-            };
-        }
+        $fetch = $fetch ?? static fn (): ?array => self::fetchLiveOffers();
         $state = self::readLiveOffersCache($cacheFile);
-        $cachedProfile = is_array($state['profile'] ?? null) ? $state['profile'] : null;
-        if ($cachedProfile !== null && !self::isValidLiveOffersOverlay($profile, $cachedProfile)) {
-            $cachedProfile = null;
-        }
+        $offers = self::validLiveOffers($state['offers'] ?? null);
         $savedAt = is_int($state['saved_at'] ?? null) ? $state['saved_at'] : 0;
         $failedAt = is_int($state['failed_at'] ?? null) ? $state['failed_at'] : 0;
-        if ($cachedProfile !== null && ($now - $savedAt) < self::LIVE_OFFERS_TTL) {
-            return $cachedProfile;
-        }
-        if ($failedAt > 0 && ($now - $failedAt) < self::LIVE_OFFERS_COOLDOWN) {
-            return $cachedProfile ?? $profile;
+        $within = static fn (int $since, int $seconds): bool => $now >= $since && $now - $since < $seconds;
+        if (($offers !== null && $within($savedAt, self::LIVE_OFFERS_TTL)) || $within($failedAt, self::LIVE_OFFERS_COOLDOWN)) {
+            return self::applyLiveOffers($profile, $offers ?? []);
         }
         try {
-            $overlaid = $overlay($profile);
+            $fresh = self::validLiveOffers($fetch());
         } catch (\Throwable $e) {
-            $overlaid = null;
+            $fresh = null;
         }
-        if (is_array($overlaid) && self::isValidLiveOffersOverlay($profile, $overlaid)) {
-            self::writeLiveOffersCache($cacheFile, ['saved_at' => $now, 'failed_at' => 0, 'profile' => $overlaid]);
-            return $overlaid;
-        }
-        self::writeLiveOffersCache($cacheFile, ['saved_at' => $savedAt, 'failed_at' => $now, 'profile' => $cachedProfile]);
-        return $cachedProfile ?? $profile;
+        self::writeLiveOffersCache($cacheFile, $fresh !== null
+            ? ['saved_at' => $now, 'failed_at' => 0, 'offers' => $fresh]
+            : ['saved_at' => $savedAt, 'failed_at' => $now, 'offers' => $offers]);
+        return self::applyLiveOffers($profile, $fresh ?? $offers ?? []);
     }
 
-    /**
-     * Internal structural check of a live-price overlay against its
-     * source profile: the same packages in the same order, each carrying
-     * a non-empty string price. Pure; neither array is mutated.
-     */
-    private static function isValidLiveOffersOverlay(array $profile, array $overlaid): bool
+    /** The offers when every one has a price text and a quoteOnly flag, otherwise null. */
+    private static function validLiveOffers(mixed $offers): ?array
     {
-        $before = $profile['packages'] ?? null;
-        $after = $overlaid['packages'] ?? null;
-        if (!is_array($before) || !is_array($after) || count($before) !== count($after)) {
-            return false;
+        if (!is_array($offers) || $offers === []) {
+            return null;
         }
-        foreach ($before as $index => $package) {
-            $candidate = $after[$index] ?? null;
-            if (!is_array($package) || !is_array($candidate)) {
-                return false;
-            }
-            if ((string)($package['id'] ?? '') !== (string)($candidate['id'] ?? '')) {
-                return false;
-            }
-            $price = $candidate['price'] ?? null;
-            if (!is_string($price) || trim($price) === '') {
-                return false;
+        foreach ($offers as $offer) {
+            if (!is_array($offer) || !is_string($offer['price'] ?? null) || trim($offer['price']) === '' || !is_bool($offer['quoteOnly'] ?? null)) {
+                return null;
             }
         }
-        return true;
+        return $offers;
     }
 
     /**
@@ -1663,20 +1627,39 @@ final class OqlosPageDsl
      */
     public static function overlayLiveOffers(array $profile, ?string $apiBase = null): array
     {
+        return self::applyLiveOffers($profile, self::fetchLiveOffers($apiBase) ?? []);
+    }
+
+    /** Puts the prices of [package id => ['price' => string, 'quoteOnly' => bool]] onto the packages of the profile. */
+    private static function applyLiveOffers(array $profile, array $offers): array
+    {
+        foreach (is_array($profile['packages'] ?? null) ? $profile['packages'] : [] as $i => $pkg) {
+            $offer = is_array($pkg) ? ($offers[(string)($pkg['id'] ?? '')] ?? null) : null;
+            if ($offer !== null) {
+                $profile['packages'][$i]['price'] = $offer['price'];
+                $profile['packages'][$i]['quoteOnly'] = $offer['quoteOnly'];
+            }
+        }
+        return $profile;
+    }
+
+    /** Asks the price API once. Null when it is off, unreachable or answers without a usable price. */
+    private static function fetchLiveOffers(?string $apiBase = null): ?array
+    {
         $base = rtrim($apiBase ?? (string)(getenv('PROTOTYPOWANIE_OFFERS_API_URL') ?: 'https://api.prototypowanie.pl'), '/');
         if ($base === '' || getenv('OQLOS_DISABLE_LIVE_OFFERS') === '1' || !extension_loaded('curl')) {
-            return $profile;
+            return null;
         }
         $target = $base . '/api.php?op=offers/channel&channel=pay-oqlos-com';
         $parts = parse_url($target);
         $host = strtolower((string)($parts['host'] ?? ''));
         $isLoop = in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
         if (!$isLoop && ($parts['scheme'] ?? '') !== 'https') {
-            return $profile;
+            return null;
         }
         $ch = curl_init($target);
         if ($ch === false) {
-            return $profile;
+            return null;
         }
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -1692,33 +1675,24 @@ final class OqlosPageDsl
         $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
         if ($code !== 200 || !is_string($resp)) {
-            return $profile;
+            return null;
         }
         $decoded = json_decode($resp, true);
         $plans = is_array($decoded['channel']['plans'] ?? null) ? $decoded['channel']['plans'] : [];
         if ($plans === []) {
-            return $profile;
+            return null;
         }
-        $byId = [];
+        $offers = [];
         foreach ($plans as $p) {
-            if (is_array($p) && !empty($p['id']) && (!array_key_exists('active', $p) || !empty($p['active']))) {
-                $byId[(string)$p['id']] = $p;
-            }
-        }
-        if ($byId === [] || !is_array($profile['packages'] ?? null)) {
-            return $profile;
-        }
-        foreach ($profile['packages'] as $i => $pkg) {
-            if (!is_array($pkg)) {
+            if (!is_array($p) || empty($p['id']) || (array_key_exists('active', $p) && empty($p['active']))) {
                 continue;
             }
-            $pid = (string)($pkg['id'] ?? '');
-            if ($pid !== '' && isset($byId[$pid])) {
-                $live = $byId[$pid];
-                $profile['packages'][$i]['price'] = self::formatCompactPln((int)($live['net_minor'] ?? 0), !empty($live['quote_only']));
-                $profile['packages'][$i]['quoteOnly'] = !empty($live['quote_only']);
+            $quoteOnly = !empty($p['quote_only']);
+            if (!$quoteOnly && !is_numeric($p['net_minor'] ?? null)) {
+                continue;
             }
+            $offers[(string)$p['id']] = ['price' => self::formatCompactPln((int)($p['net_minor'] ?? 0), $quoteOnly), 'quoteOnly' => $quoteOnly];
         }
-        return $profile;
+        return $offers === [] ? null : $offers;
     }
 }

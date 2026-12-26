@@ -74,7 +74,7 @@ $storeFile = getenv('OQLOS_STORE_FILE') ?: (is_dir(dirname(__DIR__) . '/oqlos-ds
     : null);
 $liveOffersCacheFile = getenv('OQLOS_LIVE_OFFERS_CACHE') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-private')
     ? dirname(__DIR__) . '/oqlos-dsl-private/live-offers-cache.json'
-    : sys_get_temp_dir() . '/oqlos-live-offers-cache.json');
+    : null);
 
 if (PHP_SAPI === 'cli-server') {
     $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
