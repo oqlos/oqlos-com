@@ -27,25 +27,15 @@ if (!function_exists('oqlos_etag_for')) {
 
 if (!function_exists('oqlos_etag_matches')) {
     /**
-     * Pure If-None-Match evaluation: the exact ETag, its weak W/ form, any
-     * comma-separated list containing it and the * wildcard all revalidate.
+     * If-None-Match evaluation delegated to the shared OqlosHttp::etagMatches()
+     * comparator (the single implementation used by app/api/index.php,
+     * app/admin/api.php and this controller): the exact ETag, its weak form,
+     * any comma-separated list containing it and the wildcard all revalidate,
+     * so every JSON operation accepts a multi-value If-None-Match header.
      */
     function oqlos_etag_matches(string $ifNoneMatch, string $etag): bool
     {
-        $ifNoneMatch = trim($ifNoneMatch);
-        if ($ifNoneMatch === '') {
-            return false;
-        }
-        if ($ifNoneMatch === '*') {
-            return true;
-        }
-        foreach (explode(',', $ifNoneMatch) as $candidate) {
-            $candidate = trim($candidate);
-            if ($candidate === $etag || $candidate === 'W/' . $etag) {
-                return true;
-            }
-        }
-        return false;
+        return OqlosHttp::etagMatches(trim($ifNoneMatch), $etag);
     }
 }
 
@@ -133,17 +123,7 @@ try {
         if (!is_string($json)) {
             throw new \RuntimeException('Failed to encode languages JSON.', 500);
         }
-        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
-        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: public, max-age=60, must-revalidate');
-        header('ETag: ' . $etag);
-        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
-            http_response_code(304);
-            exit;
-        }
-        echo $json;
-        exit;
+        oqlos_serve_with_etag($json, 'application/json; charset=utf-8');
     }
     if ($op === 'packages') {
         $profile = OqlosPageDsl::overlayLiveOffersCached(OqlosPageDsl::current($storeFile), $liveOffersCacheFile);
@@ -155,17 +135,7 @@ try {
         if (!is_string($json)) {
             throw new \RuntimeException('Failed to encode packages JSON.', 500);
         }
-        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
-        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: public, max-age=60, must-revalidate');
-        header('ETag: ' . $etag);
-        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
-            http_response_code(304);
-            exit;
-        }
-        echo $json;
-        exit;
+        oqlos_serve_with_etag($json, 'application/json; charset=utf-8');
     }
     if ($op === 'catalog') {
         $catalog = OqlosPageDsl::exportCatalogJson(OqlosPageDsl::overlayLiveOffersCached(OqlosPageDsl::current($storeFile), $liveOffersCacheFile));
@@ -176,17 +146,7 @@ try {
         if (!is_string($json)) {
             throw new \RuntimeException('Failed to encode catalog JSON.', 500);
         }
-        $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
-        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: public, max-age=60, must-revalidate');
-        header('ETag: ' . $etag);
-        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
-            http_response_code(304);
-            exit;
-        }
-        echo $json;
-        exit;
+        oqlos_serve_with_etag($json, 'application/json; charset=utf-8');
     }
     if ($op === 'sitemap') {
         $xml = OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile));
@@ -303,17 +263,7 @@ try {
             if (!is_string($json)) {
                 throw new \RuntimeException('Failed to encode legal metadata JSON.', 500);
             }
-            $etag = '"' . substr(hash('sha256', $json), 0, 24) . '"';
-            $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-            header('Content-Type: application/json; charset=utf-8');
-            header('Cache-Control: public, max-age=60, must-revalidate');
-            header('ETag: ' . $etag);
-            if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
-                http_response_code(304);
-                exit;
-            }
-            echo $json;
-            exit;
+            oqlos_serve_with_etag($json, 'application/json; charset=utf-8');
         }
         header('Content-Type: text/html; charset=utf-8');
         header('Cache-Control: public, max-age=60, must-revalidate');
