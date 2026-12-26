@@ -77,6 +77,41 @@ PHP;
 };
 
 try {
+    // 0-find-package. OqlosPageDsl::findPackage: pure read-only lookup of a B2B package by exact id; blank/unknown ids and unusable profiles yield null and the profile is never mutated
+    assertTrue(method_exists(OqlosPageDsl::class, 'findPackage'), 'OqlosPageDsl defines the findPackage package lookup');
+    $findPackageProfile = [
+        'schema' => OqlosPageDsl::SCHEMA,
+        'revision' => 7,
+        'packages' => [
+            ['id' => 'oqlos-lab-start', 'price' => '3 900 PLN', 'enabled' => true],
+            ['id' => 'oqlos-hardware-rig', 'price' => '7 900 PLN', 'enabled' => false],
+            ['id' => 'oqlos-lab-start', 'price' => '9 999 PLN', 'enabled' => true],
+            'not-a-package',
+            ['name' => 'package without an id'],
+            ['id' => 42, 'price' => '1 PLN'],
+        ],
+    ];
+    $findPackageSnapshot = $findPackageProfile;
+    $findPackageHit = OqlosPageDsl::findPackage($findPackageProfile, 'oqlos-hardware-rig');
+    assertTrue(is_array($findPackageHit) && ($findPackageHit['id'] ?? '') === 'oqlos-hardware-rig', 'findPackage returns the package whose id matches exactly');
+    assertTrue(is_array($findPackageHit) && ($findPackageHit['price'] ?? '') === '7 900 PLN', 'findPackage returns the full stored payload of the matched package');
+    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, 'oqlos-hardware-rig') === $findPackageProfile['packages'][1], 'findPackage returns a payload identical to its stored entry');
+    assertTrue(is_array($findPackageHit) && ($findPackageHit['enabled'] ?? true) === false, 'findPackage still returns defined-but-disabled packages');
+    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, 'oqlos-lab-start') === $findPackageProfile['packages'][0], 'findPackage returns the first match when a package id is defined twice');
+    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, '42') === $findPackageProfile['packages'][5], 'findPackage matches scalar package ids cast to string');
+    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, ' oqlos-hardware-rig ') === $findPackageProfile['packages'][1], 'findPackage trims surrounding whitespace from the requested id');
+    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, '') === null, 'findPackage returns null for the blank id');
+    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, '   ') === null, 'findPackage returns null for a whitespace-only id');
+    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, 'oqlos-enterprise-gxp') === null, 'findPackage returns null for an id that is not defined in the profile');
+    assertTrue(OqlosPageDsl::findPackage($findPackageProfile, 'OQLOS-LAB-START') === null, 'findPackage does not fold case, so the upper-case variant stays unknown');
+    assertTrue(OqlosPageDsl::findPackage(['schema' => OqlosPageDsl::SCHEMA], 'oqlos-lab-start') === null, 'findPackage returns null when the profile carries no packages member');
+    assertTrue(OqlosPageDsl::findPackage(['packages' => 'oqlos-lab-start'], 'oqlos-lab-start') === null, 'findPackage returns null when the packages member is not a list');
+    assertTrue(OqlosPageDsl::findPackage(['packages' => []], 'oqlos-lab-start') === null, 'findPackage returns null for an empty package list');
+    assertTrue(OqlosPageDsl::findPackage(['packages' => ['not-a-package', ['name' => 'no id']]], 'no id') === null, 'findPackage skips malformed entries without a scalar id');
+    assertTrue($findPackageProfile === $findPackageSnapshot, 'findPackage never mutates the profile');
+    $findPackageDefaults = ['packages' => OqlosPageDsl::defaultPackages()];
+    $findPackageEnterprise = OqlosPageDsl::findPackage($findPackageDefaults, 'oqlos-enterprise-gxp');
+    assertTrue(is_array($findPackageEnterprise) && ($findPackageEnterprise['quoteOnly'] ?? false) === true && ($findPackageEnterprise['ctaLabel'] ?? '') === 'Poproś o wycenę', 'findPackage resolves the quote-only Enterprise / ISO 17025 & GxP package from the default catalog');
     // 0-theme-validation. OqlosPageDsl::isValidTheme accepts strictly 'dark' and 'light' without trimming or folding case
     assertTrue(OqlosPageDsl::isValidTheme('dark') === true, "isValidTheme accepts the exact theme 'dark'");
     assertTrue(OqlosPageDsl::isValidTheme('light') === true, "isValidTheme accepts the exact theme 'light'");
