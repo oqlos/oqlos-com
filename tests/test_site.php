@@ -77,6 +77,16 @@ PHP;
 };
 
 try {
+    // 0-theme-validation. OqlosPageDsl::isValidTheme accepts strictly 'dark' and 'light' without trimming or folding case
+    assertTrue(OqlosPageDsl::isValidTheme('dark') === true, "isValidTheme accepts the exact theme 'dark'");
+    assertTrue(OqlosPageDsl::isValidTheme('light') === true, "isValidTheme accepts the exact theme 'light'");
+    assertTrue(OqlosPageDsl::isValidTheme('compact') === false, "isValidTheme rejects 'compact' even though THEMES declares it");
+    assertTrue(OqlosPageDsl::isValidTheme('Dark') === false, "isValidTheme does not fold case for 'Dark'");
+    assertTrue(OqlosPageDsl::isValidTheme('LIGHT') === false, "isValidTheme does not fold case for 'LIGHT'");
+    assertTrue(OqlosPageDsl::isValidTheme(' dark') === false, "isValidTheme does not trim a leading space");
+    assertTrue(OqlosPageDsl::isValidTheme('dark ') === false, "isValidTheme does not trim a trailing space");
+    assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects the empty string');
+
     // 0-etag. ?op=config and ?op=openapi serve deterministic SHA-256 ETags and honor If-None-Match with 304
     $publicIndexScript = dirname(__DIR__) . '/app/public/index.php';
     $expectedEtagOf = static function (string $body): string {
@@ -316,6 +326,19 @@ STUB
     assertTrue(OqlosPageDsl::countSupportedThemes() === 3, 'countSupportedThemes counts dark, light and compact');
     assertTrue(OqlosPageDsl::countSupportedThemes() === OqlosPageDsl::countSupportedThemes(), 'countSupportedThemes is deterministic across repeated calls');
 
+    // 0-normalize-theme. OqlosPageDsl::normalizeTheme: pure whitespace/case normalization defaulting everything else to dark
+    assertTrue(is_string(OqlosPageDsl::normalizeTheme('dark')), 'normalizeTheme returns a string');
+    assertTrue(OqlosPageDsl::normalizeTheme('dark') === 'dark', 'normalizeTheme keeps the canonical dark theme verbatim');
+    assertTrue(OqlosPageDsl::normalizeTheme('light') === 'light', 'normalizeTheme keeps the canonical light theme verbatim');
+    assertTrue(OqlosPageDsl::normalizeTheme('  dark  ') === 'dark', 'normalizeTheme trims surrounding whitespace');
+    assertTrue(OqlosPageDsl::normalizeTheme('LIGHT') === 'light', 'normalizeTheme lowercases the raw input');
+    assertTrue(OqlosPageDsl::normalizeTheme(' Dark ') === 'dark', 'normalizeTheme trims and lowercases in a single pass');
+    assertTrue(OqlosPageDsl::normalizeTheme('compact') === 'dark', 'normalizeTheme defaults the unsupported compact theme to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('') === 'dark', 'normalizeTheme defaults the empty string to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('   ') === 'dark', 'normalizeTheme defaults whitespace-only input to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('neon') === 'dark', 'normalizeTheme defaults an unknown theme to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('dark') === OqlosPageDsl::normalizeTheme('dark'), 'normalizeTheme is deterministic across repeated calls');
+
     // 0-enabled-packages. OqlosPageDsl::enabledPackages: pure re-indexed listing of the enabled B2B packages
     assertTrue(OqlosPageDsl::enabledPackages([]) === [], 'enabledPackages returns an empty list when the packages member is missing');
     assertTrue(OqlosPageDsl::enabledPackages(['packages' => []]) === [], 'enabledPackages returns an empty list for an empty packages member');
@@ -341,6 +364,26 @@ STUB
     assertTrue($epProfile === $epSnapshot, 'enabledPackages never mutates the profile');
     assertTrue(OqlosPageDsl::enabledPackages($epProfile) === $epList, 'enabledPackages is deterministic across repeated calls');
     assertTrue(count(OqlosPageDsl::enabledPackages(['packages' => OqlosPageDsl::defaultPackages()])) === 4, 'enabledPackages keeps all four enabled default packages');
+
+    // 0-revision-param. OqlosPageDsl::validateRevisionParam: pure parser for canonical 1..9999999 revision query strings
+    assertTrue(is_int(OqlosPageDsl::validateRevisionParam('1')), 'validateRevisionParam returns an int for a canonical revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('1') === 1, 'validateRevisionParam accepts the smallest revision 1');
+    assertTrue(OqlosPageDsl::validateRevisionParam('42') === 42, 'validateRevisionParam parses a canonical decimal revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('9999999') === 9999999, 'validateRevisionParam accepts the largest revision 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam('10000000') === null, 'validateRevisionParam rejects revisions above 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam(null) === null, 'validateRevisionParam returns null for a missing (null) parameter');
+    assertTrue(OqlosPageDsl::validateRevisionParam('') === null, 'validateRevisionParam returns null for an empty string');
+    assertTrue(OqlosPageDsl::validateRevisionParam('0') === null, 'validateRevisionParam rejects the zero revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('-5') === null, 'validateRevisionParam rejects negative revisions');
+    assertTrue(OqlosPageDsl::validateRevisionParam('007') === null, 'validateRevisionParam rejects leading zeros');
+    assertTrue(OqlosPageDsl::validateRevisionParam('abc') === null, 'validateRevisionParam rejects alphabetic input');
+    assertTrue(OqlosPageDsl::validateRevisionParam('7a') === null, 'validateRevisionParam rejects digits followed by garbage');
+    assertTrue(OqlosPageDsl::validateRevisionParam('5.0') === null, 'validateRevisionParam rejects decimal fractions');
+    assertTrue(OqlosPageDsl::validateRevisionParam('+5') === null, 'validateRevisionParam rejects an explicit plus sign');
+    assertTrue(OqlosPageDsl::validateRevisionParam(' 5') === null, 'validateRevisionParam rejects leading whitespace');
+    assertTrue(OqlosPageDsl::validateRevisionParam('5 ') === null, 'validateRevisionParam rejects trailing whitespace');
+    assertTrue(OqlosPageDsl::validateRevisionParam("5\n") === null, 'validateRevisionParam rejects a trailing newline');
+    assertTrue(OqlosPageDsl::validateRevisionParam('10') === OqlosPageDsl::validateRevisionParam('10'), 'validateRevisionParam is deterministic across repeated calls');
 
     // 0-security. RFC 9116 security.txt asset, ?op=security fallback and the OpenAPI path listing
     $securityTxtPath = dirname(__DIR__) . '/app/public/.well-known/security.txt';
@@ -371,6 +414,19 @@ STUB
     assertTrue(str_contains(OqlosRenderer::renderRobotsTxt('example.test'), 'Sitemap: https://example.test/sitemap.xml'), 'renderRobotsTxt builds the sitemap URL from the sanitized lowercase host');
     assertTrue(OqlosRenderer::renderRobotsTxt('') === "User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: https:///sitemap.xml\n", 'renderRobotsTxt keeps the fixed four-directive layout even for an empty domain');
     assertTrue(OqlosRenderer::renderRobotsTxt('oqlos.com') === OqlosRenderer::renderRobotsTxt('oqlos.com'), 'renderRobotsTxt is deterministic across repeated calls');
+
+    // 0-pkce. OqlosAuth::buildPkceChallenge: pure RFC 7636 S256 code challenge base64url(sha256($verifier, true)) without padding
+    $pkceVerifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    $pkceChallenge = OqlosAuth::buildPkceChallenge($pkceVerifier);
+    assertTrue(is_string($pkceChallenge), 'buildPkceChallenge returns a string');
+    assertTrue($pkceChallenge === 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', 'buildPkceChallenge reproduces the RFC 7636 appendix B S256 test vector');
+    assertTrue(OqlosAuth::isValidPkceVerifier($pkceVerifier), 'the RFC 7636 appendix B verifier passes isValidPkceVerifier');
+    assertTrue(preg_match('/^[A-Za-z0-9_-]{43}$/D', $pkceChallenge) === 1, 'buildPkceChallenge emits exactly 43 unpadded base64url characters for the 32-byte SHA-256 digest');
+    assertTrue(!str_contains($pkceChallenge, '=') && !str_contains($pkceChallenge, '+') && !str_contains($pkceChallenge, '/'), 'buildPkceChallenge never emits base64 padding or the standard +/ alphabet');
+    assertTrue($pkceChallenge === rtrim(strtr(base64_encode(hash('sha256', $pkceVerifier, true)), '+/', '-_'), '='), 'buildPkceChallenge equals an independently computed base64url(sha256($verifier, true)) with padding stripped');
+    assertTrue(OqlosAuth::buildPkceChallenge($pkceVerifier) === $pkceChallenge, 'buildPkceChallenge is deterministic across repeated calls');
+    assertTrue(OqlosAuth::buildPkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXl') !== $pkceChallenge, 'buildPkceChallenge changes the output when a single verifier character changes');
+    assertTrue(OqlosAuth::buildPkceChallenge('') === '47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU', 'buildPkceChallenge maps the empty verifier to the unpadded base64url SHA-256 of the empty string');
 
     // 0. OqlosAuth::maskEmail: pure display masking with a fixed-length mask
     assertTrue(is_string(OqlosAuth::maskEmail('tom@sapletta.com')), 'maskEmail returns a string');
