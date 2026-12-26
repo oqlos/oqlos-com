@@ -279,6 +279,39 @@ DSL;
         'ghp_shorttoken',
         'glpat-abc123',
         'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9',
+    ] as $secretLike) {
+        assertTrue(OqlosConfigDsl::hasSecretPattern($secretLike), 'hasSecretPattern detects a secret prefix');
+        assertTrue(OqlosConfigDsl::hasSecretPattern($secretLike), 'hasSecretPattern is pure: a second call returns the same result');
+    }
+    foreach ([
+        '',
+        'minis',
+        'qwen3.5:9b',
+        'max_params = 4b',
+    ] as $notSecret) {
+        assertTrue(!OqlosConfigDsl::hasSecretPattern($notSecret), 'hasSecretPattern ignores ordinary configuration text');
+    }
+
+    foreach ([
+        "token = \"glpat-abc12345\"\n",
+        "auth = \"Bearer eyJhbGciOiJIUzI1NiJ9\"\n",
+    ] as $prefixSecretDsl) {
+        $prefixRejected = false;
+        try {
+            OqlosConfigDsl::parseDslText($prefixSecretDsl);
+        } catch (RuntimeException $e) {
+            $prefixRejected = ($e->getCode() === 422);
+        }
+        assertTrue($prefixRejected, 'secret prefix rejected with 422 via hasSecretPattern');
+    }
+
+    // 2b. Pure secret-prefix detector: OqlosConfigDsl::hasSecretPattern() (no state mutation)
+    foreach ([
+        'sk-or-v1-abc123',
+        'api_key = "sk-live-short"',
+        'ghp_shorttoken',
+        'glpat-abc123',
+        'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9',
         'sk-0123456789abcdef0123',
     ] as $secretSample) {
         assertTrue(OqlosConfigDsl::hasSecretPattern($secretSample), 'hasSecretPattern detects: ' . $secretSample);
