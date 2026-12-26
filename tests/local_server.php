@@ -13,7 +13,8 @@ function localPort(string $part): ?int
         if ((string)getenv('CI') !== '') {
             throw new RuntimeException("No local connections in CI, cannot check: {$part} ({$error})");
         }
-        echo "NOT CHECKED here, no local connections: {$part}\n";
+        // Not echo: printed text counts as sent headers, and a later session_start() in the same test would fail.
+        fwrite(STDERR, "NOT CHECKED here, no local connections: {$part}\n");
         return null;
     }
     $port = (int)substr((string)strrchr((string)stream_socket_get_name($sock, false), ':'), 1);
