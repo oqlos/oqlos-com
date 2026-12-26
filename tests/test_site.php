@@ -206,6 +206,25 @@ try {
     assertTrue(OqlosPageDsl::isValidTheme('dark ') === false, "isValidTheme does not trim a trailing space");
     assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects the empty string');
 
+    // 0-section-id. OqlosPageDsl::isKnownSectionId strictly matches self::SECTION_IDS without trimming, folding case or any side effects
+    assertTrue(method_exists(OqlosPageDsl::class, 'isKnownSectionId'), 'OqlosPageDsl defines the pure isKnownSectionId membership check');
+    assertTrue(OqlosPageDsl::isKnownSectionId('ecosystem') === true, "isKnownSectionId accepts the declared section id 'ecosystem'");
+    assertTrue(OqlosPageDsl::isKnownSectionId('offer') === true, "isKnownSectionId accepts the declared section id 'offer'");
+    assertTrue(OqlosPageDsl::isKnownSectionId('hardware') === true, "isKnownSectionId accepts the declared section id 'hardware'");
+    assertTrue(OqlosPageDsl::isKnownSectionId('quickstart') === true, "isKnownSectionId accepts the declared section id 'quickstart'");
+    assertTrue(OqlosPageDsl::isKnownSectionId('architecture') === true, "isKnownSectionId accepts the declared section id 'architecture'");
+    foreach (OqlosPageDsl::SECTION_IDS as $declaredSectionId) {
+        assertTrue(OqlosPageDsl::isKnownSectionId($declaredSectionId) === true, 'isKnownSectionId accepts every member of the declared SECTION_IDS allowlist');
+    }
+    assertTrue(OqlosPageDsl::isKnownSectionId('Ecosystem') === false, 'isKnownSectionId does not fold case for the capitalized variant');
+    assertTrue(OqlosPageDsl::isKnownSectionId('OFFER') === false, 'isKnownSectionId does not fold case for the upper-case variant');
+    assertTrue(OqlosPageDsl::isKnownSectionId(' hardware') === false, 'isKnownSectionId does not trim a leading space');
+    assertTrue(OqlosPageDsl::isKnownSectionId('hardware ') === false, 'isKnownSectionId does not trim a trailing space');
+    assertTrue(OqlosPageDsl::isKnownSectionId('') === false, 'isKnownSectionId rejects the empty string');
+    assertTrue(OqlosPageDsl::isKnownSectionId('pricing') === false, 'isKnownSectionId rejects an undeclared section id');
+    assertTrue(OqlosPageDsl::isKnownSectionId('contact') === false, 'isKnownSectionId rejects the undeclared contact section id');
+    assertTrue(OqlosPageDsl::SECTION_IDS === ['ecosystem', 'offer', 'hardware', 'quickstart', 'architecture'], 'isKnownSectionId leaves the declared SECTION_IDS allowlist untouched');
+
     // 0-revision-param. OqlosPageDsl::validateRevisionParam accepts only canonical 1..9999999 decimals and maps null, empty, zero, negative, leading-zero and non-numeric inputs to null
     assertTrue(method_exists(OqlosPageDsl::class, 'validateRevisionParam'), 'OqlosPageDsl defines the pure validateRevisionParam revision parser');
     assertTrue(OqlosPageDsl::validateRevisionParam('1') === 1, 'validateRevisionParam accepts the smallest canonical revision 1');
