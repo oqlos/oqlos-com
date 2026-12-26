@@ -76,6 +76,50 @@ PHP;
     return ['exit' => $exitCode, 'status' => $status, 'body' => $stdout, 'stderr' => $stderr];
 };
 
+// 0-etag-json-single-place. app/public/index.php keeps exactly one place that computes the JSON ETag
+// (oqlos_etag_for), exactly one place that emits 304 Not Modified (oqlos_serve_with_etag) and exactly one
+// If-None-Match comparator (oqlos_etag_matches -> OqlosHttp::etagMatches(), shared with app/api/index.php
+// and app/admin/api.php). config, languages, packages, catalog, openapi and legal metadata JSON delegate
+// to oqlos_serve_with_etag(), so their status codes, headers and bodies come from one code path and stay
+// identical to the pre-refactor responses: no If-None-Match -> 200 with the ETag and body, a matching or
+// weak matching ETag -> 304 without a body, a non-matching ETag -> 200 with the byte-identical body.
+// Headers cannot be asserted from the CLI SAPI (headers_list() is empty there); the $canBindLoopback
+// parity suite below already pins the ETag/Cache-Control/Content-Type headers of this single helper.
+// Forced difference, described and checked separately: before this change only config/openapi parsed
+// multi-value If-None-Match lists via oqlos_etag_matches(); languages/packages/catalog/legal metadata
+// compared the raw header string, so a comma-separated list containing the current ETag answered 200
+// there. After the change every JSON operation answers 304 when any listed ETag matches (asserted per
+// op below via the multi-value If-None-Match scenario).
+$etagIndexPath = dirname(__DIR__) . '/app/public/index.php';
+$etagIndexSource = (string)file_get_contents($etagIndexPath);
+assertTrue(substr_count($etagIndexSource, "substr(hash('sha256'") === 1, 'index.php computes the response ETag in exactly one place (oqlos_etag_for)');
+assertTrue(substr_count($etagIndexSource, 'http_response_code(304)') === 1, 'index.php emits 304 Not Modified in exactly one place (oqlos_serve_with_etag)');
+assertTrue(substr_count($etagIndexSource, "oqlos_serve_with_etag(\$json, 'application/json; charset=utf-8')") === 6, 'config, languages, packages, catalog, openapi and legal metadata JSON all delegate ETag/304 handling to the one oqlos_serve_with_etag() helper');
+$etagJsonOps = [
+    'config' => ['op' => 'config'],
+    'languages' => ['op' => 'languages'],
+    'packages' => ['op' => 'packages'],
+    'catalog' => ['op' => 'catalog'],
+    'openapi' => ['op' => 'openapi'],
+    'legal-privacy-json' => ['op' => 'legal', 'doc' => 'privacy', 'format' => 'json'],
+];
+foreach ($etagJsonOps as $etagOpName => $etagQuery) {
+    $etagBase = $invokeLocalPhp($etagIndexPath, $etagQuery, [], $sessDir);
+    assertTrue($etagBase['exit'] === 0 && $etagBase['status'] === 200, "{$etagOpName}: without If-None-Match answers 200");
+    assertTrue($etagBase['body'] !== '' && $etagBase['body'][0] === '{', "{$etagOpName}: without If-None-Match answers a JSON body");
+    $etagAgain = $invokeLocalPhp($etagIndexPath, $etagQuery, [], $sessDir);
+    assertTrue($etagAgain['status'] === 200 && $etagAgain['body'] === $etagBase['body'], "{$etagOpName}: the body and therefore the ETag are deterministic");
+    $etagValue = '"' . substr(hash('sha256', $etagBase['body']), 0, 24) . '"';
+    $etagHit = $invokeLocalPhp($etagIndexPath, $etagQuery, [], $sessDir, ['HTTP_IF_NONE_MATCH' => $etagValue]);
+    assertTrue($etagHit['status'] === 304 && $etagHit['body'] === '', "{$etagOpName}: a matching If-None-Match answers 304 without a body");
+    $etagWeak = $invokeLocalPhp($etagIndexPath, $etagQuery, [], $sessDir, ['HTTP_IF_NONE_MATCH' => 'W/' . $etagValue]);
+    assertTrue($etagWeak['status'] === 304 && $etagWeak['body'] === '', "{$etagOpName}: a single weak W/ ETag still answers 304 without a body");
+    $etagMiss = $invokeLocalPhp($etagIndexPath, $etagQuery, [], $sessDir, ['HTTP_IF_NONE_MATCH' => '"ffffffffffffffffffffffff"']);
+    assertTrue($etagMiss['status'] === 200 && $etagMiss['body'] === $etagBase['body'], "{$etagOpName}: a non-matching If-None-Match answers 200 with the identical body");
+    $etagList = $invokeLocalPhp($etagIndexPath, $etagQuery, [], $sessDir, ['HTTP_IF_NONE_MATCH' => '"ffffffffffffffffffffffff", ' . $etagValue]);
+    assertTrue($etagList['status'] === 304 && $etagList['body'] === '', "{$etagOpName}: a multi-value If-None-Match list containing the ETag answers 304 without a body (handling unified by this change)");
+}
+
 try {
     // 0-enabled-package-ids. OqlosPageDsl::enabledPackageIds: pure, read-only projection of the enabled B2B packages onto string ids preserving catalog order; disabled and malformed entries contribute no id and the profile is never mutated
     assertTrue(method_exists(OqlosPageDsl::class, 'enabledPackageIds'), 'OqlosPageDsl defines the enabledPackageIds catalog projection');
@@ -162,6 +206,25 @@ try {
     assertTrue(OqlosPageDsl::isValidTheme('dark ') === false, "isValidTheme does not trim a trailing space");
     assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects the empty string');
 
+    // 0-section-id. OqlosPageDsl::isKnownSectionId strictly matches self::SECTION_IDS without trimming, folding case or any side effects
+    assertTrue(method_exists(OqlosPageDsl::class, 'isKnownSectionId'), 'OqlosPageDsl defines the pure isKnownSectionId membership check');
+    assertTrue(OqlosPageDsl::isKnownSectionId('ecosystem') === true, "isKnownSectionId accepts the declared section id 'ecosystem'");
+    assertTrue(OqlosPageDsl::isKnownSectionId('offer') === true, "isKnownSectionId accepts the declared section id 'offer'");
+    assertTrue(OqlosPageDsl::isKnownSectionId('hardware') === true, "isKnownSectionId accepts the declared section id 'hardware'");
+    assertTrue(OqlosPageDsl::isKnownSectionId('quickstart') === true, "isKnownSectionId accepts the declared section id 'quickstart'");
+    assertTrue(OqlosPageDsl::isKnownSectionId('architecture') === true, "isKnownSectionId accepts the declared section id 'architecture'");
+    foreach (OqlosPageDsl::SECTION_IDS as $declaredSectionId) {
+        assertTrue(OqlosPageDsl::isKnownSectionId($declaredSectionId) === true, 'isKnownSectionId accepts every member of the declared SECTION_IDS allowlist');
+    }
+    assertTrue(OqlosPageDsl::isKnownSectionId('Ecosystem') === false, 'isKnownSectionId does not fold case for the capitalized variant');
+    assertTrue(OqlosPageDsl::isKnownSectionId('OFFER') === false, 'isKnownSectionId does not fold case for the upper-case variant');
+    assertTrue(OqlosPageDsl::isKnownSectionId(' hardware') === false, 'isKnownSectionId does not trim a leading space');
+    assertTrue(OqlosPageDsl::isKnownSectionId('hardware ') === false, 'isKnownSectionId does not trim a trailing space');
+    assertTrue(OqlosPageDsl::isKnownSectionId('') === false, 'isKnownSectionId rejects the empty string');
+    assertTrue(OqlosPageDsl::isKnownSectionId('pricing') === false, 'isKnownSectionId rejects an undeclared section id');
+    assertTrue(OqlosPageDsl::isKnownSectionId('contact') === false, 'isKnownSectionId rejects the undeclared contact section id');
+    assertTrue(OqlosPageDsl::SECTION_IDS === ['ecosystem', 'offer', 'hardware', 'quickstart', 'architecture'], 'isKnownSectionId leaves the declared SECTION_IDS allowlist untouched');
+
     // 0-revision-param. OqlosPageDsl::validateRevisionParam accepts only canonical 1..9999999 decimals and maps null, empty, zero, negative, leading-zero and non-numeric inputs to null
     assertTrue(method_exists(OqlosPageDsl::class, 'validateRevisionParam'), 'OqlosPageDsl defines the pure validateRevisionParam revision parser');
     assertTrue(OqlosPageDsl::validateRevisionParam('1') === 1, 'validateRevisionParam accepts the smallest canonical revision 1');
@@ -191,6 +254,27 @@ try {
     $escapeHtmlBroken = OqlosRenderer::escapeHtml("bad\x80utf8");
     assertTrue($escapeHtmlBroken !== '' && str_contains($escapeHtmlBroken, "\u{FFFD}") && !str_contains($escapeHtmlBroken, "\x80"), 'escapeHtml substitutes U+FFFD for malformed UTF-8 bytes instead of returning an empty string');
 
+    // 0-canonical-url. OqlosRenderer::canonicalUrl is a pure https:// URL builder: the host is sanitized exactly like renderRobotsTxt and the path is normalized to one leading slash, while control characters and dot-dot traversal segments fall back to the root path
+    assertTrue(method_exists(OqlosRenderer::class, 'canonicalUrl'), 'OqlosRenderer defines the pure canonicalUrl helper');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com') === 'https://oqlos.com/', 'canonicalUrl maps a bare domain to the https root URL through the default root path');
+    assertTrue(OqlosRenderer::canonicalUrl('OQLOS.COM') === 'https://oqlos.com/', 'canonicalUrl lowercases the host');
+    assertTrue(OqlosRenderer::canonicalUrl('  oqlos.com  ') === 'https://oqlos.com/', 'canonicalUrl trims surrounding whitespace from the host');
+    assertTrue(OqlosRenderer::canonicalUrl('https://oqlos.com') === 'https://oqlos.com/', 'canonicalUrl strips an explicit https:// scheme from the host');
+    assertTrue(OqlosRenderer::canonicalUrl('http://oqlos.com:8080/extra') === 'https://oqlos.com/', 'canonicalUrl drops the scheme, port and path from the host and always emits https');
+    assertTrue(OqlosRenderer::canonicalUrl("oqlos.com\r\nX-Injected: 1", '/') === 'https://oqlos.com/', 'canonicalUrl never lets control characters in the host reach the URL');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/') === 'https://oqlos.com/', 'canonicalUrl keeps the explicit root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', 'oferta/b2b') === 'https://oqlos.com/oferta/b2b', 'canonicalUrl prepends the missing leading slash to the path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '///oferta') === 'https://oqlos.com/oferta', 'canonicalUrl normalizes the path to exactly one leading slash');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta/b2b?x=1') === 'https://oqlos.com/oferta/b2b?x=1', 'canonicalUrl preserves query strings inside the path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/../admin') === 'https://oqlos.com/', 'canonicalUrl rejects a leading traversal segment by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta/../admin') === 'https://oqlos.com/', 'canonicalUrl rejects an inner dot-dot traversal segment by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta/..') === 'https://oqlos.com/', 'canonicalUrl rejects a trailing dot-dot traversal segment by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/oferta\nx") === 'https://oqlos.com/', 'canonicalUrl rejects newline control characters by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/oferta\x00") === 'https://oqlos.com/', 'canonicalUrl rejects NUL control characters by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', "/oferta\x7f") === 'https://oqlos.com/', 'canonicalUrl rejects DEL control characters by falling back to the root path');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/..hidden') === 'https://oqlos.com/..hidden', 'canonicalUrl keeps a dot-dot prefix that is not a whole traversal segment');
+    assertTrue(OqlosRenderer::canonicalUrl('oqlos.com', '/oferta..b2b') === 'https://oqlos.com/oferta..b2b', 'canonicalUrl keeps a dot-dot run inside a segment that is not a traversal');
+
     // 0-etag. ?op=config, ?op=openapi and ?op=sitemap serve deterministic SHA-256 ETags and honor If-None-Match with 304
     $publicIndexScript = dirname(__DIR__) . '/app/public/index.php';
     $expectedEtagOf = static function (string $body): string {
@@ -218,7 +302,6 @@ try {
     }
     $publicIndexSource = (string)file_get_contents($publicIndexScript);
     assertTrue(str_contains($publicIndexSource, 'function oqlos_etag_for(string $body): string'), 'index.php defines the pure deterministic SHA-256 ETag helper oqlos_etag_for');
-    assertTrue(substr_count($publicIndexSource, "oqlos_serve_with_etag(\$json, 'application/json; charset=utf-8');") === 2, 'op=config and op=openapi both delegate ETag/304 handling to oqlos_serve_with_etag');
     // 0-sitemap. GET /?op=sitemap emits application/xml from OqlosPageDsl::exportSitemapXml with SHA-256 ETag/304 support and ?op=openapi lists the path
     assertTrue(str_contains($publicIndexSource, "if (\$op === 'sitemap')"), 'index.php exposes the GET /?op=sitemap endpoint');
     assertTrue(str_contains($publicIndexSource, 'OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile))'), 'op=sitemap emits the sitemap from OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile))');
