@@ -192,6 +192,254 @@ try {
     assertTrue(is_array($okFile) && ($okFile['logs'] ?? null) === [$plLine, 'second'] && ($okFile['envelope']['log_event_id'] ?? '') === $ok['log_event_id'], 'The stored file reads as JSON and keeps the Polish characters');
     assertTrue(count(glob($okDir . '/*.tmp') ?: []) === 0, 'No temporary file stays after a correct write');
 
+    // The list walks page by page: ?since, ?status and ?cursor (answered with next_cursor)
+    // return every allowed entry exactly once, also when many share one second; a new entry
+    // stored between two pages neither repeats nor hides an older one; a reader never sees
+    // a foreign entry, also with a cursor of another reader; a wrong value answers 422;
+    // without the new parameters the answer is as before.
+    $fetchPage = static function (string $dir, int $limit, ?callable $filter = null, string $since = '', string $status = '', string $cursor = ''): array {
+        $next = null;
+        $items = OqlosUribusLogs::listPage($dir, $limit, $since, $status, $cursor, $filter, $next);
+        return ['items' => $items, 'next_cursor' => $next];
+    };
+    $setReceivedAt = static function (string $dir, string $logEventId, int $ts): void {
+        $file = $dir . '/' . $logEventId . '.json';
+        $data = json_decode((string)file_get_contents($file), true);
+        $data['envelope']['result']['received_at'] = date('c', $ts);
+        file_put_contents($file, json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    };
+    // Seven entries of one device with one received_at: the second alone cannot order them.
+    $pg = $tmp . '/paging';
+    $pgIds = [];
+    $pgTs = time() - 600;
+    foreach (['pg1', 'pg2', 'pg3', 'pg4', 'pg5', 'pg6', 'pg7'] as $pgCmd) {
+        $envPg = OqlosUribusLogs::ingest($pg, ['actor' => 'device:pg', 'command_id' => md5($pgCmd), 'logs' => ['log ' . $pgCmd]], 'device:pg');
+        $pgIds[$envPg['log_event_id']] = true;
+        $setReceivedAt($pg, $envPg['log_event_id'], $pgTs);
+    }
+    $seenPg = [];
+    $curPg = '';
+    $pagesPg = 0;
+    do {
+        $resPg = $fetchPage($pg, 2, null, '', '', $curPg);
+        $pagesPg++;
+        assertTrue($pagesPg <= 4 && count($resPg['items']) >= 1 && count($resPg['items']) <= 2, 'Seven entries with limit=2 walk in at most four pages of one or two entries');
+        foreach ($resPg['items'] as $ePg) {
+            assertTrue(!isset($seenPg[$ePg['log_event_id']]), 'The walk must return every entry exactly once, also in one second');
+            $seenPg[$ePg['log_event_id']] = true;
+        }
+        $curPg = (string)$resPg['next_cursor'];
+    } while ($curPg !== '');
+    assertTrue($pagesPg === 4 && $seenPg == $pgIds, 'Seven entries with limit=2: four pages and every entry exactly once');
+    // A new entry stored between two pages: page one keeps its two entries, the older ones
+    // continue right after them, and the new one does not appear on the later pages.
+    $firstPg = $fetchPage($pg, 2, null);
+    assertTrue(count($firstPg['items']) === 2 && is_string($firstPg['next_cursor']) && $firstPg['next_cursor'] !== '', 'A full page hands out a cursor');
+    $betweenPg = OqlosUribusLogs::ingest($pg, ['actor' => 'device:pg', 'command_id' => md5('pg-new'), 'logs' => ['log pg-new']], 'device:pg');
+    $firstPgIds = array_map(static fn(array $e): string => (string)$e['log_event_id'], $firstPg['items']);
+    $restPg = [];
+    $curPg = (string)$firstPg['next_cursor'];
+    $pagesPg = 0;
+    while ($curPg !== '') {
+        $resPg = $fetchPage($pg, 2, null, '', '', $curPg);
+        $pagesPg++;
+        assertTrue($pagesPg <= 4, 'The rest of the walk must end');
+        foreach ($resPg['items'] as $ePg) {
+            assertTrue(!isset($restPg[$ePg['log_event_id']]) && !in_array($ePg['log_event_id'], $firstPgIds, true), 'No entry repeats after a new one is stored between two pages');
+            assertTrue($ePg['log_event_id'] !== $betweenPg['log_event_id'], 'The entry stored after page one does not appear on later pages');
+            $restPg[$ePg['log_event_id']] = true;
+        }
+        $curPg = (string)$resPg['next_cursor'];
+    }
+    $olderPg = $pgIds;
+    foreach ($firstPgIds as $idPg) {
+        unset($olderPg[$idPg]);
+    }
+    assertTrue($restPg == $olderPg, 'The five older entries follow page one exactly: none repeated, none skipped');
+    // A reader sees only its own entries, also with a cursor that the walk gave another reader.
+    $iso = $tmp . '/isolation';
+    $isoSend = static function (string $dev, string $cmd) use ($iso): string {
+        $envIso = OqlosUribusLogs::ingest($iso, ['command_id' => md5($cmd), 'logs' => ['log ' . $cmd]], 'device:' . $dev);
+        return (string)$envIso['log_event_id'];
+    };
+    $ownIso = ['a' => [], 'b' => []];
+    foreach (['1', '2', '3'] as $nIso) {
+        $ownIso['a'][$isoSend('a', 'iso-a' . $nIso)] = true;
+        $ownIso['b'][$isoSend('b', 'iso-b' . $nIso)] = true;
+    }
+    $onlyDevice = static function (string $dev): callable {
+        return static fn(array $env): bool => (string)($env['result']['ingest_auth'] ?? '') === 'device:' . $dev;
+    };
+    foreach (['a', 'b'] as $devIso) {
+        $seenIso = [];
+        $curIso = '';
+        $pagesIso = 0;
+        do {
+            $resIso = $fetchPage($iso, 2, $onlyDevice($devIso), '', '', $curIso);
+            $pagesIso++;
+            assertTrue($pagesIso <= 3, "The walk of device {$devIso} must end");
+            foreach ($resIso['items'] as $eIso) {
+                assertTrue(!isset($seenIso[$eIso['log_event_id']]), 'The walk of one device must return every entry once');
+                $seenIso[$eIso['log_event_id']] = true;
+            }
+            $curIso = (string)$resIso['next_cursor'];
+        } while ($curIso !== '');
+        assertTrue($seenIso == $ownIso[$devIso], "Device {$devIso} reads exactly its own three entries");
+    }
+    $pageOfB = $fetchPage($iso, 2, $onlyDevice('b'));
+    $cursorOfB = (string)$pageOfB['next_cursor'];
+    assertTrue($cursorOfB !== '', 'The walk of b hands out a cursor');
+    $withForeign = $fetchPage($iso, 100, $onlyDevice('a'), '', '', $cursorOfB);
+    foreach ($withForeign['items'] as $eIso) {
+        assertTrue(isset($ownIso['a'][$eIso['log_event_id']]), 'A cursor of another device must never show its entries');
+    }
+    // A wrong value of since, status or cursor answers 422.
+    $expect422 = static function (string $since, string $status, string $cursor, string $msg) use ($iso): void {
+        $code = 0;
+        try {
+            $next = null;
+            OqlosUribusLogs::listPage($iso, 5, $since, $status, $cursor, null, $next);
+        } catch (\InvalidArgumentException $e) {
+            $code = $e->getCode();
+        }
+        assertTrue($code === 422, $msg);
+    };
+    $expect422('nie-data', '', '', 'A since that is not ISO 8601 answers 422');
+    $expect422('2026-12', '', '', 'A since without a full date answers 422');
+    $expect422('', 'nope', '', 'An unknown status answers 422');
+    $expect422('', 'SUCCEEDED', '', 'Status is case-sensitive and answers 422');
+    $expect422('', '', 'zzz', 'A cursor that is not a position answers 422');
+    $expect422('', '', '1797960000.abc', 'A cursor with a short identifier answers 422');
+    // since and status narrow the list before paging.
+    $flt = $tmp . '/filters';
+    $fOk = OqlosUribusLogs::ingest($flt, ['actor' => 'device:f', 'command_id' => md5('f-ok'), 'status' => 'succeeded', 'logs' => ['ok']], 'device:f');
+    $fFailed = OqlosUribusLogs::ingest($flt, ['actor' => 'device:f', 'command_id' => md5('f-failed'), 'status' => 'failed', 'logs' => ['failed']], 'device:f');
+    $setReceivedAt($flt, $fOk['log_event_id'], time() - 600);
+    $onlyFailed = $fetchPage($flt, 25, null, '', 'failed');
+    assertTrue(count($onlyFailed['items']) === 1 && $onlyFailed['items'][0]['log_event_id'] === $fFailed['log_event_id'], 'status=failed returns only the failed entry');
+    $onlyNew = $fetchPage($flt, 25, null, date('c', time() - 300));
+    assertTrue(count($onlyNew['items']) === 1 && $onlyNew['items'][0]['log_event_id'] === $fFailed['log_event_id'], 'since returns only the entries received not earlier than it');
+    // Without the new parameters the answer is as before: the same entries as listEnvelopes.
+    $legacyList = OqlosUribusLogs::listEnvelopes($tmp, OqlosUribusLogs::MAX_STORED_FILES);
+    $defaultPage = $fetchPage($tmp, OqlosUribusLogs::MAX_STORED_FILES, null);
+    $legacyIds = array_map(static fn(array $e): string => (string)$e['log_event_id'], $legacyList);
+    $defaultIds = array_map(static fn(array $e): string => (string)$e['log_event_id'], $defaultPage['items']);
+    sort($legacyIds);
+    sort($defaultIds);
+    assertTrue($legacyIds !== [] && $legacyIds === $defaultIds && $defaultPage['next_cursor'] === null, 'Without since, status and cursor the list is as before');
+
+    // The bound of one device and the bound of the whole store are constants in one place.
+    $perLimit = OqlosUribusLogs::MAX_STORED_FILES_PER_ACTOR;
+    $totLimit = OqlosUribusLogs::MAX_STORED_FILES;
+    assertTrue($perLimit >= 1 && $totLimit > $perLimit, 'MAX_STORED_FILES_PER_ACTOR and MAX_STORED_FILES are constants in one place and the device one is the smaller');
+    $readStore = static function (string $dir): array {
+        $byActor = [];
+        foreach (glob($dir . '/uribus-log-*.json') ?: [] as $file) {
+            $data = json_decode((string)file_get_contents($file), true);
+            if (!is_array($data)) {
+                continue;
+            }
+            $env = isset($data['envelope']) && is_array($data['envelope']) ? $data['envelope'] : $data;
+            $byActor[(string)($env['actor'] ?? '')][] = (string)($env['command_id'] ?? '');
+        }
+        return $byActor;
+    };
+    $sameSet = static function (array $a, array $b): bool {
+        sort($a);
+        sort($b);
+        return $a === $b;
+    };
+
+    // One entry of device a and one entry written before the change, then 100 and 50 more entries of device b
+    $perDir = $tmp . '/perdevice';
+    mkdir($perDir, 0700);
+    $past = time() - 100000;
+    $age = 0;
+    $aEnv = OqlosUribusLogs::ingest($perDir, ['actor' => 'device:a', 'logs' => ['log of a']], 'device:a');
+    touch($perDir . '/' . $aEnv['log_event_id'] . '.json', $past + ++$age);
+    $oldCmd = md5('perdevice-old');
+    $oldId = 'uribus-log-' . substr($oldCmd, 0, 16);
+    file_put_contents($perDir . '/' . $oldId . '.json', json_encode(['envelope' => [
+        'schema' => 'uritime.uribus/v1', 'ok' => true, 'actor' => 'device:stary', 'command_id' => $oldCmd,
+        'log_event_id' => $oldId, 'replayed' => false, 'status' => 'succeeded', 'subject' => 'urt.oqlos.device.logs',
+        'tenant' => 'default', 'uri' => 'proc://uribus/logs/ingest', 'result' => ['ingest_auth' => 'device:stary'],
+    ], 'logs' => ['stary wpis']]));
+    touch($perDir . '/' . $oldId . '.json', $past + ++$age);
+    // Every file gets its own age, so "the oldest goes first" is checked exactly and not by the clock.
+    $flood = static function (string $dir, string $dev, int $from, int $to) use ($past, &$age): array {
+        $cmds = [];
+        for ($i = $from; $i <= $to; $i++) {
+            $cmd = md5('flood-' . $dev . '-' . $i);
+            $env = OqlosUribusLogs::ingest($dir, ['actor' => 'device:' . $dev, 'command_id' => $cmd, 'logs' => [$dev . ' ' . $i]], 'device:' . $dev);
+            assertTrue($env['replayed'] === false && $env['log_event_id'] === 'uribus-log-' . substr($cmd, 0, 16), "Entry {$i} of device {$dev} is stored under its own identifier");
+            touch($dir . '/' . $env['log_event_id'] . '.json', $past + ++$age);
+            $cmds[$i] = $cmd;
+        }
+        return $cmds;
+    };
+    $extra = 50;
+    $bCmds = $flood($perDir, 'b', 1, $perLimit) + $flood($perDir, 'b', $perLimit + 1, $perLimit + $extra);
+    $store = $readStore($perDir);
+    $bCount = count($store['device:b'] ?? []);
+    assertTrue($bCount <= $perLimit, 'Device b keeps at most MAX_STORED_FILES_PER_ACTOR entries');
+    assertTrue($bCount === $perLimit, 'After ' . ($perLimit + $extra) . ' entries device b keeps exactly its limit');
+    assertTrue(($store['device:a'] ?? []) === [$aEnv['command_id']], 'After ' . ($perLimit + $extra) . ' entries of device b the entry of device a is still there');
+    assertTrue(($store['device:stary'] ?? []) === [$oldCmd], 'The entry written before the change stays');
+    $listed = array_column(OqlosUribusLogs::listEnvelopes($perDir, $totLimit), 'actor');
+    assertTrue(in_array('device:a', $listed, true) && count($listed) === $perLimit + 2, 'The list reaches every kept entry, also the oldest one of device a');
+    for ($i = 1; $i <= $perLimit + $extra; $i++) {
+        $present = in_array($bCmds[$i], $store['device:b'] ?? [], true);
+        assertTrue($i > $extra ? $present : !$present, 'The oldest entries of device b disappear first (nr ' . $i . ')');
+    }
+    assertTrue(OqlosUribusLogs::getRecord($perDir, $aEnv['log_event_id'])['logs'] === ['log of a'], 'The log of device a still opens');
+    assertTrue(OqlosUribusLogs::getRecord($perDir, $oldId)['logs'] === ['stary wpis'], 'An entry written before the change still opens');
+
+    // Above the total bound the oldest entry of the device with the most entries goes first
+    $totDir = $tmp . '/total';
+    mkdir($totDir, 0700);
+    $past2 = time() - 90000;
+    $writeDirect = static function (string $dir, string $dev, int $count, int $mtimeBase): array {
+        $cmds = [];
+        for ($i = 1; $i <= $count; $i++) {
+            $cmd = md5('total-' . $dev . '-' . $i);
+            $id = 'uribus-log-' . substr($cmd, 0, 16);
+            file_put_contents($dir . '/' . $id . '.json', json_encode(['envelope' => [
+                'schema' => 'uritime.uribus/v1', 'ok' => true, 'actor' => 'device:' . $dev, 'command_id' => $cmd,
+                'log_event_id' => $id, 'replayed' => false, 'status' => 'succeeded', 'subject' => 'urt.oqlos.device.logs',
+                'tenant' => 'default', 'uri' => 'proc://uribus/logs/ingest', 'result' => ['ingest_auth' => 'device:' . $dev],
+            ], 'logs' => [$dev . ' ' . $i]]));
+            touch($dir . '/' . $id . '.json', $mtimeBase + $i);
+            $cmds[$i] = $cmd;
+        }
+        return $cmds;
+    };
+    $xCmds = $writeDirect($totDir, 'x', $perLimit, $past2);
+    $yCount = max(1, $perLimit - 5);
+    $yCmds = $writeDirect($totDir, 'y', $yCount, $past2 + 1000);
+    $zCount = $totLimit - $perLimit - $yCount + 1;
+    assertTrue($zCount >= 2 && $zCount <= $perLimit, 'The scenario of the total bound fits both constants');
+    $zCmds = [];
+    $zEnv = null;
+    for ($i = 1; $i <= $zCount; $i++) {
+        $cmd = md5('total-z-' . $i);
+        $zEnv = OqlosUribusLogs::ingest($totDir, ['actor' => 'device:z', 'command_id' => $cmd, 'logs' => ['z ' . $i]], 'device:z');
+        assertTrue($zEnv['replayed'] === false, "Entry {$i} of device z is stored");
+        $zCmds[$i] = $cmd;
+    }
+    $store2 = $readStore($totDir);
+    assertTrue(array_sum(array_map('count', $store2)) === $totLimit, 'Above the total bound the store goes back to MAX_STORED_FILES');
+    assertTrue(count($store2['device:x'] ?? []) === $perLimit - 1, 'The device with the most entries gives up one entry');
+    assertTrue(!in_array($xCmds[1], $store2['device:x'] ?? [], true), 'The oldest entry of the fullest device disappears');
+    assertTrue(in_array($xCmds[2], $store2['device:x'] ?? [], true), 'The next entry of the fullest device stays');
+    assertTrue($sameSet($store2['device:y'] ?? [], array_values($yCmds)), 'Device y keeps all its entries');
+    assertTrue($sameSet($store2['device:z'] ?? [], array_values($zCmds)), 'Device z keeps all its entries');
+    assertTrue(OqlosUribusLogs::getRecord($totDir, $zEnv['log_event_id'])['logs'] === ['z ' . $zCount], 'The entry written over the total bound opens');
+    $zEnv2 = OqlosUribusLogs::ingest($totDir, ['actor' => 'device:z', 'command_id' => md5('total-z-again'), 'logs' => ['z again']], 'device:z');
+    $store3 = $readStore($totDir);
+    assertTrue(array_sum(array_map('count', $store3)) === $totLimit, 'After the next overflow the store stays at MAX_STORED_FILES');
+    assertTrue(!in_array($xCmds[2], $store3['device:x'] ?? [], true) && in_array($xCmds[3], $store3['device:x'] ?? [], true), 'The next overflow takes the next oldest entry of the fullest device');
+    assertTrue(OqlosUribusLogs::getRecord($totDir, $zEnv2['log_event_id'])['logs'] === ['z again'], 'The newest entry opens after pruning');
+
     echo "ALL_URIBUS_LOG_TESTS_PASSED\n";
 } finally {
     $rm = static function (string $dir) use (&$rm): void {

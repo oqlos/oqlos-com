@@ -145,7 +145,7 @@ try {
             '/v1/devices/{device_id}/revoke' => ['post' => ['summary' => 'Revoke every token of one device with an explicit reason (full API token or PersonAuth session; the URI Bus read token is refused)', 'security' => [['bearerAuth' => []]]]],
             '/v1/uribus/logs' => [
                 'post' => ['summary' => 'Ingest bounded redacted device URI Bus logs (uritime.uribus/v1)', 'security' => [['bearerAuth' => []]]],
-                'get' => ['summary' => 'List recent device URI Bus log envelopes (read token or PersonAuth)', 'security' => [['bearerAuth' => []]]],
+                'get' => ['summary' => 'List device URI Bus log envelopes newest first, page by page: ?limit, ?since (ISO 8601), ?status and ?cursor answered with next_cursor; a device token reads only its allowed entries (read token or PersonAuth)', 'security' => [['bearerAuth' => []]]],
             ],
             '/v1/uribus/logs/{log_event_id}' => [
                 'get' => ['summary' => 'Read a stored URI Bus log envelope and sanitized lines', 'security' => [['bearerAuth' => []]]],
@@ -252,6 +252,10 @@ try {
     if ($method === 'GET' && $path === '/v1/uribus/logs') {
         $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
         $limit = max(1, min(100, isset($_GET['limit']) ? (int)$_GET['limit'] : 25));
+        // since, status and cursor walk the list page by page; listPage answers a wrong value with 422.
+        $since = trim((string)($_GET['since'] ?? ''));
+        $status = trim((string)($_GET['status'] ?? ''));
+        $cursor = trim((string)($_GET['cursor'] ?? ''));
         if (OqlosDeviceTokens::isDeviceToken($authHeader)) {
             $now = time();
             $dg = OqlosDeviceTokens::grant($privateDir, $authHeader, $now);
@@ -279,36 +283,46 @@ try {
                     $sendJson(403, ['ok' => false, 'error' => 'Token urządzenia nie ma uprawnienia uribus.logs.read ani aktywnego współdzielenia.']);
                 }
             }
-            $all = OqlosUribusLogs::listEnvelopes($uribusLogDir, OqlosUribusLogs::MAX_STORED_FILES);
+            // The permission check sits inside the walk: the cursor of another reader moves the
+            // position, but the filter still decides entry by entry what this token may see.
             $items = [];
-            foreach ($all as $env) {
-                $ingestAuth = (string)($env['result']['ingest_auth'] ?? '');
-                if (!str_starts_with($ingestAuth, 'device:')) {
-                    continue;
-                }
-                $ownerDev = substr($ingestAuth, 7);
-                if ($wantedDevice !== '' && $ownerDev !== $wantedDevice) {
-                    continue;
-                }
-                if (!OqlosDeviceTokens::canAccessDevice($privateDir, $dg['device_id'], $ownerDev, 'uribus.logs.read', $now)) {
-                    continue;
-                }
-                $items[] = $env;
-                if (count($items) >= $limit) {
-                    break;
-                }
+            $nextCursor = null;
+            try {
+                $items = OqlosUribusLogs::listPage($uribusLogDir, $limit, $since, $status, $cursor,
+                    static function (array $env) use ($privateDir, $dg, $wantedDevice, $now): bool {
+                        $ingestAuth = (string)($env['result']['ingest_auth'] ?? '');
+                        if (!str_starts_with($ingestAuth, 'device:')) {
+                            return false;
+                        }
+                        $ownerDev = substr($ingestAuth, 7);
+                        if ($wantedDevice !== '' && $ownerDev !== $wantedDevice) {
+                            return false;
+                        }
+                        return OqlosDeviceTokens::canAccessDevice($privateDir, $dg['device_id'], $ownerDev, 'uribus.logs.read', $now);
+                    }, $nextCursor);
+            } catch (\InvalidArgumentException $e) {
+                $sendJson(422, ['ok' => false, 'error' => $e->getMessage()]);
             }
             $sendJson(200, [
                 'ok' => true,
                 'schema' => OqlosUribusLogs::SCHEMA,
                 'items' => $items,
+                'next_cursor' => $nextCursor,
             ]);
         }
         $authenticateApi(false);
+        $items = [];
+        $nextCursor = null;
+        try {
+            $items = OqlosUribusLogs::listPage($uribusLogDir, $limit, $since, $status, $cursor, null, $nextCursor);
+        } catch (\InvalidArgumentException $e) {
+            $sendJson(422, ['ok' => false, 'error' => $e->getMessage()]);
+        }
         $sendJson(200, [
             'ok' => true,
             'schema' => OqlosUribusLogs::SCHEMA,
-            'items' => OqlosUribusLogs::listEnvelopes($uribusLogDir, $limit),
+            'items' => $items,
+            'next_cursor' => $nextCursor,
         ]);
     }
 
