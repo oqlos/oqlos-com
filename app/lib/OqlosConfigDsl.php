@@ -93,6 +93,11 @@ final class OqlosConfigDsl
      * the same data as before. Old documents without dotted keys inside a section
      * parse exactly as before; only a rollback of an old three-level version changes,
      * restoring the nested values instead of the flattened top-level keys.
+     *
+     * JSON input additionally validates every object key with assertValidDataKeys():
+     * a key the canonical DSL cannot write back (empty or containing a space, dot,
+     * '=' or ']') is rejected with 422 naming the key, so every accepted document
+     * can be formatted and parsed again by a later rollback.
      */
     public static function parseDslText(string $dsl): array
     {
@@ -109,6 +114,7 @@ final class OqlosConfigDsl
                 throw new RuntimeException('Nieprawidłowy JSON konfiguracji DSL.', 422);
             }
             self::assertNoRawSecrets($decoded);
+            self::assertValidDataKeys($decoded);
             return $decoded;
         }
 
@@ -154,10 +160,14 @@ final class OqlosConfigDsl
 
     /**
      * Format a structured config array into deterministic canonical DSL text.
+     * Rejects with 422 any data key the DSL notation cannot write back (see
+     * assertValidDataKeys()), so everything this method emits re-parses through
+     * parseDslText() unchanged and every stored version can be rolled back.
      */
     public static function formatDslText(array $data): string
     {
         self::assertNoRawSecrets($data);
+        self::assertValidDataKeys($data);
         $lines = ['# schema = ' . self::SCHEMA];
         $scalars = [];
         $sections = [];
@@ -181,6 +191,33 @@ final class OqlosConfigDsl
             }
         }
         return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * Reject configuration data keys the canonical DSL cannot write back, so every
+     * accepted configuration survives formatDslText() -> parseDslText() (rollback).
+     *
+     * Every associative-array key at any depth must match [a-zA-Z0-9_-]{1,64}: the
+     * 64-char limit keeps the key valid both as a "key = value" line and as a
+     * [section] header, and excluding the dot, '=', ']' and spaces keeps the line
+     * unambiguous (a dot would re-parse as nested keys, changing the data). Called
+     * from parseDslText() for JSON documents and from formatDslText() right before
+     * saveConfig() stores a version, so a rejected save writes no file. List items
+     * keep their integer indexes: a list is stored as a JSON value, never as keys.
+     * Performs no I/O and mutates no state; throws 422 naming the offending key.
+     */
+    private static function assertValidDataKeys(array $data, string $path = ''): void
+    {
+        foreach ($data as $k => $v) {
+            $key = (string)$k;
+            if (!is_int($k) && preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $key) !== 1) {
+                $shown = $path === '' ? $key : $path . '.' . $key;
+                throw new RuntimeException("Nieprawidłowy klucz konfiguracji: '{$shown}'.", 422);
+            }
+            if (is_array($v) && !array_is_list($v)) {
+                self::assertValidDataKeys($v, $path === '' ? $key : $path . '.' . $key);
+            }
+        }
     }
 
     public static function listConfigs(string $storeDir): array
