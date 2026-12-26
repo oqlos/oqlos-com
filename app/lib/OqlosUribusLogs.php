@@ -465,23 +465,6 @@ final class OqlosUribusLogs
         return $envelope;
     }
 
-    public static function listEnvelopes(string $storeDir, int $limit = 25): array
-    {
-        if (!is_dir($storeDir)) {
-            return [];
-        }
-        $files = glob(rtrim($storeDir, '/') . '/uribus-log-*.json') ?: [];
-        usort($files, static fn (string $a, string $b): int => (filemtime($b) ?: 0) <=> (filemtime($a) ?: 0));
-        $items = [];
-        foreach (array_slice($files, 0, max(1, min(self::MAX_STORED_FILES, $limit))) as $file) {
-            $decoded = json_decode((string)file_get_contents($file), true);
-            if (is_array($decoded) && isset($decoded['envelope']) && is_array($decoded['envelope'])) {
-                $items[] = $decoded['envelope'];
-            }
-        }
-        return $items;
-    }
-
     public static function getRecord(string $storeDir, string $logEventId): array
     {
         $safeId = self::validateEventId($logEventId);

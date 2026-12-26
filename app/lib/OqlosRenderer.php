@@ -9,16 +9,6 @@ namespace Oqlos\Site;
  */
 final class OqlosRenderer
 {
-    /**
-     * Pure HTML escaping: encodes double/single quotes, angle brackets and
-     * ampersands, substituting invalid UTF-8 byte sequences (never returns
-     * an empty string for malformed input).
-     */
-    public static function escapeHtml(string $value): string
-    {
-        return self::h($value);
-    }
-
     private static function h(string $value): string
     {
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -27,60 +17,6 @@ final class OqlosRenderer
     private static function t(string $value): string
     {
         return trim((string)preg_replace('/\s+/u', ' ', strip_tags($value)));
-    }
-
-    /**
-     * Pure title normalizer: collapses every ASCII whitespace run
-     * (space, tab, CR, LF, VT, FF) to a single space, trims both ends and
-     * truncates the result cleanly to at most $maxLen characters without
-     * ever splitting a multi-byte UTF-8 character, re-trimming any trailing
-     * space left by the cut. A negative $maxLen is clamped to 0.
-     */
-    public static function normalizeTitle(string $title, int $maxLen = 120): string
-    {
-        $title = trim((string)preg_replace('/[ \t\n\r\v\f]+/', ' ', $title));
-        $maxLen = max(0, $maxLen);
-        if (strlen($title) > $maxLen && preg_match('/^.{0,' . $maxLen . '}/us', $title, $m)) {
-            $title = $m[0];
-        }
-        return rtrim($title, ' ');
-    }
-
-    /**
-     * Pure plain-text meta description (max 160 characters) assembled from
-     * the profile brand tagline extended with the hero lead: HTML tags are
-     * stripped, every whitespace run collapses to a single space, both ends
-     * are trimmed and the result is truncated cleanly to at most 160
-     * characters without ever splitting a multi-byte UTF-8 character.
-     */
-    public static function renderMetaDescription(array $profile): string
-    {
-        $p = OqlosPageDsl::validate($profile);
-
-        $tagline = self::t((string)($p['brand']['tagline'] ?? ''));
-        $lead = self::t((string)($p['hero']['lead'] ?? ''));
-
-        $description = $tagline;
-        if ($lead !== '' && $lead !== $tagline) {
-            $description = $description === '' ? $lead : $description . ' ' . $lead;
-        }
-
-        return self::normalizeTitle($description, 160);
-    }
-
-    /**
-     * Pure normalized plain-text heading without HTML tags: the brand
-     * name joined with the brand domain through an em dash separator.
-     * HTML tags are stripped, every whitespace run collapses to a single
-     * space and both ends are trimmed in each part, so untrusted profile
-     * input can never smuggle markup into the heading.
-     */
-    public static function formatSummaryHeading(array $profile): string
-    {
-        $p = OqlosPageDsl::validate($profile);
-        $brand = $p['brand'];
-
-        return self::t((string)$brand['name']) . ' — ' . self::t((string)$brand['domain']);
     }
 
     /**
@@ -105,100 +41,6 @@ final class OqlosRenderer
         }
 
         return implode("\n", $lines) . "\n";
-    }
-
-    /**
-     * llms.txt (llmstxt.org) markdown summary for LLM crawlers: H1 brand
-     * heading with the canonical domain, a blockquote tagline and one list
-     * entry per enabled B2B package with price, unit and order URL.
-     */
-    public static function renderLlmsTxt(array $profile): string
-    {
-        $p = OqlosPageDsl::validate($profile);
-        $brand = $p['brand'];
-
-        $lines = [
-            '# ' . self::t((string)$brand['name']) . ' — ' . self::t((string)$brand['domain']),
-            '',
-            '> ' . self::t((string)$brand['tagline']),
-            '',
-            '## Pakiety B2B',
-            '',
-        ];
-        foreach ($p['packages'] as $pkg) {
-            if (empty($pkg['enabled'])) {
-                continue;
-            }
-            $lines[] = '- [' . self::t((string)$pkg['name']) . '](' . (string)$pkg['ctaHref'] . '): '
-                . self::t((string)$pkg['price']) . ' ' . self::t((string)$pkg['unit'])
-                . ' — ' . self::t((string)$pkg['summary']);
-        }
-
-        return implode("\n", $lines) . "\n";
-    }
-
-    /**
-     * Pure robots.txt for the given domain: every crawler may fetch the
-     * whole site except /admin/, plus the sitemap URL. The domain is
-     * sanitized down to a bare lowercase hostname (scheme, port, path,
-     * whitespace and any other characters are dropped) so untrusted input
-     * can never inject extra directives or control characters.
-     */
-    public static function renderRobotsTxt(string $domain): string
-    {
-        $host = strtolower(trim($domain));
-        $host = (string)preg_replace('#^[a-z][a-z0-9+.\-]*://#i', '', $host);
-        $host = (string)preg_replace('/[^a-z0-9.\-].*$/s', '', $host);
-
-        return "User-agent: *\n"
-            . "Allow: /\n"
-            . "Disallow: /admin/\n"
-            . "Sitemap: https://{$host}/sitemap.xml\n";
-    }
-
-    /**
-     * Pure RFC 9116 security.txt for the given domain: fixed security
-     * contact and preferred languages plus a sanitized canonical URL and
-     * policy URL. The domain is sanitized down to a bare lowercase hostname
-     * (scheme, port, path, whitespace and any other characters are dropped)
-     * so untrusted input can never inject extra directives, newlines or
-     * control characters.
-     */
-    public static function renderSecurityTxt(string $domain): string
-    {
-        $host = strtolower(trim($domain));
-        $host = (string)preg_replace('#^[a-z][a-z0-9+.\-]*://#i', '', $host);
-        $host = (string)preg_replace('/[^a-z0-9.\-].*$/s', '', $host);
-
-        return "Contact: mailto:security@oqlos.com\n"
-            . "Preferred-Languages: pl, en\n"
-            . "Canonical: https://{$host}/.well-known/security.txt\n"
-            . "Policy: https://{$host}/legal/privacy.html\n";
-    }
-
-    /**
-     * Pure canonical https:// URL for the given domain and path: the
-     * domain is sanitized down to a bare lowercase hostname (scheme,
-     * port, path, whitespace and any other characters are dropped)
-     * exactly like renderRobotsTxt, while the path is normalized to
-     * exactly one leading slash. Paths carrying control characters
-     * (0x00-0x1F, 0x7F) or dot-dot traversal segments are rejected by
-     * falling back to the root path, so untrusted input can never
-     * smuggle another origin, header breaks or directory traversal
-     * into the canonical URL.
-     */
-    public static function canonicalUrl(string $domain, string $path = '/'): string
-    {
-        $host = strtolower(trim($domain));
-        $host = (string)preg_replace('#^[a-z][a-z0-9+.\-]*://#i', '', $host);
-        $host = (string)preg_replace('/[^a-z0-9.\-].*$/s', '', $host);
-
-        $path = '/' . ltrim($path, '/');
-        if (preg_match('/[\x00-\x1f\x7f]/', $path) || preg_match('#(?:^|/)\.\.(?:/|$)#', $path)) {
-            $path = '/';
-        }
-
-        return 'https://' . $host . $path;
     }
 
     public static function render(array $profile): string

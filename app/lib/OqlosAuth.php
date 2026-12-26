@@ -48,26 +48,6 @@ final class OqlosAuth
         return false;
     }
 
-    /**
-     * Pure display masking: keeps the first local-part character and replaces
-     * the rest of the local part with a fixed mask that never leaks its length,
-     * e.g. tom@sapletta.com -> t***@sapletta.com. The original casing of the
-     * kept first character and of the domain is preserved verbatim. Returns ''
-     * for empty or invalid addresses.
-     */
-    public static function maskEmail(string $email): string
-    {
-        $email = trim($email);
-        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            return '';
-        }
-        $at = strrpos($email, '@');
-        if ($at === false || $at === 0) {
-            return '';
-        }
-        return $email[0] . '***' . substr($email, $at);
-    }
-
     public static function startSession(): void
     {
         if (session_status() === PHP_SESSION_ACTIVE) {
@@ -112,17 +92,6 @@ final class OqlosAuth
     public static function isValidStateToken(string $state): bool
     {
         return preg_match('/^[A-Za-z0-9_-]{43}$/D', $state) === 1;
-    }
-
-    /**
-     * Pure RFC 7636 PKCE code verifier format check: accepts 43 to 128
-     * unreserved characters [A-Za-z0-9._~-], the syntax required of the
-     * b64url(random_bytes(48)) verifier generated in beginLogin, and never
-     * touches the session.
-     */
-    public static function isValidPkceVerifier(string $verifier): bool
-    {
-        return preg_match('/^[A-Za-z0-9._~-]{43,128}$/D', $verifier) === 1;
     }
 
     /**
@@ -337,27 +306,6 @@ final class OqlosAuth
                 // Best-effort revocation.
             }
         }
-    }
-
-    /**
-     * Pure post-login return-path gate for the Location header: keeps
-     * safe same-origin relative paths that begin with a single '/'
-     * verbatim and normalizes every unsafe input to '/': the empty
-     * string, paths without a leading slash, '//' protocol-relative
-     * URLs, scheme payloads such as https: or javascript:, backslashes
-     * and control characters including CR/LF.
-     */
-    public static function sanitizeReturnPath(string $path): string
-    {
-        if ($path === ''
-            || !str_starts_with($path, '/')
-            || str_starts_with($path, '//')
-            || str_contains($path, '\\')
-            || preg_match('/[\x00-\x1F\x7F]/', $path) === 1
-            || preg_match('#^[A-Za-z][A-Za-z0-9+.\-]*:#', $path) === 1) {
-            return '/';
-        }
-        return $path;
     }
 
     public static function logout(): void

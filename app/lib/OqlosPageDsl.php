@@ -121,56 +121,6 @@ final class OqlosPageDsl
     }
 
     /**
-     * Pure, side-effect-free strict membership check of a section id
-     * against the declared SECTION_IDS constant.
-     */
-    public static function isKnownSectionId(string $sectionId): bool
-    {
-        return in_array($sectionId, self::SECTION_IDS, true);
-    }
-
-    /**
-     * Pure, read-only lookup of a B2B package by id within a page DSL profile.
-     *
-     * Returns the first package whose id matches $id exactly, or null when
-     * the id is blank or unknown, when the profile carries no packages, or
-     * when the packages member is not a list. The profile is never mutated
-     * and defined-but-disabled packages are still returned.
-     */
-    public static function findPackage(array $profile, string $id): ?array
-    {
-        $id = trim($id);
-        if ($id === '') {
-            return null;
-        }
-        $packages = $profile['packages'] ?? null;
-        if (!is_array($packages)) {
-            return null;
-        }
-        foreach ($packages as $package) {
-            if (is_array($package) && isset($package['id']) && is_scalar($package['id']) && (string)$package['id'] === $id) {
-                return $package;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Pure, side-effect-free existence check for a B2B package id within
-     * a page DSL profile.
-     *
-     * Delegates to findPackage() and returns true exactly when a defined
-     * package with the given id exists; blank and unknown ids as well as
-     * profiles without a usable packages member yield false. Disabled
-     * but defined packages still count as present and the profile is
-     * never mutated.
-     */
-    public static function hasPackage(array $profile, string $id): bool
-    {
-        return self::findPackage($profile, $id) !== null;
-    }
-
-    /**
      * Canonical, side-effect-free export of a page DSL profile as
      * oqlos.catalog/v1 metadata.
      *
@@ -250,62 +200,6 @@ final class OqlosPageDsl
     }
 
     /**
-     * Pure, read-only count of all well-formed B2B packages (enabled or
-     * disabled) in a page DSL profile without mutating $profile.
-     *
-     * A package counts as well-formed when it is an array with a scalar "id".
-     * Missing or non-array "packages" members and malformed entries yield 0.
-     */
-    public static function countAllPackages(array $profile): int
-    {
-        $packages = $profile['packages'] ?? null;
-        if (!is_array($packages)) {
-            return 0;
-        }
-        $count = 0;
-        foreach ($packages as $package) {
-            if (is_array($package) && isset($package['id']) && is_scalar($package['id'])) {
-                $count++;
-            }
-        }
-        return $count;
-    }
-
-    /**
-     * Pure, read-only listing of the string ids of the enabled B2B packages
-     * of a page DSL profile.
-     *
-     * Delegates to enabledPackages() and projects every enabled package
-     * onto its scalar id cast to string, preserving the catalog (profile)
-     * order. Disabled and malformed entries contribute no id, so a profile
-     * without a usable packages member yields an empty list. The profile
-     * is never mutated.
-     */
-    public static function enabledPackageIds(array $profile): array
-    {
-        $ids = [];
-        foreach (self::enabledPackages($profile) as $package) {
-            $ids[] = (string)$package['id'];
-        }
-        return $ids;
-    }
-
-    /**
-     * Pure, side-effect-free strict membership check of a package id
-     * against the enabled B2B packages of a page DSL profile.
-     *
-     * Delegates to enabledPackageIds() and returns true exactly when $id
-     * strictly equals one of the string ids yielded there; blank, unknown
-     * and case-variant ids as well as defined-but-disabled packages yield
-     * false. No trimming or case folding is applied and the profile is
-     * never mutated.
-     */
-    public static function isKnownPackageId(array $profile, string $id): bool
-    {
-        return in_array($id, self::enabledPackageIds($profile), true);
-    }
-
-    /**
      * Pure, side-effect-free parser for revision query parameters.
      *
      * Accepts only the canonical decimal form of a positive revision in
@@ -320,29 +214,6 @@ final class OqlosPageDsl
             return null;
         }
         return (int)$raw;
-    }
-
-    /**
-     * Pure, read-only lookup of a revision history row by revision number.
-     *
-     * Scans the history rows cleanly and returns the first well-formed row
-     * (array with a scalar "revision" member) whose revision, cast to int,
-     * matches $revision exactly; null is returned when $revision is
-     * non-positive (<= 0), when the history carries no rows, or when no
-     * row matches. Malformed rows are skipped, earlier duplicates win and
-     * the history array is never mutated.
-     */
-    public static function findRevision(array $revisions, int $revision): ?array
-    {
-        if ($revision <= 0) {
-            return null;
-        }
-        foreach ($revisions as $row) {
-            if (is_array($row) && isset($row['revision']) && is_scalar($row['revision']) && (int)$row['revision'] === $revision) {
-                return $row;
-            }
-        }
-        return null;
     }
 
     /**
@@ -452,196 +323,6 @@ final class OqlosPageDsl
             return;
         }
         @file_put_contents($cacheFile, $json . "\n", LOCK_EX);
-    }
-
-    /**
-     * Pure, side-effect-free normalization of a raw theme input to one
-     * of the canonical theme identifiers accepted by isValidTheme().
-     *
-     * The input is trimmed of surrounding whitespace and lowercased, and
-     * the normalized value is returned when it strictly equals 'dark' or
-     * 'light'; every other input (including 'compact', unknown words,
-     * empty and whitespace-only strings) defaults to 'dark'. No state is
-     * read or mutated and the result is deterministic across repeated
-     * calls.
-     */
-    public static function normalizeTheme(string $raw): string
-    {
-        $theme = strtolower(trim($raw));
-        return self::isValidTheme($theme) ? $theme : 'dark';
-    }
-
-    /**
-     * Pure, side-effect-free count of the supported site themes.
-     *
-     * Returns the integer number of theme identifiers declared in the
-     * THEMES constant ('dark', 'light' and 'compact'), i.e. exactly
-     * count(self::THEMES). No state is read or mutated and the result
-     * is deterministic across repeated calls.
-     */
-    public static function countSupportedThemes(): int
-    {
-        return count(self::THEMES);
-    }
-
-    /**
-     * Pure, side-effect-free normalizer for a site domain.
-     *
-     * Trims surrounding whitespace, lowercases the value, strips an
-     * optional URL scheme (e.g. 'https://') plus any trailing dots and
-     * slashes, then validates the remaining host as a DNS name: 1-63
-     * character alphanumeric-or-hyphen labels that neither start nor end
-     * with a hyphen and at most 253 characters in total. Returns the
-     * canonical lowercase host (e.g. 'oqlos.com'), or '' when nothing
-     * remains or the host is syntactically invalid (inner spaces, paths,
-     * ports, underscores, leading hyphens, ...). No state is read or
-     * mutated.
-     */
-    public static function normalizeDomain(string $domain): string
-    {
-        $value = strtolower(trim($domain));
-        $value = (string)preg_replace('#^[a-z][a-z0-9+.\-]*://#', '', $value, 1);
-        $value = rtrim($value, './');
-        if ($value === '' || strlen($value) > 253) {
-            return '';
-        }
-        if (preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/D', $value) !== 1) {
-            return '';
-        }
-        return $value;
-    }
-
-    /**
-     * Deterministic, side-effect-free diff between two page DSL profiles.
-     *
-     * Returns an array with:
-     *  - changedKeys: sorted list of changed top-level profile keys
-     *    (the "revision" counter is excluded from comparison);
-     *  - theme: ['from' => <theme>, 'to' => <theme>] when the theme changed,
-     *    null otherwise;
-     *  - packages: per-package changes sorted by package id with entries
-     *    shaped as ['id' => ..., 'change' => 'added'|'removed'|'enabled'|'modified'];
-     *    'enabled' entries carry 'from'/'to' booleans while the remaining
-     *    ones carry the surviving 'enabled' flag.
-     */
-    public static function diffRevisions(array $prev, array $next): array
-    {
-        $keys = array_unique(array_merge(array_keys($prev), array_keys($next)));
-        sort($keys, SORT_STRING);
-        $changedKeys = [];
-        foreach ($keys as $key) {
-            if ($key === 'revision') {
-                continue;
-            }
-            if (!array_key_exists($key, $prev) || !array_key_exists($key, $next)) {
-                $changedKeys[] = $key;
-                continue;
-            }
-            if (self::diffCanonicalize($prev[$key]) !== self::diffCanonicalize($next[$key])) {
-                $changedKeys[] = $key;
-            }
-        }
-
-        $theme = null;
-        $prevTheme = $prev['theme'] ?? null;
-        $nextTheme = $next['theme'] ?? null;
-        if ($prevTheme !== $nextTheme) {
-            $theme = ['from' => $prevTheme, 'to' => $nextTheme];
-        }
-
-        $prevPackages = self::diffPackagesById($prev);
-        $nextPackages = self::diffPackagesById($next);
-        $packageChanges = [];
-        $ids = array_unique(array_merge(array_keys($prevPackages), array_keys($nextPackages)));
-        sort($ids, SORT_STRING);
-        foreach ($ids as $id) {
-            $before = $prevPackages[$id] ?? null;
-            $after = $nextPackages[$id] ?? null;
-            if ($before === null) {
-                $packageChanges[] = ['id' => $id, 'change' => 'added', 'enabled' => (bool)($after['enabled'] ?? true)];
-                continue;
-            }
-            if ($after === null) {
-                $packageChanges[] = ['id' => $id, 'change' => 'removed', 'enabled' => (bool)($before['enabled'] ?? true)];
-                continue;
-            }
-            $prevEnabled = (bool)($before['enabled'] ?? true);
-            $nextEnabled = (bool)($after['enabled'] ?? true);
-            if ($prevEnabled !== $nextEnabled) {
-                $packageChanges[] = ['id' => $id, 'change' => 'enabled', 'from' => $prevEnabled, 'to' => $nextEnabled];
-                continue;
-            }
-            if (self::diffCanonicalize($before) !== self::diffCanonicalize($after)) {
-                $packageChanges[] = ['id' => $id, 'change' => 'modified', 'enabled' => $nextEnabled];
-            }
-        }
-
-        return [
-            'changedKeys' => $changedKeys,
-            'theme' => $theme,
-            'packages' => $packageChanges,
-        ];
-    }
-
-    private static function diffPackagesById(array $profile): array
-    {
-        $map = [];
-        $packages = $profile['packages'] ?? null;
-        if (!is_array($packages)) {
-            return $map;
-        }
-        foreach ($packages as $package) {
-            if (is_array($package) && isset($package['id']) && is_scalar($package['id'])) {
-                $map[(string)$package['id']] = $package;
-            }
-        }
-        return $map;
-    }
-
-    private static function diffCanonicalize($value)
-    {
-        if (!is_array($value)) {
-            return $value;
-        }
-        if ($value !== array_values($value)) {
-            ksort($value, SORT_STRING);
-        }
-        foreach ($value as $k => $v) {
-            if (is_array($v)) {
-                $value[$k] = self::diffCanonicalize($v);
-            }
-        }
-        return $value;
-    }
-
-    /**
-     * Pure, side-effect-free SHA-256 digest of a page DSL profile.
-     *
-     * Canonicalizes the profile exactly like diffRevisions does
-     * (associative arrays sorted by key, lists keep their order), encodes
-     * it as compact JSON without escaped slashes or unicode and returns
-     * the lowercase hex SHA-256 of that canonical payload. The profile is
-     * never mutated and canonical-equal profiles always yield the same
-     * digest regardless of key order.
-     */
-    public static function profileDigest(array $profile): string
-    {
-        $canonical = self::diffCanonicalize($profile);
-        $json = json_encode($canonical, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        return hash('sha256', $json);
-    }
-
-    /**
-     * Pure, read-only count of the revisions stored in a version store.
-     *
-     * Delegates to listRevisions() and returns the integer number of
-     * stored revision rows. Missing, empty, unreadable or malformed
-     * store paths yield 0 and no file is ever created, touched or
-     * rewritten while counting.
-     */
-    public static function countRevisions(?string $storeFile): int
-    {
-        return count(self::listRevisions($storeFile));
     }
 
     /**
@@ -1640,15 +1321,6 @@ final class OqlosPageDsl
         return number_format($netMinor / 100, 2, ',', ' ') . ' PLN';
     }
 
-    /**
-     * Overlay live central pricing from api.prototypowanie.pl onto enabled OqlOS packages.
-     * Falls back silently to the local DSL profile when offline or disabled.
-     */
-    public static function overlayLiveOffers(array $profile, ?string $apiBase = null): array
-    {
-        return self::applyLiveOffers($profile, self::fetchLiveOffers($apiBase) ?? []);
-    }
-
     /** Puts the prices of [package id => ['price' => string, 'quoteOnly' => bool]] onto the packages of the profile. */
     private static function applyLiveOffers(array $profile, array $offers): array
     {
@@ -1663,9 +1335,9 @@ final class OqlosPageDsl
     }
 
     /** Asks the price API once. Null when it is off, unreachable or answers without a usable price. */
-    private static function fetchLiveOffers(?string $apiBase = null): ?array
+    private static function fetchLiveOffers(): ?array
     {
-        $base = rtrim($apiBase ?? (string)(getenv('PROTOTYPOWANIE_OFFERS_API_URL') ?: 'https://api.prototypowanie.pl'), '/');
+        $base = rtrim(getenv('PROTOTYPOWANIE_OFFERS_API_URL') ?: 'https://api.prototypowanie.pl', '/');
         if ($base === '' || getenv('OQLOS_DISABLE_LIVE_OFFERS') === '1' || !extension_loaded('curl')) {
             return null;
         }
