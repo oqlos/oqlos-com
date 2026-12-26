@@ -135,9 +135,15 @@ final class OqlosConfigDsl
                     throw new RuntimeException("Nieprawidłowa sekcja DSL w linii {$lineNo}.", 422);
                 }
                 $section = $m[1];
-                if (!isset($result[$section]) || !is_array($result[$section])) {
-                    $result[$section] = [];
+                // [a.b] opens the nested section a.b, just as a dotted key would.
+                $open = &$result;
+                foreach (explode('.', $section) as $part) {
+                    if (!isset($open[$part]) || !is_array($open[$part])) {
+                        $open[$part] = [];
+                    }
+                    $open = &$open[$part];
                 }
+                unset($open);
                 continue;
             }
             $eqPos = strpos($line, '=');
@@ -894,7 +900,11 @@ final class OqlosConfigDsl
             return;
         }
         if (is_array($value)) {
-            foreach ($value as $v) {
+            foreach ($value as $k => $v) {
+                // Also the keys of maps kept inside a list, which assertValidDataKeys() does not visit.
+                if (is_string($k) && self::hasSecretPattern($k)) {
+                    throw new RuntimeException('Nieprawidłowy klucz konfiguracji: nazwa klucza zawiera wzorzec sekretu.', 422);
+                }
                 self::assertNoRawSecrets($v);
             }
         }
