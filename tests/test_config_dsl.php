@@ -23,6 +23,51 @@ $tmpDir = sys_get_temp_dir() . '/oqlos-config-dsl-test-' . bin2hex(random_bytes(
 mkdir($tmpDir, 0750, true);
 
 try {
+    // 0. Pure namespace slug check: OqlosConfigDsl::isValidNamespace() applies the
+    //     exact validateSlug() rules (non-empty after trim+lowercase, slug-safe
+    //     characters only, max 64 chars, no '..'), and never throws: an invalid
+    //     value returns false where validateSlug() answers 422, so a caller can
+    //     probe a namespace without try/catch.
+    foreach ([
+        'oqllm',
+        'Host-Guard',
+        'hostguard.linux-host',
+        'twinerd_workspaces-1',
+        'a',
+        str_repeat('a', 64),
+        '  Tellmesh  ',
+    ] as $validNs) {
+        assertTrue(OqlosConfigDsl::isValidNamespace($validNs), "isValidNamespace accepts '{$validNs}'");
+        assertTrue(
+            OqlosConfigDsl::validateSlug($validNs, 'namespace') === strtolower(trim($validNs)),
+            "validateSlug normalizes the same value ('{$validNs}') that isValidNamespace accepts"
+        );
+    }
+    foreach ([
+        'empty value' => '',
+        'spaces only' => '   ',
+        'more than 64 characters' => str_repeat('a', 65),
+        'double dot' => 'a..b',
+        'leading dash' => '-oqllm',
+        'leading dot' => '.oqllm',
+        'slash' => 'hostguard/linux-host',
+        'space inside' => 'oqllm routing',
+        'colon' => 'oq:llm',
+    ] as $nsWhy => $invalidNs) {
+        assertTrue(!OqlosConfigDsl::isValidNamespace($invalidNs), "isValidNamespace rejects {$nsWhy}");
+        $nsSlugRejected = false;
+        try {
+            OqlosConfigDsl::validateSlug($invalidNs, 'namespace');
+        } catch (RuntimeException $e) {
+            $nsSlugRejected = ($e->getCode() === 422);
+        }
+        assertTrue($nsSlugRejected, "validateSlug rejects {$nsWhy} with 422 like isValidNamespace");
+    }
+    assertTrue(
+        OqlosConfigDsl::isValidNamespace('oqllm') && OqlosConfigDsl::isValidNamespace('oqllm'),
+        'repeated isValidNamespace calls give the same answer (no state mutation)'
+    );
+
     // 1. Parse & format DSL round-trip
     $dsl = <<<'DSL'
 # routing oqllm
