@@ -190,17 +190,7 @@ try {
     }
     if ($op === 'sitemap') {
         $xml = OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile));
-        $etag = '"' . substr(hash('sha256', $xml), 0, 24) . '"';
-        $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-        header('Content-Type: application/xml; charset=utf-8');
-        header('Cache-Control: public, max-age=60, must-revalidate');
-        header('ETag: ' . $etag);
-        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
-            http_response_code(304);
-            exit;
-        }
-        echo $xml;
-        exit;
+        oqlos_serve_with_etag($xml, 'application/xml; charset=utf-8');
     }
     if ($op === 'openapi') {
         $openapiDocument = OqlosPageDsl::openapiDocument(OqlosPageDsl::current($storeFile));
@@ -213,6 +203,23 @@ try {
                         '200' => [
                             'description' => 'RFC 9116 security.txt document.',
                             'content' => ['text/plain' => ['schema' => ['type' => 'string']]],
+                        ],
+                    ],
+                ],
+            ];
+        }
+        if (!isset($openapiDocument['paths']['/?op=sitemap'])) {
+            $openapiDocument['paths']['/?op=sitemap'] = [
+                'get' => [
+                    'summary' => 'URL sitemap (application/xml)',
+                    'description' => 'Sitemap XML generated from the active page DSL profile via ?op=sitemap; also shipped statically as /sitemap.xml.',
+                    'responses' => [
+                        '200' => [
+                            'description' => 'Sitemap XML document.',
+                            'content' => ['application/xml' => ['schema' => ['type' => 'string']]],
+                        ],
+                        '304' => [
+                            'description' => 'Not Modified (If-None-Match matched the SHA-256 ETag).',
                         ],
                     ],
                 ],
