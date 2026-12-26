@@ -46,6 +46,7 @@ try {
             'uptime_check' => true,
         ]);
     }
+    // Public OpenAPI 3.1.0 document (healthz, session, config, save/apply, ...) served before the admin auth guard, so anonymous callers can introspect the API without weakening the 401/403 gates.
     if ($op === 'openapi' && $method === 'GET') {
         $sendJson(200, [
             'openapi' => '3.1.0',
