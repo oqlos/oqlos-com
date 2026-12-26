@@ -31,11 +31,6 @@ final class OqlosDeviceTokens
         return str_starts_with($authHeader, 'Bearer oqd_');
     }
 
-    public static function isPersonauthBearer(string $authHeader): bool
-    {
-        return str_starts_with($authHeader, 'Bearer pa_at_');
-    }
-
     /** @return array{ok:bool,status:int,error?:string,info?:array} */
     public static function verifyPersonauthBearer(string $authHeader, array $authCfg = []): array
     {

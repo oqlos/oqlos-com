@@ -54,8 +54,8 @@ try {
     assertTrue(!str_contains($joined, 'aa913f27'), 'URL token must be redacted');
     assertTrue(str_contains($joined, '[REDACTED]'), 'redaction marker expected');
 
-    $list = OqlosUribusLogs::listEnvelopes($tmp);
-    assertTrue(count($list) === 1 && $list[0]['log_event_id'] === $env['log_event_id'], 'listEnvelopes returns 1 item');
+    $list = OqlosUribusLogs::listPage($tmp, 25);
+    assertTrue(count($list) === 1 && $list[0]['log_event_id'] === $env['log_event_id'], 'listPage returns 1 item');
 
     // Another sender with the same command_id gets its own entry; a repeat still returns the first one
     $send = static fn(string $dev, string $id, array $logs): array => OqlosUribusLogs::ingest($tmp, ['actor' => 'device:' . $dev, 'command_id' => $id, 'logs' => $logs], 'device:' . $dev);
@@ -319,14 +319,13 @@ try {
     assertTrue(count($onlyFailed['items']) === 1 && $onlyFailed['items'][0]['log_event_id'] === $fFailed['log_event_id'], 'status=failed returns only the failed entry');
     $onlyNew = $fetchPage($flt, 25, null, date('c', time() - 300));
     assertTrue(count($onlyNew['items']) === 1 && $onlyNew['items'][0]['log_event_id'] === $fFailed['log_event_id'], 'since returns only the entries received not earlier than it');
-    // Without the new parameters the answer is as before: the same entries as listEnvelopes.
-    $legacyList = OqlosUribusLogs::listEnvelopes($tmp, OqlosUribusLogs::MAX_STORED_FILES);
+    // Without the new parameters the list has every stored entry.
     $defaultPage = $fetchPage($tmp, OqlosUribusLogs::MAX_STORED_FILES, null);
-    $legacyIds = array_map(static fn(array $e): string => (string)$e['log_event_id'], $legacyList);
+    $storedIds = array_map(static fn(string $file): string => (string)json_decode((string)file_get_contents($file), true)['envelope']['log_event_id'], glob($tmp . '/uribus-log-*.json') ?: []);
     $defaultIds = array_map(static fn(array $e): string => (string)$e['log_event_id'], $defaultPage['items']);
-    sort($legacyIds);
+    sort($storedIds);
     sort($defaultIds);
-    assertTrue($legacyIds !== [] && $legacyIds === $defaultIds && $defaultPage['next_cursor'] === null, 'Without since, status and cursor the list is as before');
+    assertTrue($storedIds !== [] && $storedIds === $defaultIds && $defaultPage['next_cursor'] === null, 'Without since, status and cursor the list has every stored entry');
 
     // The bound of one device and the bound of the whole store are constants in one place.
     $perLimit = OqlosUribusLogs::MAX_STORED_FILES_PER_ACTOR;
@@ -385,7 +384,7 @@ try {
     assertTrue($bCount === $perLimit, 'After ' . ($perLimit + $extra) . ' entries device b keeps exactly its limit');
     assertTrue(($store['device:a'] ?? []) === [$aEnv['command_id']], 'After ' . ($perLimit + $extra) . ' entries of device b the entry of device a is still there');
     assertTrue(($store['device:stary'] ?? []) === [$oldCmd], 'The entry written before the change stays');
-    $listed = array_column(OqlosUribusLogs::listEnvelopes($perDir, $totLimit), 'actor');
+    $listed = array_column(OqlosUribusLogs::listPage($perDir, $totLimit), 'actor');
     assertTrue(in_array('device:a', $listed, true) && count($listed) === $perLimit + 2, 'The list reaches every kept entry, also the oldest one of device a');
     for ($i = 1; $i <= $perLimit + $extra; $i++) {
         $present = in_array($bCmds[$i], $store['device:b'] ?? [], true);
