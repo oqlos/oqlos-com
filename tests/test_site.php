@@ -138,6 +138,28 @@ try {
     assertTrue($securityOp['body'] === $securityTxtBody, '?op=security serves the exact bytes of .well-known/security.txt');
     $securityOpenapi = $invokeLocalPhp($publicIndexScript, ['op' => 'openapi'], [], $sessDir);
     assertTrue($securityOpenapi['status'] === 200 && str_contains($securityOpenapi['body'], '"/.well-known/security.txt"'), '?op=openapi lists the /.well-known/security.txt path');
+    // 0-admin-openapi. app/admin/api.php serves a public GET ?op=openapi (alongside healthz and session, before the admin auth guard) with the OpenAPI 3.1.0 document for Admin Studio operations; the 401 gates stay intact.
+    $adminApiScript = dirname(__DIR__) . '/app/admin/api.php';
+    assertTrue(is_file($adminApiScript), 'app/admin/api.php exists');
+    $adminApiSource = (string)file_get_contents($adminApiScript);
+    assertTrue(str_contains($adminApiSource, "\$op === 'openapi' && \$method === 'GET'"), 'admin api.php exposes a GET ?op=openapi operation');
+    $adminOpenapi = $invokeLocalPhp($adminApiScript, ['op' => 'openapi'], [], $sessDir);
+    assertTrue($adminOpenapi['exit'] === 0, 'admin ?op=openapi exits 0');
+    assertTrue($adminOpenapi['status'] === 200, 'admin ?op=openapi is public: HTTP 200 for an anonymous caller without any session cookie');
+    $adminOpenapiDoc = json_decode($adminOpenapi['body'], true);
+    assertTrue(is_array($adminOpenapiDoc) && ($adminOpenapiDoc['openapi'] ?? '') === '3.1.0', 'admin ?op=openapi returns an OpenAPI 3.1.0 document');
+    assertTrue(is_array($adminOpenapiDoc['paths'] ?? null), 'admin openapi document declares a paths map');
+    foreach (['/api.php?op=healthz', '/api.php?op=session', '/api.php?op=config', '/api.php?op=apply'] as $documentedPath) {
+        assertTrue(isset($adminOpenapiDoc['paths'][$documentedPath]), "admin openapi documents {$documentedPath}");
+    }
+    assertTrue(($adminOpenapiDoc['paths']['/api.php?op=healthz']['get']['security'] ?? null) === [], 'admin openapi marks healthz as public with empty security requirements');
+    assertTrue(($adminOpenapiDoc['paths']['/api.php?op=session']['get']['security'] ?? null) === [], 'admin openapi marks session as public with empty security requirements');
+    assertTrue(($adminOpenapiDoc['paths']['/api.php?op=config']['get']['security'] ?? null) === [['personAuthSession' => []]], 'admin openapi keeps config behind the personAuthSession security scheme');
+    assertTrue(isset($adminOpenapiDoc['paths']['/api.php?op=config']['get']['responses']['401']), 'admin openapi documents the 401 response for config');
+    assertTrue(isset($adminOpenapiDoc['paths']['/api.php?op=apply']['post']['responses']['401'], $adminOpenapiDoc['paths']['/api.php?op=apply']['post']['responses']['403']), 'admin openapi documents the 401/403 gates for the save (apply) mutation');
+    assertTrue(str_contains((string)($adminOpenapiDoc['paths']['/api.php?op=apply']['post']['summary'] ?? ''), 'Save'), 'admin openapi documents the save (apply) operation summary');
+    $adminConfigAnon = $invokeLocalPhp($adminApiScript, ['op' => 'config'], [], $sessDir);
+    assertTrue($adminConfigAnon['status'] === 401, 'admin ?op=config still answers 401 to an anonymous caller, so the public openapi operation does not weaken the auth gate');
     // 0-live-offers-cache. OqlosPageDsl::overlayLiveOffersCached: 5-minute price cache and 30-second failure cooldown in front of the live price overlay
     assertTrue(OqlosPageDsl::LIVE_OFFERS_TTL === 300, 'the last good live prices are cached for 5 minutes');
     assertTrue(OqlosPageDsl::LIVE_OFFERS_COOLDOWN === 30, 'after an error the price API is not retried for 30 seconds');
