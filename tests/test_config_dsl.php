@@ -68,6 +68,47 @@ try {
         'repeated isValidNamespace calls give the same answer (no state mutation)'
     );
 
+    // 0b. Pure config key check: OqlosConfigDsl::isValidKey() delegates to
+    //     isValidNamespace(), so a key follows the exact same rules (non-empty
+    //     after trim+lowercase, slug-safe characters only, max 64 chars, no '..')
+    //     and the probe never throws; repeated calls answer the same because the
+    //     check is pure and mutates no state.
+    foreach ([
+        'routing',
+        'Max-Params',
+        'db.pool_max',
+        'a',
+        str_repeat('k', 64),
+        '  pool.max  ',
+    ] as $validKey) {
+        assertTrue(OqlosConfigDsl::isValidKey($validKey), "isValidKey accepts '{$validKey}'");
+        assertTrue(
+            OqlosConfigDsl::isValidKey($validKey) === OqlosConfigDsl::isValidNamespace($validKey),
+            "isValidKey answers exactly like isValidNamespace for the same value ('{$validKey}')"
+        );
+    }
+    foreach ([
+        'empty value' => '',
+        'spaces only' => '   ',
+        'more than 64 characters' => str_repeat('k', 65),
+        'double dot' => 'db..host',
+        'leading dash' => '-key',
+        'leading dot' => '.key',
+        'slash' => 'srv/db',
+        'space inside' => 'bad key',
+        'colon' => 'a:b',
+    ] as $keyWhy => $invalidKey) {
+        assertTrue(!OqlosConfigDsl::isValidKey($invalidKey), "isValidKey rejects {$keyWhy}");
+        assertTrue(
+            OqlosConfigDsl::isValidKey($invalidKey) === OqlosConfigDsl::isValidNamespace($invalidKey),
+            "isValidKey answers exactly like isValidNamespace for the same invalid value ({$keyWhy})"
+        );
+    }
+    assertTrue(
+        OqlosConfigDsl::isValidKey('db.host') && OqlosConfigDsl::isValidKey('db.host'),
+        'repeated isValidKey calls give the same answer (no state mutation)'
+    );
+
     // 1. Parse & format DSL round-trip
     $dsl = <<<'DSL'
 # routing oqllm
