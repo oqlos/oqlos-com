@@ -77,6 +77,30 @@ PHP;
 };
 
 try {
+    // 0-enabled-packages. OqlosPageDsl::enabledPackages lists the enabled B2B packages re-indexed from 0 and skips disabled or malformed entries without mutating the profile
+    $enabledPkgsProfile = [
+        'schema' => OqlosPageDsl::SCHEMA,
+        'packages' => [
+            ['id' => 'oqlos-pkg-a', 'enabled' => true, 'name' => 'A'],
+            'not-a-package',
+            ['enabled' => true, 'name' => 'missing id'],
+            ['id' => 'oqlos-pkg-b', 'enabled' => false, 'name' => 'B'],
+            ['id' => ['nested'], 'enabled' => true],
+            ['id' => 'oqlos-pkg-c', 'name' => 'C'],
+            ['id' => 'oqlos-pkg-d', 'enabled' => true, 'name' => 'D'],
+        ],
+    ];
+    $enabledPkgsBefore = $enabledPkgsProfile;
+    $enabledPkgs = OqlosPageDsl::enabledPackages($enabledPkgsProfile);
+    assertTrue(is_array($enabledPkgs) && count($enabledPkgs) === 3, 'enabledPackages keeps exactly the well-formed enabled packages');
+    assertTrue(array_keys($enabledPkgs) === [0, 1, 2], 'enabledPackages re-indexes the returned list from 0');
+    assertTrue(($enabledPkgs[0]['id'] ?? null) === 'oqlos-pkg-a' && ($enabledPkgs[1]['id'] ?? null) === 'oqlos-pkg-c' && ($enabledPkgs[2]['id'] ?? null) === 'oqlos-pkg-d', 'enabledPackages preserves catalog order and defaults a missing enabled flag to true');
+    assertTrue(($enabledPkgs[0]['name'] ?? '') === 'A' && ($enabledPkgs[1]['name'] ?? '') === 'C' && ($enabledPkgs[2]['name'] ?? '') === 'D', 'enabledPackages returns the stored package payloads unchanged');
+    assertTrue($enabledPkgsProfile === $enabledPkgsBefore, 'enabledPackages never mutates the profile');
+    assertTrue(OqlosPageDsl::enabledPackages([]) === [], 'enabledPackages returns an empty list when the packages member is missing');
+    assertTrue(OqlosPageDsl::enabledPackages(['packages' => 'nope']) === [], 'enabledPackages returns an empty list when the packages member is not a list');
+    assertTrue(OqlosPageDsl::enabledPackages(['packages' => []]) === [], 'enabledPackages returns an empty list for an empty packages member');
+    assertTrue(OqlosPageDsl::enabledPackages(['packages' => [['id' => 'oqlos-pkg-x', 'enabled' => false], ['id' => null], ['id' => 7, 'enabled' => false]]]) === [], 'enabledPackages drops disabled packages and entries with a null id');
     // 0-theme-validation. OqlosPageDsl::isValidTheme accepts strictly 'dark' and 'light' without trimming or folding case
     assertTrue(OqlosPageDsl::isValidTheme('dark') === true, "isValidTheme accepts the exact theme 'dark'");
     assertTrue(OqlosPageDsl::isValidTheme('light') === true, "isValidTheme accepts the exact theme 'light'");
