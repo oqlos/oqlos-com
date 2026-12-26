@@ -105,6 +105,198 @@ try {
     $publicIndexSource = (string)file_get_contents($publicIndexScript);
     assertTrue(str_contains($publicIndexSource, 'function oqlos_etag_for(string $body): string'), 'index.php defines the pure deterministic SHA-256 ETag helper oqlos_etag_for');
     assertTrue(substr_count($publicIndexSource, "oqlos_serve_with_etag(\$json, 'application/json; charset=utf-8');") === 2, 'op=config and op=openapi both delegate ETag/304 handling to oqlos_serve_with_etag');
+    // 0-live-offers-cache. OqlosPageDsl::overlayLiveOffersCached: 5-minute price cache and 30-second failure cooldown in front of the live price overlay
+    assertTrue(OqlosPageDsl::LIVE_OFFERS_TTL === 300, 'the last good live prices are cached for 5 minutes');
+    assertTrue(OqlosPageDsl::LIVE_OFFERS_COOLDOWN === 30, 'after an error the price API is not retried for 30 seconds');
+    assertTrue(substr_count($publicIndexSource, 'OqlosPageDsl::overlayLiveOffersCached(OqlosPageDsl::current($storeFile), $liveOffersCacheFile)') === 4, 'the homepage, ?op=packages, ?op=catalog and ?op=summary all serve live prices through the cache');
+    assertTrue(str_contains($publicIndexSource, "getenv('OQLOS_LIVE_OFFERS_CACHE')"), 'index.php resolves the live-offers cache file from the OQLOS_LIVE_OFFERS_CACHE environment override');
+    $liveCacheDir = $tmpDir . '/live-offers';
+    if (!mkdir($liveCacheDir, 0700, true)) {
+        fwrite(STDERR, "FAIL: cannot create live-offers temp dir\n");
+        exit(1);
+    }
+    $stubRouter = $liveCacheDir . '/stub-router.php';
+    $stubCountFile = $liveCacheDir . '/stub-count.txt';
+    $stubModeFile = $liveCacheDir . '/stub-mode.txt';
+    file_put_contents($stubCountFile, '0');
+    file_put_contents($stubModeFile, 'ok');
+    file_put_contents($stubRouter, <<<'STUB'
+<?php
+// Local stand-in for api.prototypowanie.pl: counts requests and serves the mode file.
+$countFile = __DIR__ . '/stub-count.txt';
+$mode = trim((string)@file_get_contents(__DIR__ . '/stub-mode.txt'));
+file_put_contents($countFile, (string)((int)@file_get_contents($countFile) + 1));
+if ($mode === 'down') {
+    http_response_code(503);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo "down\n";
+    exit;
+}
+header('Content-Type: application/json; charset=utf-8');
+echo $mode === 'invalid' ? '{"price": ""}' : '{"price": "9 999 PLN"}';
+STUB
+    );
+    $stubProc = null;
+    $stubUrl = '';
+    foreach ([18471, 18472, 18473] as $stubPort) {
+        $stubPipes = [];
+        $candidateProc = @proc_open(
+            ['php', '-S', '127.0.0.1:' . $stubPort, $stubRouter],
+            [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $stubPipes,
+            $liveCacheDir
+        );
+        if (!is_resource($candidateProc)) {
+            continue;
+        }
+        fclose($stubPipes[0]);
+        $stubReady = false;
+        $stubDeadline = microtime(true) + 3.0;
+        while (microtime(true) < $stubDeadline) {
+            $stubConn = @fsockopen('127.0.0.1', $stubPort, $stubErrno, $stubErrstr, 0.2);
+            if (!is_resource($stubConn)) {
+                usleep(50000);
+                continue;
+            }
+            fclose($stubConn);
+            $probeRaw = @file_get_contents('http://127.0.0.1:' . $stubPort . '/probe');
+            if (is_string($probeRaw) && str_contains($probeRaw, 'price')) {
+                $stubReady = true;
+            }
+            break;
+        }
+        if ($stubReady) {
+            $stubProc = $candidateProc;
+            $stubUrl = 'http://127.0.0.1:' . $stubPort;
+            file_put_contents($stubCountFile, '0');
+            break;
+        }
+        proc_terminate($candidateProc);
+        proc_close($candidateProc);
+    }
+    if ($stubProc !== null) {
+        register_shutdown_function(static function () use ($stubProc): void {
+            if (is_resource($stubProc)) {
+                proc_terminate($stubProc);
+                proc_close($stubProc);
+            }
+        });
+        $stubOverlay = static function (array $profile) use ($stubUrl): ?array {
+            $stubContext = stream_context_create(['http' => ['timeout' => 3]]);
+            $stubRaw = @file_get_contents($stubUrl . '/prices', false, $stubContext);
+            if (!is_string($stubRaw)) {
+                return null;
+            }
+            $stubData = json_decode($stubRaw, true);
+            if (!is_array($stubData) || !array_key_exists('price', $stubData)) {
+                return null;
+            }
+            foreach ($profile['packages'] ?? [] as $packageIndex => $package) {
+                if (is_array($package)) {
+                    $profile['packages'][$packageIndex]['price'] = $stubData['price'];
+                }
+            }
+            return $profile;
+        };
+        $stubRequests = static function () use ($stubCountFile): int {
+            clearstatcache();
+            return (int)@file_get_contents($stubCountFile);
+        };
+        $liveProfile = ['schema' => OqlosPageDsl::SCHEMA, 'revision' => 7, 'packages' => OqlosPageDsl::defaultPackages()];
+        $liveProfileSnapshot = $liveProfile;
+        $liveCacheFile = $liveCacheDir . '/cache.json';
+        $liveBaseTime = 1900000000;
+        $liveFirstVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubOverlay, $liveBaseTime);
+        assertTrue($stubRequests() === 1, 'the first visit sends exactly one request to the price API stand-in');
+        assertTrue($liveFirstVisit['packages'][0]['price'] === '9 999 PLN', 'the first visit shows the live prices');
+        assertTrue($liveProfile === $liveProfileSnapshot, 'overlayLiveOffersCached never mutates the profile');
+        $liveSecondVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubOverlay, $liveBaseTime + 299);
+        assertTrue($stubRequests() === 1, 'a second visit within 5 minutes sends no request');
+        assertTrue($liveSecondVisit === $liveFirstVisit, 'a second visit within 5 minutes shows the cached prices');
+        $liveThirdVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubOverlay, $liveBaseTime + 300);
+        assertTrue($stubRequests() === 2, 'a visit after 5 minutes sends a new request');
+        file_put_contents($stubModeFile, 'invalid');
+        $liveInvalidVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubOverlay, $liveBaseTime + 600);
+        assertTrue($stubRequests() === 3, 'an expired cache triggers a request even when the API answers invalidly');
+        assertTrue($liveInvalidVisit === $liveThirdVisit, 'an invalid API response never replaces the last good prices');
+        $liveInvalidCooldownVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubOverlay, $liveBaseTime + 629);
+        assertTrue($stubRequests() === 3, 'no request is sent during the 30-second cooldown after an invalid response');
+        assertTrue($liveInvalidCooldownVisit === $liveThirdVisit, 'the cooldown after an invalid response keeps showing the last good prices');
+        file_put_contents($stubModeFile, 'down');
+        $liveDownVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubOverlay, $liveBaseTime + 630);
+        assertTrue($stubRequests() === 4, 'after the cooldown the failed API is asked again');
+        assertTrue($liveDownVisit === $liveThirdVisit, 'while the API is down the page shows the last good prices');
+        $liveDownCooldownVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubOverlay, $liveBaseTime + 659);
+        assertTrue($stubRequests() === 4, 'no request is sent during the 30-second cooldown after an error');
+        assertTrue($liveDownCooldownVisit === $liveThirdVisit, 'the cooldown after an error keeps showing the last good prices');
+        $coldProfile = ['schema' => OqlosPageDsl::SCHEMA, 'revision' => 8, 'packages' => OqlosPageDsl::defaultPackages()];
+        $coldCacheFile = $liveCacheDir . '/cold-cache.json';
+        $liveColdVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $coldCacheFile, $stubOverlay, $liveBaseTime + 700);
+        assertTrue($stubRequests() === 5, 'without cached prices a visit still tries the price API exactly once');
+        assertTrue($liveColdVisit === $coldProfile, 'without cached prices and with the API down the page shows the profile prices');
+        $liveColdCooldownVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $coldCacheFile, $stubOverlay, $liveBaseTime + 729);
+        assertTrue($stubRequests() === 5, 'the 30-second cooldown also applies when no prices were ever cached');
+        assertTrue($liveColdCooldownVisit === $coldProfile, 'the cold cooldown keeps showing the profile prices');
+        file_put_contents($stubModeFile, 'ok');
+        $liveRecoveredVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $coldCacheFile, $stubOverlay, $liveBaseTime + 730);
+        assertTrue($stubRequests() === 6, 'after the 30-second cooldown the price API is asked again');
+        assertTrue(($liveRecoveredVisit['packages'][0]['price'] ?? '') === '9 999 PLN', 'a recovered API refills the cache with live prices');
+        $corruptCacheFile = $liveCacheDir . '/corrupt-cache.json';
+        file_put_contents($corruptCacheFile, '{"saved_at": 123, "profile": nope');
+        $liveCorruptVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $corruptCacheFile, $stubOverlay, $liveBaseTime + 800);
+        assertTrue(($liveCorruptVisit['packages'][0]['price'] ?? '') === '9 999 PLN', 'a corrupt cache file does not break the page and is replaced by fresh prices');
+        $garbageCacheFile = $liveCacheDir . '/garbage-cache.json';
+        file_put_contents($garbageCacheFile, json_encode(['saved_at' => $liveBaseTime, 'profile' => 'not-a-profile'], JSON_UNESCAPED_SLASHES) . "\n");
+        $liveGarbageVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $garbageCacheFile, $stubOverlay, $liveBaseTime + 801);
+        assertTrue(($liveGarbageVisit['packages'][0]['price'] ?? '') === '9 999 PLN', 'a decodable but meaningless cache file does not break the page');
+        $readOnlyCacheDir = $liveCacheDir . '/read-only';
+        if (!mkdir($readOnlyCacheDir, 0700, true)) {
+            fwrite(STDERR, "FAIL: cannot create read-only temp dir\n");
+            exit(1);
+        }
+        chmod($readOnlyCacheDir, 0500);
+        $liveReadOnlyVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $readOnlyCacheDir . '/cache.json', $stubOverlay, $liveBaseTime + 802);
+        chmod($readOnlyCacheDir, 0700);
+        assertTrue(($liveReadOnlyVisit['packages'][0]['price'] ?? '') === '9 999 PLN', 'a cache directory without write permission does not break the page');
+        proc_terminate($stubProc);
+        proc_close($stubProc);
+    } else {
+        fwrite(STDERR, "SKIP: live-offers price stand-in cannot bind 127.0.0.1\n");
+    }
+    $deadOverlayCalls = 0;
+    $deadOverlay = static function (array $profile) use (&$deadOverlayCalls): ?array {
+        $deadOverlayCalls++;
+        return null;
+    };
+    $offlineProfile = ['schema' => OqlosPageDsl::SCHEMA, 'revision' => 9, 'packages' => OqlosPageDsl::defaultPackages()];
+    $offlineCacheFile = $tmpDir . '/live-offers-offline.json';
+    $liveOfflineVisit = OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $offlineCacheFile, $deadOverlay, 1900001000);
+    assertTrue($liveOfflineVisit === $offlineProfile, 'with no cache and a failing overlay the profile prices are served');
+    assertTrue($deadOverlayCalls === 1, 'a failing overlay is called exactly once');
+    assertTrue(is_file($offlineCacheFile), 'a failed attempt records the cooldown marker on disk');
+    $liveOfflineCooldownVisit = OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $offlineCacheFile, $deadOverlay, 1900001029);
+    assertTrue($liveOfflineCooldownVisit === $offlineProfile, 'during the cooldown the profile prices are served');
+    assertTrue($deadOverlayCalls === 1, 'during the 30-second cooldown the overlay is not called again');
+    $liveOfflineRetryVisit = OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $offlineCacheFile, $deadOverlay, 1900001030);
+    assertTrue($deadOverlayCalls === 2, 'after the 30-second cooldown the overlay is retried');
+    $throwingOverlay = static function (array $profile): ?array {
+        throw new \RuntimeException('price API exploded');
+    };
+    $liveThrowingVisit = OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $tmpDir . '/live-offers-throwing.json', $throwingOverlay, 1900001100);
+    assertTrue($liveThrowingVisit === $offlineProfile, 'an overlay that throws is treated as a failed attempt and does not break the page');
+    $pageCacheFile = $tmpDir . '/live-offers-page-cache.json';
+    file_put_contents($pageCacheFile, '{corrupt');
+    $pageCorruptResp = $invokeLocalPhp($publicIndexScript, [], ['OQLOS_LIVE_OFFERS_CACHE' => $pageCacheFile], $sessDir);
+    assertTrue($pageCorruptResp['status'] === 200 && str_contains($pageCorruptResp['body'], 'OqlOS'), 'the homepage renders despite a corrupt live-offers cache file');
+    $pageReadOnlyDir = $tmpDir . '/live-offers-page-readonly';
+    if (!mkdir($pageReadOnlyDir, 0700, true)) {
+        fwrite(STDERR, "FAIL: cannot create page read-only dir\n");
+        exit(1);
+    }
+    chmod($pageReadOnlyDir, 0500);
+    $pageReadOnlyResp = $invokeLocalPhp($publicIndexScript, [], ['OQLOS_LIVE_OFFERS_CACHE' => $pageReadOnlyDir . '/cache.json'], $sessDir);
+    chmod($pageReadOnlyDir, 0700);
+    assertTrue($pageReadOnlyResp['status'] === 200 && str_contains($pageReadOnlyResp['body'], 'OqlOS'), 'the homepage renders despite a cache directory without write permission');
     // 0-themes. OqlosPageDsl::countSupportedThemes: pure count of the THEMES constant without side effects
     assertTrue(is_int(OqlosPageDsl::countSupportedThemes()), 'countSupportedThemes returns an int');
     assertTrue(OqlosPageDsl::countSupportedThemes() === count(OqlosPageDsl::THEMES), 'countSupportedThemes returns count(self::THEMES)');

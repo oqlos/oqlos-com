@@ -356,6 +356,138 @@ final class OqlosPageDsl
         return $theme === 'dark' || $theme === 'light';
     }
 
+    /** Seconds the last good live prices are served from the disk cache without contacting the price API. */
+    public const LIVE_OFFERS_TTL = 300;
+    /** Seconds after a failed live-price attempt during which the price API is not contacted again. */
+    public const LIVE_OFFERS_COOLDOWN = 30;
+
+    /**
+     * Disk-backed 5-minute price cache with a 30-second failure cooldown
+     * in front of overlayLiveOffers() (the live B2B price overlay).
+     *
+     * $overlay performs one live merge attempt and returns the overlaid
+     * profile, or null when the price API is unreachable, times out or
+     * answers with an unusable payload; when omitted it defaults to
+     * overlayLiveOffers(), treating an unchanged profile as a failed
+     * attempt. Serving rules, with $now (unix seconds) injectable so
+     * tests never have to wait:
+     *  - cached prices younger than LIVE_OFFERS_TTL are served with no
+     *    request at all;
+     *  - within LIVE_OFFERS_COOLDOWN after a failed attempt no request is
+     *    sent and the last good cached prices are served, falling back to
+     *    the plain $profile prices when nothing was ever cached;
+     *  - otherwise exactly one fresh attempt is made and, when valid,
+     *    cached for LIVE_OFFERS_TTL seconds.
+     * A structurally invalid overlay (changed package ids, missing,
+     * empty or non-string prices) never replaces good cached prices.
+     * A missing, corrupt or unwritable $cacheFile degrades silently to
+     * no-cache behavior, so the page never breaks; $profile is never
+     * mutated.
+     */
+    public static function overlayLiveOffersCached(array $profile, ?string $cacheFile = null, ?callable $overlay = null, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        if ($overlay === null) {
+            $overlay = static function (array $current): ?array {
+                $overlaid = self::overlayLiveOffers($current);
+                return $overlaid === $current ? null : $overlaid;
+            };
+        }
+        $state = self::readLiveOffersCache($cacheFile);
+        $cachedProfile = is_array($state['profile'] ?? null) ? $state['profile'] : null;
+        if ($cachedProfile !== null && !self::isValidLiveOffersOverlay($profile, $cachedProfile)) {
+            $cachedProfile = null;
+        }
+        $savedAt = is_int($state['saved_at'] ?? null) ? $state['saved_at'] : 0;
+        $failedAt = is_int($state['failed_at'] ?? null) ? $state['failed_at'] : 0;
+        if ($cachedProfile !== null && ($now - $savedAt) < self::LIVE_OFFERS_TTL) {
+            return $cachedProfile;
+        }
+        if ($failedAt > 0 && ($now - $failedAt) < self::LIVE_OFFERS_COOLDOWN) {
+            return $cachedProfile ?? $profile;
+        }
+        try {
+            $overlaid = $overlay($profile);
+        } catch (\Throwable $e) {
+            $overlaid = null;
+        }
+        if (is_array($overlaid) && self::isValidLiveOffersOverlay($profile, $overlaid)) {
+            self::writeLiveOffersCache($cacheFile, ['saved_at' => $now, 'failed_at' => 0, 'profile' => $overlaid]);
+            return $overlaid;
+        }
+        self::writeLiveOffersCache($cacheFile, ['saved_at' => $savedAt, 'failed_at' => $now, 'profile' => $cachedProfile]);
+        return $cachedProfile ?? $profile;
+    }
+
+    /**
+     * Internal structural check of a live-price overlay against its
+     * source profile: the same packages in the same order, each carrying
+     * a non-empty string price. Pure; neither array is mutated.
+     */
+    private static function isValidLiveOffersOverlay(array $profile, array $overlaid): bool
+    {
+        $before = $profile['packages'] ?? null;
+        $after = $overlaid['packages'] ?? null;
+        if (!is_array($before) || !is_array($after) || count($before) !== count($after)) {
+            return false;
+        }
+        foreach ($before as $index => $package) {
+            $candidate = $after[$index] ?? null;
+            if (!is_array($package) || !is_array($candidate)) {
+                return false;
+            }
+            if ((string)($package['id'] ?? '') !== (string)($candidate['id'] ?? '')) {
+                return false;
+            }
+            $price = $candidate['price'] ?? null;
+            if (!is_string($price) || trim($price) === '') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Internal tolerant reader of the live-price cache file. Returns the
+     * decoded state array, or [] when the path is empty, the file is
+     * missing, unreadable, empty or not decodable JSON; never throws.
+     */
+    private static function readLiveOffersCache(?string $cacheFile): array
+    {
+        if ($cacheFile === null || $cacheFile === '' || !is_file($cacheFile)) {
+            return [];
+        }
+        $raw = @file_get_contents($cacheFile);
+        if (!is_string($raw) || $raw === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Internal best-effort writer of the live-price cache file. Creates
+     * the parent directory on demand and silently gives up (no
+     * exceptions, no warnings) when the directory cannot be created or
+     * the file is not writable, so a read-only deployment keeps working
+     * without caching.
+     */
+    private static function writeLiveOffersCache(?string $cacheFile, array $state): void
+    {
+        if ($cacheFile === null || $cacheFile === '') {
+            return;
+        }
+        $json = json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if (!is_string($json)) {
+            return;
+        }
+        $dir = dirname($cacheFile);
+        if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) {
+            return;
+        }
+        @file_put_contents($cacheFile, $json . "\n", LOCK_EX);
+    }
+
     /**
      * Pure, side-effect-free count of the supported site themes.
      *
