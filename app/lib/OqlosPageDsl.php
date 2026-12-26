@@ -453,6 +453,23 @@ final class OqlosPageDsl
     }
 
     /**
+     * Pure, side-effect-free normalization of a raw theme input to one
+     * of the canonical theme identifiers accepted by isValidTheme().
+     *
+     * The input is trimmed of surrounding whitespace and lowercased, and
+     * the normalized value is returned when it strictly equals 'dark' or
+     * 'light'; every other input (including 'compact', unknown words,
+     * empty and whitespace-only strings) defaults to 'dark'. No state is
+     * read or mutated and the result is deterministic across repeated
+     * calls.
+     */
+    public static function normalizeTheme(string $raw): string
+    {
+        $theme = strtolower(trim($raw));
+        return self::isValidTheme($theme) ? $theme : 'dark';
+    }
+
+    /**
      * Pure, side-effect-free count of the supported site themes.
      *
      * Returns the integer number of theme identifiers declared in the

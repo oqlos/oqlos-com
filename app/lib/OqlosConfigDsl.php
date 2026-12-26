@@ -127,10 +127,23 @@ final class OqlosConfigDsl
                 continue;
             }
             if (preg_match('/^\[([a-zA-Z0-9._-]{1,64})\]$/', $line, $m) === 1) {
-                $section = $m[1];
-                if (!isset($result[$section]) || !is_array($result[$section])) {
-                    $result[$section] = [];
+                // A [section] name is a top-level data key: a token pasted as a
+                // section is rejected like a secret value, and the 422 message
+                // names only the line, never the key itself.
+                if (self::hasSecretPattern($m[1])) {
+                    $lineNo = $idx + 1;
+                    throw new RuntimeException("Nieprawidłowa sekcja DSL w linii {$lineNo}.", 422);
                 }
+                $section = $m[1];
+                // [a.b] opens the nested section a.b, just as a dotted key would.
+                $open = &$result;
+                foreach (explode('.', $section) as $part) {
+                    if (!isset($open[$part]) || !is_array($open[$part])) {
+                        $open[$part] = [];
+                    }
+                    $open = &$open[$part];
+                }
+                unset($open);
                 continue;
             }
             $eqPos = strpos($line, '=');
@@ -140,7 +153,9 @@ final class OqlosConfigDsl
             }
             $rawKey = trim(substr($line, 0, $eqPos));
             $rawVal = trim(substr($line, $eqPos + 1));
-            if ($rawKey === '' || preg_match('/^[a-zA-Z0-9._-]{1,96}$/', $rawKey) !== 1) {
+            // A key name that looks like a token is rejected like a secret value;
+            // the message names the line only, so the secret is never echoed back.
+            if ($rawKey === '' || preg_match('/^[a-zA-Z0-9._-]{1,96}$/', $rawKey) !== 1 || self::hasSecretPattern($rawKey)) {
                 $lineNo = $idx + 1;
                 throw new RuntimeException("Nieprawidłowy klucz DSL w linii {$lineNo}.", 422);
             }
@@ -204,12 +219,21 @@ final class OqlosConfigDsl
      * from parseDslText() for JSON documents and from formatDslText() right before
      * saveConfig() stores a version, so a rejected save writes no file. List items
      * keep their integer indexes: a list is stored as a JSON value, never as keys.
-     * Performs no I/O and mutates no state; throws 422 naming the offending key.
+     *
+     * A key whose name looks like a token (hasSecretPattern()) is rejected before the
+     * syntax check and the 422 never repeats it: the secret control used to inspect
+     * values only, so a token pasted as a key name passed and was saved, and a key
+     * also invalid for another reason was echoed back inside the syntax message.
+     * Performs no I/O and mutates no state; throws 422 naming the offending key,
+     * except a secret-like key, which never appears in any message.
      */
     private static function assertValidDataKeys(array $data, string $path = ''): void
     {
         foreach ($data as $k => $v) {
             $key = (string)$k;
+            if (!is_int($k) && self::hasSecretPattern($key)) {
+                throw new RuntimeException('Nieprawidłowy klucz konfiguracji: nazwa klucza zawiera wzorzec sekretu.', 422);
+            }
             if (!is_int($k) && preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $key) !== 1) {
                 $shown = $path === '' ? $key : $path . '.' . $key;
                 throw new RuntimeException("Nieprawidłowy klucz konfiguracji: '{$shown}'.", 422);
@@ -876,7 +900,11 @@ final class OqlosConfigDsl
             return;
         }
         if (is_array($value)) {
-            foreach ($value as $v) {
+            foreach ($value as $k => $v) {
+                // Also the keys of maps kept inside a list, which assertValidDataKeys() does not visit.
+                if (is_string($k) && self::hasSecretPattern($k)) {
+                    throw new RuntimeException('Nieprawidłowy klucz konfiguracji: nazwa klucza zawiera wzorzec sekretu.', 422);
+                }
                 self::assertNoRawSecrets($v);
             }
         }

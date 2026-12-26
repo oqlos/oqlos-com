@@ -162,6 +162,94 @@ DSL;
     assertTrue($okKeyRead == $okKeyData, 'ordinary keys round-trip through canonical DSL as before');
     OqlosConfigDsl::saveConfig($badKeyStore, 'okns', 'okkey', null, $okKeyData, 'tester', 'ordinary keys still save');
     assertTrue(OqlosConfigDsl::hasConfig($badKeyStore, 'okns', 'okkey'), 'ordinary keys still persist after rejected saves');
+    // 1d. The secret control inspects values only, so a token pasted as a key name
+    //      (ghp_ + 36 letters passes the key syntax check) was saved. Every path must
+    //      answer 422 and the message — the error text surfaced to the API caller —
+    //      must not repeat the key, also when the key is invalid for another reason
+    //      at the same time (a space, more than 64 characters). The HTTP harness
+    //      sections below skip where no local server can start; this part always runs.
+    $ghpKey = 'ghp_' . str_repeat('a', 36);
+    assertTrue(OqlosConfigDsl::hasSecretPattern($ghpKey), 'ghp_ + 36 letters is a secret pattern');
+    $secretKeyStore = $tmpDir . '/configs-secretkey';
+    mkdir($secretKeyStore, 0700, true);
+    foreach ([
+        ['top level', [$ghpKey => 'v'], $ghpKey . " = v\n"],
+        ['nested', ['srv' => [$ghpKey => 'v']], "[srv]\n{$ghpKey} = v\n"],
+    ] as [$secretWhere, $secretKeyData, $secretKeyDsl]) {
+        foreach ([['JSON', (string)json_encode($secretKeyData)], ['DSL', $secretKeyDsl]] as [$secretFormat, $secretDocument]) {
+            $asKeyRejected = false;
+            $asKeyMsg = '';
+            try {
+                OqlosConfigDsl::parseDslText($secretDocument);
+            } catch (RuntimeException $e) {
+                $asKeyRejected = ($e->getCode() === 422);
+                $asKeyMsg = $e->getMessage();
+            }
+            assertTrue($asKeyRejected, "secret-like key rejected with 422 ({$secretFormat}, {$secretWhere})");
+            assertTrue(!str_contains($asKeyMsg, $ghpKey), "422 message does not repeat the secret key ({$secretFormat}, {$secretWhere})");
+        }
+        $asKeySaveRejected = false;
+        $asKeySaveMsg = '';
+        try {
+            OqlosConfigDsl::saveConfig($secretKeyStore, 'secns', 'seckey', null, $secretKeyData, 'tester', 'secret as key');
+        } catch (RuntimeException $e) {
+            $asKeySaveRejected = ($e->getCode() === 422);
+            $asKeySaveMsg = $e->getMessage();
+        }
+        assertTrue($asKeySaveRejected, "saving a secret-like key rejected with 422 ({$secretWhere})");
+        assertTrue(!str_contains($asKeySaveMsg, $ghpKey), "save 422 message does not repeat the secret key ({$secretWhere})");
+    }
+    // A [section] header is a top-level key too: [ghp_...] is rejected the same way.
+    $asSectionRejected = false;
+    $asSectionMsg = '';
+    try {
+        OqlosConfigDsl::parseDslText("[{$ghpKey}]\nname = v\n");
+    } catch (RuntimeException $e) {
+        $asSectionRejected = ($e->getCode() === 422);
+        $asSectionMsg = $e->getMessage();
+    }
+    assertTrue($asSectionRejected, 'secret-like [section] rejected with 422');
+    assertTrue(!str_contains($asSectionMsg, $ghpKey), 'section 422 message does not repeat the secret key');
+    // The key is also invalid for another reason (a space, more than 64 characters):
+    // still 422 on every path, and the message still never repeats the key.
+    foreach ([
+        ['with a space', $ghpKey . ' bad'],
+        ['too long', 'ghp_' . str_repeat('b', 61)],
+    ] as [$alsoBadWhy, $alsoBadKey]) {
+        $alsoBadData = [$alsoBadKey => 'v'];
+        foreach ([
+            ['JSON', static fn () => OqlosConfigDsl::parseDslText((string)json_encode($alsoBadData))],
+            ['DSL', static fn () => OqlosConfigDsl::parseDslText($alsoBadKey . " = v\n")],
+            ['format', static fn () => OqlosConfigDsl::formatDslText($alsoBadData)],
+            ['save', static fn () => OqlosConfigDsl::saveConfig($secretKeyStore, 'secns', 'seckey', null, $alsoBadData, 'tester', $alsoBadWhy)],
+        ] as [$alsoBadPath, $alsoBadAttempt]) {
+            $twiceBadRejected = false;
+            $twiceBadMsg = '';
+            try {
+                $alsoBadAttempt();
+            } catch (RuntimeException $e) {
+                $twiceBadRejected = ($e->getCode() === 422);
+                $twiceBadMsg = $e->getMessage();
+            }
+            assertTrue($twiceBadRejected, "secret-like key ({$alsoBadWhy}) rejected with 422 ({$alsoBadPath})");
+            assertTrue(
+                !str_contains($twiceBadMsg, $alsoBadKey) && !str_contains($twiceBadMsg, 'ghp_'),
+                "422 message does not repeat the secret key ({$alsoBadWhy}, {$alsoBadPath})"
+            );
+        }
+    }
+    assertTrue(
+        (glob(rtrim($secretKeyStore, '/') . '/*.json') ?: []) === [],
+        'rejected secret-like keys leave no store file behind'
+    );
+    // Ordinary token-like key names keep working exactly as before.
+    $tokenishData = ['token_ttl' => 3600, 'secret_name' => 'GH_TOKEN', 'api_key_env' => 'OQLOS_API_KEY'];
+    assertTrue(
+        OqlosConfigDsl::parseDslText(OqlosConfigDsl::formatDslText($tokenishData)) == $tokenishData,
+        'token_ttl, secret_name and api_key_env round-trip through canonical DSL as before'
+    );
+    OqlosConfigDsl::saveConfig($secretKeyStore, 'tokenish', 'names', null, $tokenishData, 'tester', 'token-like key names');
+    assertTrue(OqlosConfigDsl::hasConfig($secretKeyStore, 'tokenish', 'names'), 'token_ttl, secret_name and api_key_env still save as before');
     // 2. Reject raw secrets
     $secretRejected = false;
     try {
