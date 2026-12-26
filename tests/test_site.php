@@ -122,6 +122,25 @@ try {
     assertTrue(OqlosPageDsl::isValidTheme('dark ') === false, "isValidTheme does not trim a trailing space");
     assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects the empty string');
 
+    // 0-revision-param. OqlosPageDsl::validateRevisionParam accepts only canonical 1..9999999 decimals and maps null, empty, zero, negative, leading-zero and non-numeric inputs to null
+    assertTrue(method_exists(OqlosPageDsl::class, 'validateRevisionParam'), 'OqlosPageDsl defines the pure validateRevisionParam revision parser');
+    assertTrue(OqlosPageDsl::validateRevisionParam('1') === 1, 'validateRevisionParam accepts the smallest canonical revision 1');
+    assertTrue(OqlosPageDsl::validateRevisionParam('42') === 42, 'validateRevisionParam accepts a canonical multi-digit revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('9999999') === 9999999, 'validateRevisionParam accepts the largest canonical revision 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam(null) === null, 'validateRevisionParam maps null input to null');
+    assertTrue(OqlosPageDsl::validateRevisionParam('') === null, 'validateRevisionParam maps the empty string to null');
+    assertTrue(OqlosPageDsl::validateRevisionParam('0') === null, 'validateRevisionParam rejects the zero revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('-1') === null, 'validateRevisionParam rejects a negative revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('+1') === null, 'validateRevisionParam rejects an explicit plus sign');
+    assertTrue(OqlosPageDsl::validateRevisionParam('01') === null, 'validateRevisionParam rejects a leading zero');
+    assertTrue(OqlosPageDsl::validateRevisionParam('007') === null, 'validateRevisionParam rejects multiple leading zeros');
+    assertTrue(OqlosPageDsl::validateRevisionParam('10000000') === null, 'validateRevisionParam rejects revisions above 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam('abc') === null, 'validateRevisionParam rejects alphabetic input');
+    assertTrue(OqlosPageDsl::validateRevisionParam('1.5') === null, 'validateRevisionParam rejects decimal fractions');
+    assertTrue(OqlosPageDsl::validateRevisionParam(' 1') === null, 'validateRevisionParam rejects a leading space');
+    assertTrue(OqlosPageDsl::validateRevisionParam('1 ') === null, 'validateRevisionParam rejects a trailing space');
+    assertTrue(OqlosPageDsl::validateRevisionParam("1\n") === null, 'validateRevisionParam rejects a trailing newline');
+
     // 0-escape-html. OqlosRenderer::escapeHtml is a pure htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') wrapper
     assertTrue(method_exists(OqlosRenderer::class, 'escapeHtml'), 'OqlosRenderer defines the pure escapeHtml helper');
     assertTrue(OqlosRenderer::escapeHtml('<script>alert("xss")</script>') === '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;', 'escapeHtml neutralizes script tags together with their double quotes');
