@@ -52,6 +52,14 @@ try {
     check($st === 200 && $body === $one, 'read back unchanged');
     check(str_contains($head, 'octet-stream') && str_contains($head, 'nosniff') && str_contains($head, 'no-store'), 'served as an opaque private file');
     check($req('GET', $db, $ro, '', ['If-None-Match: "' . hash('sha256', $one) . '"'])[0] === 304, 'unchanged content is not sent again');
+    $tag = '"' . hash('sha256', $one) . '"';
+    foreach (["\"other\", {$tag}", "W/{$tag}", "\"other\", W/{$tag}", '*'] as $sent) {
+        check($req('GET', $db, $ro, '', ["If-None-Match: {$sent}"])[0] === 304, "If-None-Match {$sent}: not sent again");
+    }
+    foreach (['"other"', 'W/"other", "another"', trim($tag, '"')] as $sent) {
+        $r = $req('GET', $db, $ro, '', ["If-None-Match: {$sent}"]);
+        check($r[0] === 200 && $r[1] === $one, "If-None-Match {$sent}: 200 with the content");
+    }
 
     foreach (['full-access-value', $old, $token('E'), ''] as $bad) {
         check($req('GET', $db, $bad)[0] === 401 && $put($db, $bad, 'x', $one)[0] === 401, 'only a valid data token opens the store');

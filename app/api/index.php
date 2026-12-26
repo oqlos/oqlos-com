@@ -373,7 +373,7 @@ try {
             header('Cache-Control: no-store');
             header('ETag: "' . $row['sha256'] . '"');
             header('X-Data-Version: ' . $row['version']);
-            if (trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === '"' . $row['sha256'] . '"') {
+            if (OqlosHttp::etagMatches((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), '"' . $row['sha256'] . '"')) {
                 http_response_code(304);
                 exit;
             }
