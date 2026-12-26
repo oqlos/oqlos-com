@@ -105,11 +105,229 @@ try {
     $publicIndexSource = (string)file_get_contents($publicIndexScript);
     assertTrue(str_contains($publicIndexSource, 'function oqlos_etag_for(string $body): string'), 'index.php defines the pure deterministic SHA-256 ETag helper oqlos_etag_for');
     assertTrue(substr_count($publicIndexSource, "oqlos_serve_with_etag(\$json, 'application/json; charset=utf-8');") === 2, 'op=config and op=openapi both delegate ETag/304 handling to oqlos_serve_with_etag');
+    // 0-live-offers-cache. OqlosPageDsl::overlayLiveOffersCached: 5-minute price cache and 30-second failure cooldown in front of the live price overlay
+    assertTrue(OqlosPageDsl::LIVE_OFFERS_TTL === 300, 'the last good live prices are cached for 5 minutes');
+    assertTrue(OqlosPageDsl::LIVE_OFFERS_COOLDOWN === 30, 'after an error the price API is not retried for 30 seconds');
+    assertTrue(substr_count($publicIndexSource, 'OqlosPageDsl::overlayLiveOffersCached(OqlosPageDsl::current($storeFile), $liveOffersCacheFile)') === 4, 'the homepage, ?op=packages, ?op=catalog and ?op=summary all serve live prices through the cache');
+    assertTrue(str_contains($publicIndexSource, "getenv('OQLOS_LIVE_OFFERS_CACHE')"), 'index.php resolves the live-offers cache file from the OQLOS_LIVE_OFFERS_CACHE environment override');
+    $liveCacheDir = $tmpDir . '/live-offers';
+    if (!mkdir($liveCacheDir, 0700, true)) {
+        fwrite(STDERR, "FAIL: cannot create live-offers temp dir\n");
+        exit(1);
+    }
+    $stubRouter = $liveCacheDir . '/stub-router.php';
+    $stubCountFile = $liveCacheDir . '/stub-count.txt';
+    $stubModeFile = $liveCacheDir . '/stub-mode.txt';
+    file_put_contents($stubCountFile, '0');
+    file_put_contents($stubModeFile, 'ok');
+    file_put_contents($stubRouter, <<<'STUB'
+<?php
+// Local stand-in for api.prototypowanie.pl: counts requests and serves the mode file.
+$countFile = __DIR__ . '/stub-count.txt';
+$mode = trim((string)@file_get_contents(__DIR__ . '/stub-mode.txt'));
+file_put_contents($countFile, (string)((int)@file_get_contents($countFile) + 1));
+if ($mode === 'down') {
+    http_response_code(503);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo "down\n";
+    exit;
+}
+header('Content-Type: application/json; charset=utf-8');
+echo $mode === 'invalid' ? '{"price": ""}' : '{"price": "9 999 PLN"}';
+STUB
+    );
+    $stubProc = null;
+    $stubUrl = '';
+    foreach ([18471, 18472, 18473] as $stubPort) {
+        $stubPipes = [];
+        $candidateProc = @proc_open(
+            ['php', '-S', '127.0.0.1:' . $stubPort, $stubRouter],
+            [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $stubPipes,
+            $liveCacheDir
+        );
+        if (!is_resource($candidateProc)) {
+            continue;
+        }
+        fclose($stubPipes[0]);
+        $stubReady = false;
+        $stubDeadline = microtime(true) + 3.0;
+        while (microtime(true) < $stubDeadline) {
+            $stubConn = @fsockopen('127.0.0.1', $stubPort, $stubErrno, $stubErrstr, 0.2);
+            if (!is_resource($stubConn)) {
+                usleep(50000);
+                continue;
+            }
+            fclose($stubConn);
+            $probeRaw = @file_get_contents('http://127.0.0.1:' . $stubPort . '/probe');
+            if (is_string($probeRaw) && str_contains($probeRaw, 'price')) {
+                $stubReady = true;
+            }
+            break;
+        }
+        if ($stubReady) {
+            $stubProc = $candidateProc;
+            $stubUrl = 'http://127.0.0.1:' . $stubPort;
+            file_put_contents($stubCountFile, '0');
+            break;
+        }
+        proc_terminate($candidateProc);
+        proc_close($candidateProc);
+    }
+    if ($stubProc !== null) {
+        register_shutdown_function(static function () use ($stubProc): void {
+            if (is_resource($stubProc)) {
+                proc_terminate($stubProc);
+                proc_close($stubProc);
+            }
+        });
+        $stubFetch = static function () use ($stubUrl): ?array {
+            $stubContext = stream_context_create(['http' => ['timeout' => 3]]);
+            $stubRaw = @file_get_contents($stubUrl . '/prices', false, $stubContext);
+            if (!is_string($stubRaw)) {
+                return null;
+            }
+            $stubData = json_decode($stubRaw, true);
+            if (!is_array($stubData) || !array_key_exists('price', $stubData)) {
+                return null;
+            }
+            return array_fill_keys(array_column(OqlosPageDsl::defaultPackages(), 'id'), ['price' => $stubData['price'], 'quoteOnly' => false]);
+        };
+        $stubRequests = static function () use ($stubCountFile): int {
+            clearstatcache();
+            return (int)@file_get_contents($stubCountFile);
+        };
+        $liveProfile = ['schema' => OqlosPageDsl::SCHEMA, 'revision' => 7, 'packages' => OqlosPageDsl::defaultPackages()];
+        $liveProfileSnapshot = $liveProfile;
+        $liveCacheFile = $liveCacheDir . '/cache.json';
+        $liveBaseTime = 1900000000;
+        $liveFirstVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubFetch, $liveBaseTime);
+        assertTrue($stubRequests() === 1, 'the first visit sends exactly one request to the price API stand-in');
+        assertTrue($liveFirstVisit['packages'][0]['price'] === '9 999 PLN', 'the first visit shows the live prices');
+        assertTrue($liveProfile === $liveProfileSnapshot, 'overlayLiveOffersCached never mutates the profile');
+        $liveSecondVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubFetch, $liveBaseTime + 299);
+        assertTrue($stubRequests() === 1, 'a second visit within 5 minutes sends no request');
+        assertTrue($liveSecondVisit === $liveFirstVisit, 'a second visit within 5 minutes shows the cached prices');
+        $liveThirdVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubFetch, $liveBaseTime + 300);
+        assertTrue($stubRequests() === 2, 'a visit after 5 minutes sends a new request');
+        file_put_contents($stubModeFile, 'invalid');
+        $liveInvalidVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubFetch, $liveBaseTime + 600);
+        assertTrue($stubRequests() === 3, 'an expired cache triggers a request even when the API answers invalidly');
+        assertTrue($liveInvalidVisit === $liveThirdVisit, 'an invalid API response never replaces the last good prices');
+        $liveInvalidCooldownVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubFetch, $liveBaseTime + 629);
+        assertTrue($stubRequests() === 3, 'no request is sent during the 30-second cooldown after an invalid response');
+        assertTrue($liveInvalidCooldownVisit === $liveThirdVisit, 'the cooldown after an invalid response keeps showing the last good prices');
+        file_put_contents($stubModeFile, 'down');
+        $liveDownVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubFetch, $liveBaseTime + 630);
+        assertTrue($stubRequests() === 4, 'after the cooldown the failed API is asked again');
+        assertTrue($liveDownVisit === $liveThirdVisit, 'while the API is down the page shows the last good prices');
+        $liveDownCooldownVisit = OqlosPageDsl::overlayLiveOffersCached($liveProfile, $liveCacheFile, $stubFetch, $liveBaseTime + 659);
+        assertTrue($stubRequests() === 4, 'no request is sent during the 30-second cooldown after an error');
+        assertTrue($liveDownCooldownVisit === $liveThirdVisit, 'the cooldown after an error keeps showing the last good prices');
+        $coldProfile = ['schema' => OqlosPageDsl::SCHEMA, 'revision' => 8, 'packages' => OqlosPageDsl::defaultPackages()];
+        $coldCacheFile = $liveCacheDir . '/cold-cache.json';
+        $liveColdVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $coldCacheFile, $stubFetch, $liveBaseTime + 700);
+        assertTrue($stubRequests() === 5, 'without cached prices a visit still tries the price API exactly once');
+        assertTrue($liveColdVisit === $coldProfile, 'without cached prices and with the API down the page shows the profile prices');
+        $liveColdCooldownVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $coldCacheFile, $stubFetch, $liveBaseTime + 729);
+        assertTrue($stubRequests() === 5, 'the 30-second cooldown also applies when no prices were ever cached');
+        assertTrue($liveColdCooldownVisit === $coldProfile, 'the cold cooldown keeps showing the profile prices');
+        file_put_contents($stubModeFile, 'ok');
+        $liveRecoveredVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $coldCacheFile, $stubFetch, $liveBaseTime + 730);
+        assertTrue($stubRequests() === 6, 'after the 30-second cooldown the price API is asked again');
+        assertTrue(($liveRecoveredVisit['packages'][0]['price'] ?? '') === '9 999 PLN', 'a recovered API refills the cache with live prices');
+        $corruptCacheFile = $liveCacheDir . '/corrupt-cache.json';
+        file_put_contents($corruptCacheFile, '{"saved_at": 123, "profile": nope');
+        $liveCorruptVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $corruptCacheFile, $stubFetch, $liveBaseTime + 800);
+        assertTrue(($liveCorruptVisit['packages'][0]['price'] ?? '') === '9 999 PLN', 'a corrupt cache file does not break the page and is replaced by fresh prices');
+        $garbageCacheFile = $liveCacheDir . '/garbage-cache.json';
+        file_put_contents($garbageCacheFile, json_encode(['saved_at' => $liveBaseTime, 'profile' => 'not-a-profile'], JSON_UNESCAPED_SLASHES) . "\n");
+        $liveGarbageVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $garbageCacheFile, $stubFetch, $liveBaseTime + 801);
+        assertTrue(($liveGarbageVisit['packages'][0]['price'] ?? '') === '9 999 PLN', 'a decodable but meaningless cache file does not break the page');
+        $readOnlyCacheDir = $liveCacheDir . '/read-only';
+        if (!mkdir($readOnlyCacheDir, 0700, true)) {
+            fwrite(STDERR, "FAIL: cannot create read-only temp dir\n");
+            exit(1);
+        }
+        chmod($readOnlyCacheDir, 0500);
+        $liveReadOnlyVisit = OqlosPageDsl::overlayLiveOffersCached($coldProfile, $readOnlyCacheDir . '/cache.json', $stubFetch, $liveBaseTime + 802);
+        chmod($readOnlyCacheDir, 0700);
+        assertTrue(($liveReadOnlyVisit['packages'][0]['price'] ?? '') === '9 999 PLN', 'a cache directory without write permission does not break the page');
+        proc_terminate($stubProc);
+        proc_close($stubProc);
+    } else {
+        fwrite(STDERR, "SKIP: live-offers price stand-in cannot bind 127.0.0.1\n");
+    }
+    $deadFetchCalls = 0;
+    $deadFetch = static function () use (&$deadFetchCalls): ?array {
+        $deadFetchCalls++;
+        return null;
+    };
+    $offlineProfile = ['schema' => OqlosPageDsl::SCHEMA, 'revision' => 9, 'packages' => OqlosPageDsl::defaultPackages()];
+    $offlineCacheFile = $tmpDir . '/live-offers-offline.json';
+    $liveOfflineVisit = OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $offlineCacheFile, $deadFetch, 1900001000);
+    assertTrue($liveOfflineVisit === $offlineProfile, 'with no cache and a failing overlay the profile prices are served');
+    assertTrue($deadFetchCalls === 1, 'a failing overlay is called exactly once');
+    assertTrue(is_file($offlineCacheFile), 'a failed attempt records the cooldown marker on disk');
+    $liveOfflineCooldownVisit = OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $offlineCacheFile, $deadFetch, 1900001029);
+    assertTrue($liveOfflineCooldownVisit === $offlineProfile, 'during the cooldown the profile prices are served');
+    assertTrue($deadFetchCalls === 1, 'during the 30-second cooldown the overlay is not called again');
+    $liveOfflineRetryVisit = OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $offlineCacheFile, $deadFetch, 1900001030);
+    assertTrue($deadFetchCalls === 2, 'after the 30-second cooldown the overlay is retried');
+    // Only prices are cached: an edited page shows at once, also while the price API is down.
+    $editCacheFile = $tmpDir . '/live-offers-edit.json';
+    $editId = (string)$offlineProfile['packages'][0]['id'];
+    $editFetch = static fn (): array => [$editId => ['price' => '7 777 PLN', 'quoteOnly' => false]];
+    OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $editCacheFile, $editFetch, 1900002000);
+    $editedProfile = ['revision' => 10] + $offlineProfile;
+    $editedProfile['packages'][0]['name'] = 'Nowa nazwa';
+    array_pop($editedProfile['packages']);
+    $editedExpected = $editedProfile;
+    $editedExpected['packages'][0]['price'] = '7 777 PLN';
+    $editedExpected['packages'][0]['quoteOnly'] = false;
+    assertTrue(OqlosPageDsl::overlayLiveOffersCached($editedProfile, $editCacheFile, $deadFetch, 1900002060) == $editedExpected, 'an edited page shows at once with the cached prices');
+    assertTrue(OqlosPageDsl::overlayLiveOffersCached($editedProfile, $editCacheFile, $deadFetch, 1900090000) == $editedExpected, 'an edited page shows while the price API is down');
+    // A live price equal to the profile price is a good answer and replaces the older cached one.
+    $basePrice = (string)$offlineProfile['packages'][0]['price'];
+    $baseFetch = static fn (): array => [$editId => ['price' => $basePrice, 'quoteOnly' => false]];
+    assertTrue(OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $editCacheFile, $baseFetch, 1900090100)['packages'][0]['price'] === $basePrice, 'a price that returned to the profile price replaces the cached one');
+    assertTrue(OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $editCacheFile, $editFetch, 1900090200)['packages'][0]['price'] === $basePrice, 'and it is cached like any other good answer');
+    $throwingFetch = static function (): ?array {
+        throw new \RuntimeException('price API exploded');
+    };
+    $liveThrowingVisit = OqlosPageDsl::overlayLiveOffersCached($offlineProfile, $tmpDir . '/live-offers-throwing.json', $throwingFetch, 1900001100);
+    assertTrue($liveThrowingVisit === $offlineProfile, 'an overlay that throws is treated as a failed attempt and does not break the page');
+    $pageCacheFile = $tmpDir . '/live-offers-page-cache.json';
+    file_put_contents($pageCacheFile, '{corrupt');
+    $pageCorruptResp = $invokeLocalPhp($publicIndexScript, [], ['OQLOS_LIVE_OFFERS_CACHE' => $pageCacheFile], $sessDir);
+    assertTrue($pageCorruptResp['status'] === 200 && str_contains($pageCorruptResp['body'], 'OqlOS'), 'the homepage renders despite a corrupt live-offers cache file');
+    $pageReadOnlyDir = $tmpDir . '/live-offers-page-readonly';
+    if (!mkdir($pageReadOnlyDir, 0700, true)) {
+        fwrite(STDERR, "FAIL: cannot create page read-only dir\n");
+        exit(1);
+    }
+    chmod($pageReadOnlyDir, 0500);
+    $pageReadOnlyResp = $invokeLocalPhp($publicIndexScript, [], ['OQLOS_LIVE_OFFERS_CACHE' => $pageReadOnlyDir . '/cache.json'], $sessDir);
+    chmod($pageReadOnlyDir, 0700);
+    assertTrue($pageReadOnlyResp['status'] === 200 && str_contains($pageReadOnlyResp['body'], 'OqlOS'), 'the homepage renders despite a cache directory without write permission');
     // 0-themes. OqlosPageDsl::countSupportedThemes: pure count of the THEMES constant without side effects
     assertTrue(is_int(OqlosPageDsl::countSupportedThemes()), 'countSupportedThemes returns an int');
     assertTrue(OqlosPageDsl::countSupportedThemes() === count(OqlosPageDsl::THEMES), 'countSupportedThemes returns count(self::THEMES)');
     assertTrue(OqlosPageDsl::countSupportedThemes() === 3, 'countSupportedThemes counts dark, light and compact');
     assertTrue(OqlosPageDsl::countSupportedThemes() === OqlosPageDsl::countSupportedThemes(), 'countSupportedThemes is deterministic across repeated calls');
+
+    // 0-normalize-theme. OqlosPageDsl::normalizeTheme: pure whitespace/case normalization defaulting everything else to dark
+    assertTrue(is_string(OqlosPageDsl::normalizeTheme('dark')), 'normalizeTheme returns a string');
+    assertTrue(OqlosPageDsl::normalizeTheme('dark') === 'dark', 'normalizeTheme keeps the canonical dark theme verbatim');
+    assertTrue(OqlosPageDsl::normalizeTheme('light') === 'light', 'normalizeTheme keeps the canonical light theme verbatim');
+    assertTrue(OqlosPageDsl::normalizeTheme('  dark  ') === 'dark', 'normalizeTheme trims surrounding whitespace');
+    assertTrue(OqlosPageDsl::normalizeTheme('LIGHT') === 'light', 'normalizeTheme lowercases the raw input');
+    assertTrue(OqlosPageDsl::normalizeTheme(' Dark ') === 'dark', 'normalizeTheme trims and lowercases in a single pass');
+    assertTrue(OqlosPageDsl::normalizeTheme('compact') === 'dark', 'normalizeTheme defaults the unsupported compact theme to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('') === 'dark', 'normalizeTheme defaults the empty string to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('   ') === 'dark', 'normalizeTheme defaults whitespace-only input to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('neon') === 'dark', 'normalizeTheme defaults an unknown theme to dark');
+    assertTrue(OqlosPageDsl::normalizeTheme('dark') === OqlosPageDsl::normalizeTheme('dark'), 'normalizeTheme is deterministic across repeated calls');
 
     // 0-enabled-packages. OqlosPageDsl::enabledPackages: pure re-indexed listing of the enabled B2B packages
     assertTrue(OqlosPageDsl::enabledPackages([]) === [], 'enabledPackages returns an empty list when the packages member is missing');
@@ -136,6 +354,26 @@ try {
     assertTrue($epProfile === $epSnapshot, 'enabledPackages never mutates the profile');
     assertTrue(OqlosPageDsl::enabledPackages($epProfile) === $epList, 'enabledPackages is deterministic across repeated calls');
     assertTrue(count(OqlosPageDsl::enabledPackages(['packages' => OqlosPageDsl::defaultPackages()])) === 4, 'enabledPackages keeps all four enabled default packages');
+
+    // 0-revision-param. OqlosPageDsl::validateRevisionParam: pure parser for canonical 1..9999999 revision query strings
+    assertTrue(is_int(OqlosPageDsl::validateRevisionParam('1')), 'validateRevisionParam returns an int for a canonical revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('1') === 1, 'validateRevisionParam accepts the smallest revision 1');
+    assertTrue(OqlosPageDsl::validateRevisionParam('42') === 42, 'validateRevisionParam parses a canonical decimal revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('9999999') === 9999999, 'validateRevisionParam accepts the largest revision 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam('10000000') === null, 'validateRevisionParam rejects revisions above 9999999');
+    assertTrue(OqlosPageDsl::validateRevisionParam(null) === null, 'validateRevisionParam returns null for a missing (null) parameter');
+    assertTrue(OqlosPageDsl::validateRevisionParam('') === null, 'validateRevisionParam returns null for an empty string');
+    assertTrue(OqlosPageDsl::validateRevisionParam('0') === null, 'validateRevisionParam rejects the zero revision');
+    assertTrue(OqlosPageDsl::validateRevisionParam('-5') === null, 'validateRevisionParam rejects negative revisions');
+    assertTrue(OqlosPageDsl::validateRevisionParam('007') === null, 'validateRevisionParam rejects leading zeros');
+    assertTrue(OqlosPageDsl::validateRevisionParam('abc') === null, 'validateRevisionParam rejects alphabetic input');
+    assertTrue(OqlosPageDsl::validateRevisionParam('7a') === null, 'validateRevisionParam rejects digits followed by garbage');
+    assertTrue(OqlosPageDsl::validateRevisionParam('5.0') === null, 'validateRevisionParam rejects decimal fractions');
+    assertTrue(OqlosPageDsl::validateRevisionParam('+5') === null, 'validateRevisionParam rejects an explicit plus sign');
+    assertTrue(OqlosPageDsl::validateRevisionParam(' 5') === null, 'validateRevisionParam rejects leading whitespace');
+    assertTrue(OqlosPageDsl::validateRevisionParam('5 ') === null, 'validateRevisionParam rejects trailing whitespace');
+    assertTrue(OqlosPageDsl::validateRevisionParam("5\n") === null, 'validateRevisionParam rejects a trailing newline');
+    assertTrue(OqlosPageDsl::validateRevisionParam('10') === OqlosPageDsl::validateRevisionParam('10'), 'validateRevisionParam is deterministic across repeated calls');
 
     // 0-security. RFC 9116 security.txt asset, ?op=security fallback and the OpenAPI path listing
     $securityTxtPath = dirname(__DIR__) . '/app/public/.well-known/security.txt';
