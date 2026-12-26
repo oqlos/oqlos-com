@@ -87,12 +87,12 @@ try {
     assertTrue(OqlosPageDsl::isValidTheme('dark ') === false, "isValidTheme does not trim a trailing space");
     assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects the empty string');
 
-    // 0-etag. ?op=config and ?op=openapi serve deterministic SHA-256 ETags and honor If-None-Match with 304
+    // 0-etag. ?op=config, ?op=openapi and ?op=sitemap serve deterministic SHA-256 ETags and honor If-None-Match with 304
     $publicIndexScript = dirname(__DIR__) . '/app/public/index.php';
     $expectedEtagOf = static function (string $body): string {
         return '"' . substr(hash('sha256', $body), 0, 24) . '"';
     };
-    foreach (['config', 'openapi'] as $etagOp) {
+    foreach (['config', 'openapi', 'sitemap'] as $etagOp) {
         $etagPlainA = $invokeLocalPhp($publicIndexScript, ['op' => $etagOp], [], $sessDir);
         assertTrue($etagPlainA['exit'] === 0, "op={$etagOp} plain request exits 0");
         assertTrue($etagPlainA['status'] === 200, "op={$etagOp} plain request returns HTTP 200");
@@ -115,6 +115,14 @@ try {
     $publicIndexSource = (string)file_get_contents($publicIndexScript);
     assertTrue(str_contains($publicIndexSource, 'function oqlos_etag_for(string $body): string'), 'index.php defines the pure deterministic SHA-256 ETag helper oqlos_etag_for');
     assertTrue(substr_count($publicIndexSource, "oqlos_serve_with_etag(\$json, 'application/json; charset=utf-8');") === 2, 'op=config and op=openapi both delegate ETag/304 handling to oqlos_serve_with_etag');
+    // 0-sitemap. GET /?op=sitemap emits application/xml from OqlosPageDsl::exportSitemapXml with SHA-256 ETag/304 support and ?op=openapi lists the path
+    assertTrue(str_contains($publicIndexSource, "if (\$op === 'sitemap')"), 'index.php exposes the GET /?op=sitemap endpoint');
+    assertTrue(str_contains($publicIndexSource, 'OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile))'), 'op=sitemap emits the sitemap from OqlosPageDsl::exportSitemapXml(OqlosPageDsl::current($storeFile))');
+    assertTrue(str_contains($publicIndexSource, "oqlos_serve_with_etag(\$xml, 'application/xml; charset=utf-8');"), 'op=sitemap emits application/xml; charset=utf-8 with ETag/304 handling via oqlos_serve_with_etag');
+    $sitemapXml = $invokeLocalPhp($publicIndexScript, ['op' => 'sitemap'], [], $sessDir);
+    assertTrue($sitemapXml['status'] === 200 && str_contains($sitemapXml['body'], '<?xml') && str_contains($sitemapXml['body'], '<urlset'), '?op=sitemap returns HTTP 200 with a sitemap <urlset> XML document');
+    $sitemapOpenapi = $invokeLocalPhp($publicIndexScript, ['op' => 'openapi'], [], $sessDir);
+    assertTrue($sitemapOpenapi['status'] === 200 && str_contains($sitemapOpenapi['body'], '"/?op=sitemap"'), '?op=openapi lists the /?op=sitemap path');
     // 0-security-txt. app/public/.well-known/security.txt (RFC 9116) ships as a static file, ?op=security serves it as a fallback and ?op=openapi lists the path
     assertTrue(OqlosPageDsl::SECURITY_TXT_PATH === '/.well-known/security.txt', 'OqlosPageDsl::SECURITY_TXT_PATH declares the RFC 9116 security.txt path');
     $securityTxtFile = dirname($publicIndexScript) . '/.well-known/security.txt';
