@@ -7,9 +7,11 @@ require_once dirname(__DIR__) . '/app/lib/OqlosAuth.php';
 require __DIR__ . '/local_server.php';
 require_once dirname(__DIR__) . '/app/lib/OqlosDeviceTokens.php';
 require_once dirname(__DIR__) . '/app/lib/OqlosConfigDsl.php';
+require_once dirname(__DIR__) . '/app/lib/OqlosUribusLogs.php';
 
 use Oqlos\Site\OqlosConfigDsl;
 use Oqlos\Site\OqlosDeviceTokens;
+use Oqlos\Site\OqlosUribusLogs;
 
 function assertTrue(bool $cond, string $msg): void
 {
@@ -68,6 +70,68 @@ try {
     assertTrue($g !== null && $g['device_id'] === 'sad00006d-5f30' && $g['scopes'] === ['uribus.logs.write'], 'Grant mismatch');
     assertTrue(OqlosDeviceTokens::grant($tmp, 'Bearer ' . $tok, $now + 31 * 86400) === null, 'Expired token should be rejected');
     assertTrue(!str_contains((string)file_get_contents($tmp . '/' . OqlosDeviceTokens::FILE), $tok), 'Raw token must not be stored');
+
+    // 6b. The paged log list keeps the device permissions: with the same filter the API builds
+    // for a device token, a device reads only the entries canAccessDevice allows, also with a
+    // cursor that the walk handed to another device, and every allowed entry comes exactly once.
+    $reg6 = $tmp . '/perm-registry';
+    $logs6 = $tmp . '/perm-logs';
+    mkdir($reg6, 0700, true);
+    mkdir($logs6, 0700, true);
+    foreach (['dev-a' => 'lista-a@heyasa.com', 'dev-b' => 'lista-b@heyasa.com'] as $dev6 => $email6) {
+        $r6 = OqlosDeviceTokens::enrollFromIdentity($reg6, ['sub' => 'pa_' . $email6, 'email' => $email6, 'client_id' => 'cotutorial-cli'],
+            ['device_id' => $dev6, 'scopes' => ['uribus.logs.read'], 'days' => 7, 'reason' => 'test listy logów po stronach'], [], $now);
+        assertTrue($r6['ok'] && $r6['status'] === 200, "Enrollment with uribus.logs.read must succeed for {$dev6}");
+    }
+    $ingest6 = static function (string $dev, string $cmd) use ($logs6): string {
+        $env = OqlosUribusLogs::ingest($logs6, ['command_id' => md5($cmd), 'logs' => ['log ' . $cmd]], 'device:' . $dev);
+        return (string)$env['log_event_id'];
+    };
+    $own6 = ['dev-a' => [], 'dev-b' => []];
+    foreach (['one', 'two', 'three'] as $n6) {
+        $own6['dev-a'][$ingest6('dev-a', 'a-' . $n6)] = true;
+        $own6['dev-b'][$ingest6('dev-b', 'b-' . $n6)] = true;
+    }
+    $reader6 = static function (string $reader) use ($reg6, $now): callable {
+        // The same filter the GET /v1/uribus/logs handler builds for a device token.
+        return static function (array $env) use ($reg6, $now, $reader): bool {
+            $ingestAuth = (string)($env['result']['ingest_auth'] ?? '');
+            if (!str_starts_with($ingestAuth, 'device:')) {
+                return false;
+            }
+            return OqlosDeviceTokens::canAccessDevice($reg6, $reader, substr($ingestAuth, 7), 'uribus.logs.read', $now);
+        };
+    };
+    foreach (['dev-a', 'dev-b'] as $dev6) {
+        $seen6 = [];
+        $cur6 = '';
+        $pages6 = 0;
+        do {
+            $next6 = null;
+            $page6 = OqlosUribusLogs::listPage($logs6, 2, '', '', $cur6, $reader6($dev6), $next6);
+            $pages6++;
+            assertTrue($pages6 <= 3, "The walk of {$dev6} must end");
+            foreach ($page6 as $env6) {
+                assertTrue(!isset($seen6[$env6['log_event_id']]), "The walk of {$dev6} must return every entry once");
+                $seen6[$env6['log_event_id']] = true;
+            }
+            $cur6 = (string)$next6;
+        } while ($cur6 !== '');
+        assertTrue($seen6 == $own6[$dev6], "{$dev6} reads exactly its own three entries and nothing of the other device");
+    }
+    $next6 = null;
+    OqlosUribusLogs::listPage($logs6, 2, '', '', '', $reader6('dev-b'), $next6);
+    assertTrue(is_string($next6) && $next6 !== '', 'The walk of dev-b hands out a cursor');
+    $after6 = null;
+    foreach (OqlosUribusLogs::listPage($logs6, 100, '', '', $next6, $reader6('dev-a'), $after6) as $env6) {
+        assertTrue(isset($own6['dev-a'][$env6['log_event_id']]), 'dev-a must never receive an entry of dev-b, also with the cursor of dev-b');
+    }
+    foreach ([$reg6, $logs6] as $dir6) {
+        foreach (array_diff(scandir($dir6), ['.', '..']) as $left6) {
+            @unlink($dir6 . '/' . $left6);
+        }
+        @rmdir($dir6);
+    }
 
     // 7. Table & revoke with explicit reason write immutable audit rows
     $rev = OqlosDeviceTokens::revoke($tmp, 'sad00006d-5f30', 'admin:tom@sapletta.com', 'Rotacja po tescie', $now + 20);

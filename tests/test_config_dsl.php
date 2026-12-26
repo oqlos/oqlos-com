@@ -45,6 +45,211 @@ DSL;
     $reparsed = OqlosConfigDsl::parseDslText($canonical);
     assertTrue($reparsed == $parsed && OqlosConfigDsl::formatDslText($reparsed) === $canonical, 'canonical DSL round-trip matches');
 
+    // 1b. Dotted keys inside a section belong to that section: [srv] + db.host nests
+    //      as srv.db.host, so a three-level configuration is identical after save
+    //      (formatDslText), read (parseDslText) and version rollback (which parses
+    //      the stored canonical DSL again). Before the fix the dotted key jumped to
+    //      the top level, so a rollback replaced srv.db.host with a flat db.host.
+    $deepData = ['srv' => ['name' => 'n', 'db' => ['host' => 'h', 'pool' => ['max' => 5]]]];
+    $deepDsl = OqlosConfigDsl::formatDslText($deepData);
+    $deepRead = OqlosConfigDsl::parseDslText($deepDsl);
+    assertTrue($deepRead == $deepData, 'three-level config identical after save and read');
+    $deepRollback = OqlosConfigDsl::parseDslText(OqlosConfigDsl::formatDslText($deepRead));
+    assertTrue($deepRollback == $deepData, 'three-level config identical after version rollback');
+    assertTrue(
+        is_string($deepRollback['srv']['name'])
+            && is_string($deepRollback['srv']['db']['host'])
+            && is_int($deepRollback['srv']['db']['pool']['max']),
+        'text values stay strings and numbers stay ints through the DSL round-trip'
+    );
+    $deepStoreDir = $tmpDir . '/configs-deep';
+    mkdir($deepStoreDir, 0700, true);
+    OqlosConfigDsl::saveConfig($deepStoreDir, 'deepns', 'deepkey', null, $deepData, 'tester', 'three-level seed');
+    $deepStored = OqlosConfigDsl::listConfigs($deepStoreDir);
+    assertTrue(
+        count($deepStored) === 1 && $deepStored[0]['namespace'] === 'deepns' && $deepStored[0]['key'] === 'deepkey',
+        'three-level config persists in the store'
+    );
+
+    // Two sections using the same dotted key keep their different values.
+    $twoSections = OqlosConfigDsl::parseDslText("[a]\ndb.host = one\n\n[b]\ndb.host = two\n");
+    assertTrue(
+        ($twoSections['a']['db']['host'] ?? '') === 'one' && ($twoSections['b']['db']['host'] ?? '') === 'two',
+        'two sections with the same db.host keep different values'
+    );
+
+    // A dotted key before the first section still lands on the top level.
+    $beforeSection = OqlosConfigDsl::parseDslText("top.key = t\n\n[sec]\ndb.host = h\n");
+    assertTrue(
+        ($beforeSection['top']['key'] ?? '') === 't'
+            && ($beforeSection['sec']['db']['host'] ?? '') === 'h'
+            && !isset($beforeSection['db']),
+        'dotted key before the first section stays on the top level'
+    );
+
+    // Old files: GET serves the structured data stored with the version, which this
+    // parser change does not touch, so a version saved before the change returns the
+    // same data as before. Documents without dotted keys inside a section parse
+    // exactly as before, and a rollback of an old three-level version now reproduces
+    // its saved data instead of flattening the nested keys to the top level.
+    assertTrue(OqlosConfigDsl::parseDslText($canonical) == $parsed, 'version saved before the change parses as before');
+    $oldThreeLevel = OqlosConfigDsl::parseDslText("[srv]\nname = n\ndb.host = h\ndb.pool.max = 5\n");
+    assertTrue($oldThreeLevel == $deepData, 'rollback of an old three-level version reproduces the saved data');
+    // 1c. A key with a space (or another character the canonical DSL cannot write)
+    //      must be rejected with 422 naming the key at save time. Before the fix such
+    //      JSON was stored, but the canonical DSL of that version ("bad key = v") no
+    //      longer parsed, so the version could never be rolled back.
+    $badKeyStore = $tmpDir . '/configs-badkey';
+    mkdir($badKeyStore, 0700, true);
+    foreach ([
+        ['top level', ['bad key' => 'v']],
+        ['in a section', ['srv' => ['bad key' => 'v']]],
+        ['third level', ['srv' => ['db' => ['bad key' => 'v']]]],
+    ] as [$badWhere, $badKeyData]) {
+        $formatRejected = false;
+        $formatMsg = '';
+        try {
+            OqlosConfigDsl::formatDslText($badKeyData);
+        } catch (RuntimeException $e) {
+            $formatRejected = ($e->getCode() === 422);
+            $formatMsg = $e->getMessage();
+        }
+        assertTrue($formatRejected, 'key with space rejected with 422 ' . $badWhere);
+        assertTrue(str_contains($formatMsg, 'bad key'), '422 message names the key ' . $badWhere);
+        $jsonRejected = false;
+        $jsonMsg = '';
+        try {
+            OqlosConfigDsl::parseDslText((string)json_encode($badKeyData));
+        } catch (RuntimeException $e) {
+            $jsonRejected = ($e->getCode() === 422);
+            $jsonMsg = $e->getMessage();
+        }
+        assertTrue($jsonRejected, 'JSON with a space key rejected with 422 ' . $badWhere);
+        assertTrue(str_contains($jsonMsg, 'bad key'), 'JSON 422 message names the key ' . $badWhere);
+        $badSaveRejected = false;
+        try {
+            OqlosConfigDsl::saveConfig($badKeyStore, 'badns', 'badkey', null, $badKeyData, 'tester', 'space key');
+        } catch (RuntimeException $e) {
+            $badSaveRejected = ($e->getCode() === 422 && str_contains($e->getMessage(), 'bad key'));
+        }
+        assertTrue($badSaveRejected, 'saveConfig rejects a space key with 422 naming the key ' . $badWhere);
+    }
+    // An empty key and keys with '.', '=' or ']' cannot be written back unchanged
+    // either, so saving them returns 422 as well.
+    foreach ([
+        ['empty key', ['' => 'v']],
+        ['dotted key', ['srv' => ['db.host' => 'v']]],
+        ['equals key', ['a=b' => 'v']],
+        ['bracket key', ['a]b' => 'v']],
+    ] as [$badWhat, $oddKeyData]) {
+        $oddRejected = false;
+        try {
+            OqlosConfigDsl::saveConfig($badKeyStore, 'oddns', 'oddkey', null, $oddKeyData, 'tester', $badWhat);
+        } catch (RuntimeException $e) {
+            $oddRejected = ($e->getCode() === 422);
+        }
+        assertTrue($oddRejected, 'save with an unrepresentable key (' . $badWhat . ') returns 422');
+    }
+    assertTrue(
+        OqlosConfigDsl::countConfigs($badKeyStore) === 0
+            && !OqlosConfigDsl::hasConfig($badKeyStore, 'badns', 'badkey')
+            && (glob(rtrim($badKeyStore, '/') . '/*.json') ?: []) === [],
+        'rejected saves create no store file and no version'
+    );
+    // Ordinary keys made of letters, digits, '_' and '-' keep working exactly as before.
+    $okKeyData = ['Key_1-a' => ['sub-Key_2' => 'v'], 'plain' => 7];
+    $okKeyRead = OqlosConfigDsl::parseDslText(OqlosConfigDsl::formatDslText($okKeyData));
+    assertTrue($okKeyRead == $okKeyData, 'ordinary keys round-trip through canonical DSL as before');
+    OqlosConfigDsl::saveConfig($badKeyStore, 'okns', 'okkey', null, $okKeyData, 'tester', 'ordinary keys still save');
+    assertTrue(OqlosConfigDsl::hasConfig($badKeyStore, 'okns', 'okkey'), 'ordinary keys still persist after rejected saves');
+    // 1d. The secret control inspects values only, so a token pasted as a key name
+    //      (ghp_ + 36 letters passes the key syntax check) was saved. Every path must
+    //      answer 422 and the message — the error text surfaced to the API caller —
+    //      must not repeat the key, also when the key is invalid for another reason
+    //      at the same time (a space, more than 64 characters). The HTTP harness
+    //      sections below skip where no local server can start; this part always runs.
+    $ghpKey = 'ghp_' . str_repeat('a', 36);
+    assertTrue(OqlosConfigDsl::hasSecretPattern($ghpKey), 'ghp_ + 36 letters is a secret pattern');
+    $secretKeyStore = $tmpDir . '/configs-secretkey';
+    mkdir($secretKeyStore, 0700, true);
+    foreach ([
+        ['top level', [$ghpKey => 'v'], $ghpKey . " = v\n"],
+        ['nested', ['srv' => [$ghpKey => 'v']], "[srv]\n{$ghpKey} = v\n"],
+    ] as [$secretWhere, $secretKeyData, $secretKeyDsl]) {
+        foreach ([['JSON', (string)json_encode($secretKeyData)], ['DSL', $secretKeyDsl]] as [$secretFormat, $secretDocument]) {
+            $asKeyRejected = false;
+            $asKeyMsg = '';
+            try {
+                OqlosConfigDsl::parseDslText($secretDocument);
+            } catch (RuntimeException $e) {
+                $asKeyRejected = ($e->getCode() === 422);
+                $asKeyMsg = $e->getMessage();
+            }
+            assertTrue($asKeyRejected, "secret-like key rejected with 422 ({$secretFormat}, {$secretWhere})");
+            assertTrue(!str_contains($asKeyMsg, $ghpKey), "422 message does not repeat the secret key ({$secretFormat}, {$secretWhere})");
+        }
+        $asKeySaveRejected = false;
+        $asKeySaveMsg = '';
+        try {
+            OqlosConfigDsl::saveConfig($secretKeyStore, 'secns', 'seckey', null, $secretKeyData, 'tester', 'secret as key');
+        } catch (RuntimeException $e) {
+            $asKeySaveRejected = ($e->getCode() === 422);
+            $asKeySaveMsg = $e->getMessage();
+        }
+        assertTrue($asKeySaveRejected, "saving a secret-like key rejected with 422 ({$secretWhere})");
+        assertTrue(!str_contains($asKeySaveMsg, $ghpKey), "save 422 message does not repeat the secret key ({$secretWhere})");
+    }
+    // A [section] header is a top-level key too: [ghp_...] is rejected the same way.
+    $asSectionRejected = false;
+    $asSectionMsg = '';
+    try {
+        OqlosConfigDsl::parseDslText("[{$ghpKey}]\nname = v\n");
+    } catch (RuntimeException $e) {
+        $asSectionRejected = ($e->getCode() === 422);
+        $asSectionMsg = $e->getMessage();
+    }
+    assertTrue($asSectionRejected, 'secret-like [section] rejected with 422');
+    assertTrue(!str_contains($asSectionMsg, $ghpKey), 'section 422 message does not repeat the secret key');
+    // The key is also invalid for another reason (a space, more than 64 characters):
+    // still 422 on every path, and the message still never repeats the key.
+    foreach ([
+        ['with a space', $ghpKey . ' bad'],
+        ['too long', 'ghp_' . str_repeat('b', 61)],
+    ] as [$alsoBadWhy, $alsoBadKey]) {
+        $alsoBadData = [$alsoBadKey => 'v'];
+        foreach ([
+            ['JSON', static fn () => OqlosConfigDsl::parseDslText((string)json_encode($alsoBadData))],
+            ['DSL', static fn () => OqlosConfigDsl::parseDslText($alsoBadKey . " = v\n")],
+            ['format', static fn () => OqlosConfigDsl::formatDslText($alsoBadData)],
+            ['save', static fn () => OqlosConfigDsl::saveConfig($secretKeyStore, 'secns', 'seckey', null, $alsoBadData, 'tester', $alsoBadWhy)],
+        ] as [$alsoBadPath, $alsoBadAttempt]) {
+            $twiceBadRejected = false;
+            $twiceBadMsg = '';
+            try {
+                $alsoBadAttempt();
+            } catch (RuntimeException $e) {
+                $twiceBadRejected = ($e->getCode() === 422);
+                $twiceBadMsg = $e->getMessage();
+            }
+            assertTrue($twiceBadRejected, "secret-like key ({$alsoBadWhy}) rejected with 422 ({$alsoBadPath})");
+            assertTrue(
+                !str_contains($twiceBadMsg, $alsoBadKey) && !str_contains($twiceBadMsg, 'ghp_'),
+                "422 message does not repeat the secret key ({$alsoBadWhy}, {$alsoBadPath})"
+            );
+        }
+    }
+    assertTrue(
+        (glob(rtrim($secretKeyStore, '/') . '/*.json') ?: []) === [],
+        'rejected secret-like keys leave no store file behind'
+    );
+    // Ordinary token-like key names keep working exactly as before.
+    $tokenishData = ['token_ttl' => 3600, 'secret_name' => 'GH_TOKEN', 'api_key_env' => 'OQLOS_API_KEY'];
+    assertTrue(
+        OqlosConfigDsl::parseDslText(OqlosConfigDsl::formatDslText($tokenishData)) == $tokenishData,
+        'token_ttl, secret_name and api_key_env round-trip through canonical DSL as before'
+    );
+    OqlosConfigDsl::saveConfig($secretKeyStore, 'tokenish', 'names', null, $tokenishData, 'tester', 'token-like key names');
+    assertTrue(OqlosConfigDsl::hasConfig($secretKeyStore, 'tokenish', 'names'), 'token_ttl, secret_name and api_key_env still save as before');
     // 2. Reject raw secrets
     $secretRejected = false;
     try {

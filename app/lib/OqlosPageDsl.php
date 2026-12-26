@@ -356,6 +356,119 @@ final class OqlosPageDsl
         return $theme === 'dark' || $theme === 'light';
     }
 
+    /** Seconds the last good live prices are served from the disk cache without contacting the price API. */
+    public const LIVE_OFFERS_TTL = 300;
+    /** Seconds after a failed live-price attempt during which the price API is not contacted again. */
+    public const LIVE_OFFERS_COOLDOWN = 30;
+
+    /**
+     * The profile with live prices, asked for at most once per LIVE_OFFERS_TTL
+     * and, after a failure, once per LIVE_OFFERS_COOLDOWN. While the price API
+     * is down the last good prices stay; without any the profile prices show.
+     *
+     * Only prices are cached, never the profile: an edit or a rollback of the
+     * page must show at once, also while the price API is down. A missing,
+     * damaged or unwritable $cacheFile means no cache, never a broken page.
+     * $fetch returns what fetchLiveOffers() does; $now is for tests.
+     */
+    public static function overlayLiveOffersCached(array $profile, ?string $cacheFile = null, ?callable $fetch = null, ?int $now = null): array
+    {
+        if ($fetch === null && getenv('OQLOS_DISABLE_LIVE_OFFERS') === '1') {
+            return $profile;
+        }
+        $now = $now ?? time();
+        $fetch = $fetch ?? static fn (): ?array => self::fetchLiveOffers();
+        $state = self::readLiveOffersCache($cacheFile);
+        $offers = self::validLiveOffers($state['offers'] ?? null);
+        $savedAt = is_int($state['saved_at'] ?? null) ? $state['saved_at'] : 0;
+        $failedAt = is_int($state['failed_at'] ?? null) ? $state['failed_at'] : 0;
+        $within = static fn (int $since, int $seconds): bool => $now >= $since && $now - $since < $seconds;
+        if (($offers !== null && $within($savedAt, self::LIVE_OFFERS_TTL)) || $within($failedAt, self::LIVE_OFFERS_COOLDOWN)) {
+            return self::applyLiveOffers($profile, $offers ?? []);
+        }
+        try {
+            $fresh = self::validLiveOffers($fetch());
+        } catch (\Throwable $e) {
+            $fresh = null;
+        }
+        self::writeLiveOffersCache($cacheFile, $fresh !== null
+            ? ['saved_at' => $now, 'failed_at' => 0, 'offers' => $fresh]
+            : ['saved_at' => $savedAt, 'failed_at' => $now, 'offers' => $offers]);
+        return self::applyLiveOffers($profile, $fresh ?? $offers ?? []);
+    }
+
+    /** The offers when every one has a price text and a quoteOnly flag, otherwise null. */
+    private static function validLiveOffers(mixed $offers): ?array
+    {
+        if (!is_array($offers) || $offers === []) {
+            return null;
+        }
+        foreach ($offers as $offer) {
+            if (!is_array($offer) || !is_string($offer['price'] ?? null) || trim($offer['price']) === '' || !is_bool($offer['quoteOnly'] ?? null)) {
+                return null;
+            }
+        }
+        return $offers;
+    }
+
+    /**
+     * Internal tolerant reader of the live-price cache file. Returns the
+     * decoded state array, or [] when the path is empty, the file is
+     * missing, unreadable, empty or not decodable JSON; never throws.
+     */
+    private static function readLiveOffersCache(?string $cacheFile): array
+    {
+        if ($cacheFile === null || $cacheFile === '' || !is_file($cacheFile)) {
+            return [];
+        }
+        $raw = @file_get_contents($cacheFile);
+        if (!is_string($raw) || $raw === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Internal best-effort writer of the live-price cache file. Creates
+     * the parent directory on demand and silently gives up (no
+     * exceptions, no warnings) when the directory cannot be created or
+     * the file is not writable, so a read-only deployment keeps working
+     * without caching.
+     */
+    private static function writeLiveOffersCache(?string $cacheFile, array $state): void
+    {
+        if ($cacheFile === null || $cacheFile === '') {
+            return;
+        }
+        $json = json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if (!is_string($json)) {
+            return;
+        }
+        $dir = dirname($cacheFile);
+        if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) {
+            return;
+        }
+        @file_put_contents($cacheFile, $json . "\n", LOCK_EX);
+    }
+
+    /**
+     * Pure, side-effect-free normalization of a raw theme input to one
+     * of the canonical theme identifiers accepted by isValidTheme().
+     *
+     * The input is trimmed of surrounding whitespace and lowercased, and
+     * the normalized value is returned when it strictly equals 'dark' or
+     * 'light'; every other input (including 'compact', unknown words,
+     * empty and whitespace-only strings) defaults to 'dark'. No state is
+     * read or mutated and the result is deterministic across repeated
+     * calls.
+     */
+    public static function normalizeTheme(string $raw): string
+    {
+        $theme = strtolower(trim($raw));
+        return self::isValidTheme($theme) ? $theme : 'dark';
+    }
+
     /**
      * Pure, side-effect-free count of the supported site themes.
      *
@@ -1531,20 +1644,39 @@ final class OqlosPageDsl
      */
     public static function overlayLiveOffers(array $profile, ?string $apiBase = null): array
     {
+        return self::applyLiveOffers($profile, self::fetchLiveOffers($apiBase) ?? []);
+    }
+
+    /** Puts the prices of [package id => ['price' => string, 'quoteOnly' => bool]] onto the packages of the profile. */
+    private static function applyLiveOffers(array $profile, array $offers): array
+    {
+        foreach (is_array($profile['packages'] ?? null) ? $profile['packages'] : [] as $i => $pkg) {
+            $offer = is_array($pkg) ? ($offers[(string)($pkg['id'] ?? '')] ?? null) : null;
+            if ($offer !== null) {
+                $profile['packages'][$i]['price'] = $offer['price'];
+                $profile['packages'][$i]['quoteOnly'] = $offer['quoteOnly'];
+            }
+        }
+        return $profile;
+    }
+
+    /** Asks the price API once. Null when it is off, unreachable or answers without a usable price. */
+    private static function fetchLiveOffers(?string $apiBase = null): ?array
+    {
         $base = rtrim($apiBase ?? (string)(getenv('PROTOTYPOWANIE_OFFERS_API_URL') ?: 'https://api.prototypowanie.pl'), '/');
         if ($base === '' || getenv('OQLOS_DISABLE_LIVE_OFFERS') === '1' || !extension_loaded('curl')) {
-            return $profile;
+            return null;
         }
         $target = $base . '/api.php?op=offers/channel&channel=pay-oqlos-com';
         $parts = parse_url($target);
         $host = strtolower((string)($parts['host'] ?? ''));
         $isLoop = in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
         if (!$isLoop && ($parts['scheme'] ?? '') !== 'https') {
-            return $profile;
+            return null;
         }
         $ch = curl_init($target);
         if ($ch === false) {
-            return $profile;
+            return null;
         }
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -1560,33 +1692,24 @@ final class OqlosPageDsl
         $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
         if ($code !== 200 || !is_string($resp)) {
-            return $profile;
+            return null;
         }
         $decoded = json_decode($resp, true);
         $plans = is_array($decoded['channel']['plans'] ?? null) ? $decoded['channel']['plans'] : [];
         if ($plans === []) {
-            return $profile;
+            return null;
         }
-        $byId = [];
+        $offers = [];
         foreach ($plans as $p) {
-            if (is_array($p) && !empty($p['id']) && (!array_key_exists('active', $p) || !empty($p['active']))) {
-                $byId[(string)$p['id']] = $p;
-            }
-        }
-        if ($byId === [] || !is_array($profile['packages'] ?? null)) {
-            return $profile;
-        }
-        foreach ($profile['packages'] as $i => $pkg) {
-            if (!is_array($pkg)) {
+            if (!is_array($p) || empty($p['id']) || (array_key_exists('active', $p) && empty($p['active']))) {
                 continue;
             }
-            $pid = (string)($pkg['id'] ?? '');
-            if ($pid !== '' && isset($byId[$pid])) {
-                $live = $byId[$pid];
-                $profile['packages'][$i]['price'] = self::formatCompactPln((int)($live['net_minor'] ?? 0), !empty($live['quote_only']));
-                $profile['packages'][$i]['quoteOnly'] = !empty($live['quote_only']);
+            $quoteOnly = !empty($p['quote_only']);
+            if (!$quoteOnly && !is_numeric($p['net_minor'] ?? null)) {
+                continue;
             }
+            $offers[(string)$p['id']] = ['price' => self::formatCompactPln((int)($p['net_minor'] ?? 0), $quoteOnly), 'quoteOnly' => $quoteOnly];
         }
-        return $profile;
+        return $offers === [] ? null : $offers;
     }
 }

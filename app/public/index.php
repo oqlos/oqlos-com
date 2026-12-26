@@ -72,6 +72,9 @@ if (!function_exists('oqlos_serve_with_etag')) {
 $storeFile = getenv('OQLOS_STORE_FILE') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-private')
     ? dirname(__DIR__) . '/oqlos-dsl-private/versions.json'
     : null);
+$liveOffersCacheFile = getenv('OQLOS_LIVE_OFFERS_CACHE') ?: (is_dir(dirname(__DIR__) . '/oqlos-dsl-private')
+    ? dirname(__DIR__) . '/oqlos-dsl-private/live-offers-cache.json'
+    : null);
 
 if (PHP_SAPI === 'cli-server') {
     $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
@@ -143,7 +146,7 @@ try {
         exit;
     }
     if ($op === 'packages') {
-        $profile = OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile));
+        $profile = OqlosPageDsl::overlayLiveOffersCached(OqlosPageDsl::current($storeFile), $liveOffersCacheFile);
         $packages = OqlosPageDsl::enabledPackages($profile);
         $json = json_encode(
             ['schema' => OqlosPageDsl::SCHEMA, 'packages' => $packages],
@@ -165,7 +168,7 @@ try {
         exit;
     }
     if ($op === 'catalog') {
-        $catalog = OqlosPageDsl::exportCatalogJson(OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile)));
+        $catalog = OqlosPageDsl::exportCatalogJson(OqlosPageDsl::overlayLiveOffersCached(OqlosPageDsl::current($storeFile), $liveOffersCacheFile));
         $json = json_encode(
             $catalog,
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
@@ -227,7 +230,7 @@ try {
     if ($op === 'summary') {
         header('Content-Type: text/plain; charset=utf-8');
         header('Cache-Control: public, max-age=60');
-        echo OqlosRenderer::renderTextSummary(OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile)));
+        echo OqlosRenderer::renderTextSummary(OqlosPageDsl::overlayLiveOffersCached(OqlosPageDsl::current($storeFile), $liveOffersCacheFile));
         exit;
     }
     if ($op === 'llms') {
@@ -321,7 +324,7 @@ try {
     header('X-Frame-Options: DENY');
     header('Link: </?op=openapi>; rel="service-desc"');
     header('Link: </llms.txt>; rel="alternate"; type="text/plain"', false);
-    echo OqlosRenderer::render(OqlosPageDsl::overlayLiveOffers(OqlosPageDsl::current($storeFile)));
+    echo OqlosRenderer::render(OqlosPageDsl::overlayLiveOffersCached(OqlosPageDsl::current($storeFile), $liveOffersCacheFile));
 } catch (\Throwable $e) {
     $status = OqlosHttp::statusOf($e);
     http_response_code($status);

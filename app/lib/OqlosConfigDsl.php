@@ -81,6 +81,23 @@ final class OqlosConfigDsl
      *   key = value
      *   dotted.key = value
      * Values may be booleans (true/false), numbers, JSON arrays/objects, or quoted/bare strings.
+     *
+     * A dotted key belongs to the active section: inside [srv] the line db.host = h
+     * nests as srv.db.host, so the three-level documents written by formatDslText()
+     * re-read unchanged and a rollback (which parses the stored DSL again) reproduces
+     * the saved data instead of flattening nested values to the top level. Before the
+     * first section a dotted key still lands on the top level (top.key = value).
+     *
+     * Compatibility with versions saved before this rule: GET serves the structured
+     * data stored with the version, not a re-parse, so those versions return exactly
+     * the same data as before. Old documents without dotted keys inside a section
+     * parse exactly as before; only a rollback of an old three-level version changes,
+     * restoring the nested values instead of the flattened top-level keys.
+     *
+     * JSON input additionally validates every object key with assertValidDataKeys():
+     * a key the canonical DSL cannot write back (empty or containing a space, dot,
+     * '=' or ']') is rejected with 422 naming the key, so every accepted document
+     * can be formatted and parsed again by a later rollback.
      */
     public static function parseDslText(string $dsl): array
     {
@@ -97,6 +114,7 @@ final class OqlosConfigDsl
                 throw new RuntimeException('Nieprawidłowy JSON konfiguracji DSL.', 422);
             }
             self::assertNoRawSecrets($decoded);
+            self::assertValidDataKeys($decoded);
             return $decoded;
         }
 
@@ -109,10 +127,23 @@ final class OqlosConfigDsl
                 continue;
             }
             if (preg_match('/^\[([a-zA-Z0-9._-]{1,64})\]$/', $line, $m) === 1) {
-                $section = $m[1];
-                if (!isset($result[$section]) || !is_array($result[$section])) {
-                    $result[$section] = [];
+                // A [section] name is a top-level data key: a token pasted as a
+                // section is rejected like a secret value, and the 422 message
+                // names only the line, never the key itself.
+                if (self::hasSecretPattern($m[1])) {
+                    $lineNo = $idx + 1;
+                    throw new RuntimeException("Nieprawidłowa sekcja DSL w linii {$lineNo}.", 422);
                 }
+                $section = $m[1];
+                // [a.b] opens the nested section a.b, just as a dotted key would.
+                $open = &$result;
+                foreach (explode('.', $section) as $part) {
+                    if (!isset($open[$part]) || !is_array($open[$part])) {
+                        $open[$part] = [];
+                    }
+                    $open = &$open[$part];
+                }
+                unset($open);
                 continue;
             }
             $eqPos = strpos($line, '=');
@@ -122,12 +153,16 @@ final class OqlosConfigDsl
             }
             $rawKey = trim(substr($line, 0, $eqPos));
             $rawVal = trim(substr($line, $eqPos + 1));
-            if ($rawKey === '' || preg_match('/^[a-zA-Z0-9._-]{1,96}$/', $rawKey) !== 1) {
+            // A key name that looks like a token is rejected like a secret value;
+            // the message names the line only, so the secret is never echoed back.
+            if ($rawKey === '' || preg_match('/^[a-zA-Z0-9._-]{1,96}$/', $rawKey) !== 1 || self::hasSecretPattern($rawKey)) {
                 $lineNo = $idx + 1;
                 throw new RuntimeException("Nieprawidłowy klucz DSL w linii {$lineNo}.", 422);
             }
             $val = self::parseScalarOrJson($rawVal);
-            $fullPath = ($section !== null && !str_contains($rawKey, '.')) ? ($section . '.' . $rawKey) : $rawKey;
+            // A dotted key belongs to the active section: [srv] + db.host nests as
+            // srv.db.host; only before the first section does it stay on the top level.
+            $fullPath = $section !== null ? $section . '.' . $rawKey : $rawKey;
             self::setNested($result, explode('.', $fullPath), $val);
         }
 
@@ -140,10 +175,14 @@ final class OqlosConfigDsl
 
     /**
      * Format a structured config array into deterministic canonical DSL text.
+     * Rejects with 422 any data key the DSL notation cannot write back (see
+     * assertValidDataKeys()), so everything this method emits re-parses through
+     * parseDslText() unchanged and every stored version can be rolled back.
      */
     public static function formatDslText(array $data): string
     {
         self::assertNoRawSecrets($data);
+        self::assertValidDataKeys($data);
         $lines = ['# schema = ' . self::SCHEMA];
         $scalars = [];
         $sections = [];
@@ -167,6 +206,42 @@ final class OqlosConfigDsl
             }
         }
         return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * Reject configuration data keys the canonical DSL cannot write back, so every
+     * accepted configuration survives formatDslText() -> parseDslText() (rollback).
+     *
+     * Every associative-array key at any depth must match [a-zA-Z0-9_-]{1,64}: the
+     * 64-char limit keeps the key valid both as a "key = value" line and as a
+     * [section] header, and excluding the dot, '=', ']' and spaces keeps the line
+     * unambiguous (a dot would re-parse as nested keys, changing the data). Called
+     * from parseDslText() for JSON documents and from formatDslText() right before
+     * saveConfig() stores a version, so a rejected save writes no file. List items
+     * keep their integer indexes: a list is stored as a JSON value, never as keys.
+     *
+     * A key whose name looks like a token (hasSecretPattern()) is rejected before the
+     * syntax check and the 422 never repeats it: the secret control used to inspect
+     * values only, so a token pasted as a key name passed and was saved, and a key
+     * also invalid for another reason was echoed back inside the syntax message.
+     * Performs no I/O and mutates no state; throws 422 naming the offending key,
+     * except a secret-like key, which never appears in any message.
+     */
+    private static function assertValidDataKeys(array $data, string $path = ''): void
+    {
+        foreach ($data as $k => $v) {
+            $key = (string)$k;
+            if (!is_int($k) && self::hasSecretPattern($key)) {
+                throw new RuntimeException('Nieprawidłowy klucz konfiguracji: nazwa klucza zawiera wzorzec sekretu.', 422);
+            }
+            if (!is_int($k) && preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $key) !== 1) {
+                $shown = $path === '' ? $key : $path . '.' . $key;
+                throw new RuntimeException("Nieprawidłowy klucz konfiguracji: '{$shown}'.", 422);
+            }
+            if (is_array($v) && !array_is_list($v)) {
+                self::assertValidDataKeys($v, $path === '' ? $key : $path . '.' . $key);
+            }
+        }
     }
 
     public static function listConfigs(string $storeDir): array
@@ -825,7 +900,11 @@ final class OqlosConfigDsl
             return;
         }
         if (is_array($value)) {
-            foreach ($value as $v) {
+            foreach ($value as $k => $v) {
+                // Also the keys of maps kept inside a list, which assertValidDataKeys() does not visit.
+                if (is_string($k) && self::hasSecretPattern($k)) {
+                    throw new RuntimeException('Nieprawidłowy klucz konfiguracji: nazwa klucza zawiera wzorzec sekretu.', 422);
+                }
                 self::assertNoRawSecrets($v);
             }
         }
