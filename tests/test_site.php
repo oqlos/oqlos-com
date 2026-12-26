@@ -112,6 +112,22 @@ try {
     $findPackageDefaults = ['packages' => OqlosPageDsl::defaultPackages()];
     $findPackageEnterprise = OqlosPageDsl::findPackage($findPackageDefaults, 'oqlos-enterprise-gxp');
     assertTrue(is_array($findPackageEnterprise) && ($findPackageEnterprise['quoteOnly'] ?? false) === true && ($findPackageEnterprise['ctaLabel'] ?? '') === 'Poproś o wycenę', 'findPackage resolves the quote-only Enterprise / ISO 17025 & GxP package from the default catalog');
+    // 0-has-package. OqlosPageDsl::hasPackage: pure existence check delegating to findPackage; defined-but-disabled packages count as present, blank/unknown ids and unusable profiles yield false and the profile is never mutated
+    assertTrue(method_exists(OqlosPageDsl::class, 'hasPackage'), 'OqlosPageDsl defines the hasPackage existence check');
+    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, 'oqlos-lab-start') === true, 'hasPackage returns true for a defined enabled package id');
+    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, 'oqlos-hardware-rig') === true, 'hasPackage counts defined-but-disabled packages as present');
+    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, '42') === true, 'hasPackage matches scalar package ids cast to string');
+    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, ' oqlos-hardware-rig ') === true, 'hasPackage trims surrounding whitespace from the requested id');
+    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, '') === false, 'hasPackage returns false for the blank id');
+    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, '   ') === false, 'hasPackage returns false for a whitespace-only id');
+    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, 'oqlos-enterprise-gxp') === false, 'hasPackage returns false for an id that is not defined in the profile');
+    assertTrue(OqlosPageDsl::hasPackage($findPackageProfile, 'OQLOS-LAB-START') === false, 'hasPackage does not fold case, so the upper-case variant stays unknown');
+    assertTrue(OqlosPageDsl::hasPackage(['schema' => OqlosPageDsl::SCHEMA], 'oqlos-lab-start') === false, 'hasPackage returns false when the profile carries no packages member');
+    assertTrue(OqlosPageDsl::hasPackage(['packages' => 'oqlos-lab-start'], 'oqlos-lab-start') === false, 'hasPackage returns false when the packages member is not a list');
+    assertTrue(OqlosPageDsl::hasPackage(['packages' => []], 'oqlos-lab-start') === false, 'hasPackage returns false for an empty package list');
+    assertTrue(OqlosPageDsl::hasPackage(['packages' => ['not-a-package', ['name' => 'no id']]], 'no id') === false, 'hasPackage skips malformed entries without a scalar id');
+    assertTrue($findPackageProfile === $findPackageSnapshot, 'hasPackage never mutates the profile');
+    assertTrue(OqlosPageDsl::hasPackage($findPackageDefaults, 'oqlos-enterprise-gxp') === true, 'hasPackage resolves the quote-only Enterprise package from the default catalog');
     // 0-theme-validation. OqlosPageDsl::isValidTheme accepts strictly 'dark' and 'light' without trimming or folding case
     assertTrue(OqlosPageDsl::isValidTheme('dark') === true, "isValidTheme accepts the exact theme 'dark'");
     assertTrue(OqlosPageDsl::isValidTheme('light') === true, "isValidTheme accepts the exact theme 'light'");
