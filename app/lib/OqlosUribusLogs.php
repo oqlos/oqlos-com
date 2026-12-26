@@ -16,6 +16,8 @@ final class OqlosUribusLogs
     public const MAX_REQUEST_BYTES = 65536;
     public const MAX_LINES = 200;
     public const MAX_LINE_BYTES = 512;
+    /** The values ?status= may ask about: the same set the ingest accepts for a log envelope. */
+    public const STATUSES = ['succeeded', 'failed', 'blocked', 'canceled'];
     // The two bounds of the store stand together: the whole store and one device (actor).
     public const MAX_STORED_FILES = 200;
     public const MAX_STORED_FILES_PER_ACTOR = 100;
@@ -229,6 +231,95 @@ final class OqlosUribusLogs
         }
     }
 
+    /**
+     * One page of log envelopes, newest first, in the fixed order of (received_at, log_event_id),
+     * so entries written in one second keep one order. since (ISO 8601) and status narrow the
+     * set before paging. cursor is the opaque position after the last entry given out: an entry
+     * stored between two pages is newer than the cursor, so it is neither repeated nor does it
+     * move an older entry. The optional filter decides what the reader may see; it can only
+     * remove entries, never add or reorder them, so a cursor obtained by another reader moves
+     * the walk but shows nothing foreign. nextCursor is null after the last page; a wrong value
+     * of since, status or cursor is refused with 422.
+     */
+    public static function listPage(
+        string $storeDir,
+        int $limit,
+        string $since = '',
+        string $status = '',
+        string $cursor = '',
+        ?callable $filter = null,
+        ?string &$nextCursor = null
+    ): array {
+        $nextCursor = null;
+        $limit = max(1, $limit);
+        $sinceTs = null;
+        if ($since !== '') {
+            $looksLikeIso = preg_match('/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?$/D', $since) === 1;
+            if (!$looksLikeIso || ($sinceTs = strtotime($since)) === false) {
+                throw new \InvalidArgumentException('Nieprawidłowy parametr since (oczekiwana data i czas ISO 8601).', 422);
+            }
+        }
+        if ($status !== '' && !in_array($status, self::STATUSES, true)) {
+            throw new \InvalidArgumentException('Nieprawidłowy parametr status (oczekiwany jeden z: ' . implode(', ', self::STATUSES) . ').', 422);
+        }
+        $cursorTs = null;
+        $cursorId = '';
+        if ($cursor !== '') {
+            if (preg_match('/^([0-9]{1,12})\.([0-9a-f]{16})$/D', $cursor, $cm) !== 1) {
+                throw new \InvalidArgumentException('Nieprawidłowy parametr cursor.', 422);
+            }
+            $cursorTs = (int)$cm[1];
+            $cursorId = 'uribus-log-' . $cm[2];
+        }
+        $entries = [];
+        foreach (glob(rtrim($storeDir, '/') . '/uribus-log-*.json') ?: [] as $file) {
+            $data = json_decode((string)@file_get_contents($file), true);
+            if (!is_array($data)) {
+                continue;
+            }
+            $env = isset($data['envelope']) && is_array($data['envelope']) ? $data['envelope'] : $data;
+            $id = (string)($env['log_event_id'] ?? basename($file, '.json'));
+            if (preg_match('/^uribus-log-[0-9a-f]{16}$/', $id) !== 1) {
+                continue;
+            }
+            $raw = $env['result']['received_at'] ?? null;
+            $ts = is_int($raw) ? $raw : (is_string($raw) && $raw !== '' ? strtotime($raw) : false);
+            if ($ts === false) {
+                $ts = @filemtime($file) ?: 0;
+            }
+            $entries[] = ['ts' => $ts, 'id' => $id, 'env' => $env];
+        }
+        // Newest first; entries from one second keep the fixed order of their identifiers.
+        usort($entries, static function (array $a, array $b): int {
+            return [$b['ts'], $b['id']] <=> [$a['ts'], $a['id']];
+        });
+        $items = [];
+        $lastPosition = null;
+        foreach ($entries as $entry) {
+            if ($sinceTs !== null && $entry['ts'] < $sinceTs) {
+                continue;
+            }
+            if ($status !== '' && (string)($entry['env']['status'] ?? '') !== $status) {
+                continue;
+            }
+            if ($cursorTs !== null
+                && ($entry['ts'] > $cursorTs || ($entry['ts'] === $cursorTs && strcmp($entry['id'], $cursorId) >= 0))) {
+                continue;
+            }
+            if ($filter !== null && !$filter($entry['env'])) {
+                continue;
+            }
+            if (count($items) >= $limit) {
+                // One more readable entry exists: the next page starts after the last given out.
+                $nextCursor = $lastPosition;
+                break;
+            }
+            $items[] = $entry['env'];
+            $lastPosition = $entry['ts'] . '.' . substr($entry['id'], 11);
+        }
+        return $items;
+    }
+
     private static function store(string $storeDir, array $payload, string $authActor): array
     {
         $actor = self::validateActor((string)($payload['actor'] ?? 'device:unknown'));
@@ -246,7 +337,7 @@ final class OqlosUribusLogs
             $tenant = 'default';
         }
         $status = (string)($payload['status'] ?? 'succeeded');
-        if (!in_array($status, ['succeeded', 'failed', 'blocked', 'canceled'], true)) {
+        if (!in_array($status, self::STATUSES, true)) {
             $status = 'succeeded';
         }
 
