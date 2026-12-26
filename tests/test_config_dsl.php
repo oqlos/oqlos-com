@@ -45,6 +45,56 @@ DSL;
     $reparsed = OqlosConfigDsl::parseDslText($canonical);
     assertTrue($reparsed == $parsed && OqlosConfigDsl::formatDslText($reparsed) === $canonical, 'canonical DSL round-trip matches');
 
+    // 1b. Dotted keys inside a section belong to that section: [srv] + db.host nests
+    //      as srv.db.host, so a three-level configuration is identical after save
+    //      (formatDslText), read (parseDslText) and version rollback (which parses
+    //      the stored canonical DSL again). Before the fix the dotted key jumped to
+    //      the top level, so a rollback replaced srv.db.host with a flat db.host.
+    $deepData = ['srv' => ['name' => 'n', 'db' => ['host' => 'h', 'pool' => ['max' => 5]]]];
+    $deepDsl = OqlosConfigDsl::formatDslText($deepData);
+    $deepRead = OqlosConfigDsl::parseDslText($deepDsl);
+    assertTrue($deepRead == $deepData, 'three-level config identical after save and read');
+    $deepRollback = OqlosConfigDsl::parseDslText(OqlosConfigDsl::formatDslText($deepRead));
+    assertTrue($deepRollback == $deepData, 'three-level config identical after version rollback');
+    assertTrue(
+        is_string($deepRollback['srv']['name'])
+            && is_string($deepRollback['srv']['db']['host'])
+            && is_int($deepRollback['srv']['db']['pool']['max']),
+        'text values stay strings and numbers stay ints through the DSL round-trip'
+    );
+    $deepStoreDir = $tmpDir . '/configs-deep';
+    mkdir($deepStoreDir, 0700, true);
+    OqlosConfigDsl::saveConfig($deepStoreDir, 'deepns', 'deepkey', null, $deepData, 'tester', 'three-level seed');
+    $deepStored = OqlosConfigDsl::listConfigs($deepStoreDir);
+    assertTrue(
+        count($deepStored) === 1 && $deepStored[0]['namespace'] === 'deepns' && $deepStored[0]['key'] === 'deepkey',
+        'three-level config persists in the store'
+    );
+
+    // Two sections using the same dotted key keep their different values.
+    $twoSections = OqlosConfigDsl::parseDslText("[a]\ndb.host = one\n\n[b]\ndb.host = two\n");
+    assertTrue(
+        ($twoSections['a']['db']['host'] ?? '') === 'one' && ($twoSections['b']['db']['host'] ?? '') === 'two',
+        'two sections with the same db.host keep different values'
+    );
+
+    // A dotted key before the first section still lands on the top level.
+    $beforeSection = OqlosConfigDsl::parseDslText("top.key = t\n\n[sec]\ndb.host = h\n");
+    assertTrue(
+        ($beforeSection['top']['key'] ?? '') === 't'
+            && ($beforeSection['sec']['db']['host'] ?? '') === 'h'
+            && !isset($beforeSection['db']),
+        'dotted key before the first section stays on the top level'
+    );
+
+    // Old files: GET serves the structured data stored with the version, which this
+    // parser change does not touch, so a version saved before the change returns the
+    // same data as before. Documents without dotted keys inside a section parse
+    // exactly as before, and a rollback of an old three-level version now reproduces
+    // its saved data instead of flattening the nested keys to the top level.
+    assertTrue(OqlosConfigDsl::parseDslText($canonical) == $parsed, 'version saved before the change parses as before');
+    $oldThreeLevel = OqlosConfigDsl::parseDslText("[srv]\nname = n\ndb.host = h\ndb.pool.max = 5\n");
+    assertTrue($oldThreeLevel == $deepData, 'rollback of an old three-level version reproduces the saved data');
     // 2. Reject raw secrets
     $secretRejected = false;
     try {
