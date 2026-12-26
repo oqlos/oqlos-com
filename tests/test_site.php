@@ -77,6 +77,30 @@ PHP;
 };
 
 try {
+    // 0-enabled-package-ids. OqlosPageDsl::enabledPackageIds: pure, read-only projection of the enabled B2B packages onto string ids preserving catalog order; disabled and malformed entries contribute no id and the profile is never mutated
+    assertTrue(method_exists(OqlosPageDsl::class, 'enabledPackageIds'), 'OqlosPageDsl defines the enabledPackageIds catalog projection');
+    $enabledPackageIdsProfile = [
+        'schema' => OqlosPageDsl::SCHEMA,
+        'revision' => 9,
+        'packages' => [
+            ['id' => 'oqlos-lab-start', 'price' => '3 900 PLN', 'enabled' => true],
+            ['id' => 'oqlos-hardware-rig', 'price' => '7 900 PLN', 'enabled' => false],
+            ['id' => 42, 'price' => '1 PLN', 'enabled' => true],
+            'not-a-package',
+            ['name' => 'package without an id'],
+            ['id' => 'oqlos-dsllm-studio', 'price' => '12 900 PLN'],
+            ['id' => 'oqlos-enterprise-gxp', 'price' => 'Indywidualnie', 'enabled' => false],
+        ],
+    ];
+    $enabledPackageIdsSnapshot = $enabledPackageIdsProfile;
+    assertTrue(OqlosPageDsl::enabledPackageIds($enabledPackageIdsProfile) === ['oqlos-lab-start', '42', 'oqlos-dsllm-studio'], 'enabledPackageIds returns the string ids of the enabled packages in catalog order and casts scalar ids to string');
+    assertTrue(OqlosPageDsl::enabledPackageIds($enabledPackageIdsProfile) === array_map(static fn (array $package): string => (string)$package['id'], OqlosPageDsl::enabledPackages($enabledPackageIdsProfile)), 'enabledPackageIds mirrors enabledPackages projected onto string ids');
+    assertTrue($enabledPackageIdsProfile === $enabledPackageIdsSnapshot, 'enabledPackageIds never mutates the profile');
+    assertTrue(OqlosPageDsl::enabledPackageIds(['schema' => OqlosPageDsl::SCHEMA]) === [], 'enabledPackageIds yields an empty list when the profile carries no packages member');
+    assertTrue(OqlosPageDsl::enabledPackageIds(['packages' => 'oqlos-lab-start']) === [], 'enabledPackageIds yields an empty list when the packages member is not a list');
+    assertTrue(OqlosPageDsl::enabledPackageIds(['packages' => []]) === [], 'enabledPackageIds yields an empty list for an empty package list');
+    assertTrue(OqlosPageDsl::enabledPackageIds(['packages' => [['id' => 'oqlos-lab-start', 'enabled' => false], 'not-a-package', ['name' => 'no id']]]) === [], 'enabledPackageIds skips disabled and malformed entries so no id is emitted');
+    assertTrue(OqlosPageDsl::enabledPackageIds(['packages' => OqlosPageDsl::defaultPackages()]) === ['oqlos-lab-start', 'oqlos-hardware-rig', 'oqlos-dsllm-studio', 'oqlos-enterprise-gxp'], 'enabledPackageIds lists every default catalog package id in catalog order');
     // 0-find-package. OqlosPageDsl::findPackage: pure read-only lookup of a B2B package by exact id; blank/unknown ids and unusable profiles yield null and the profile is never mutated
     assertTrue(method_exists(OqlosPageDsl::class, 'findPackage'), 'OqlosPageDsl defines the findPackage package lookup');
     $findPackageProfile = [
