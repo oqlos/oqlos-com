@@ -95,6 +95,73 @@ DSL;
     assertTrue(OqlosConfigDsl::parseDslText($canonical) == $parsed, 'version saved before the change parses as before');
     $oldThreeLevel = OqlosConfigDsl::parseDslText("[srv]\nname = n\ndb.host = h\ndb.pool.max = 5\n");
     assertTrue($oldThreeLevel == $deepData, 'rollback of an old three-level version reproduces the saved data');
+    // 1c. A key with a space (or another character the canonical DSL cannot write)
+    //      must be rejected with 422 naming the key at save time. Before the fix such
+    //      JSON was stored, but the canonical DSL of that version ("bad key = v") no
+    //      longer parsed, so the version could never be rolled back.
+    $badKeyStore = $tmpDir . '/configs-badkey';
+    mkdir($badKeyStore, 0700, true);
+    foreach ([
+        ['top level', ['bad key' => 'v']],
+        ['in a section', ['srv' => ['bad key' => 'v']]],
+        ['third level', ['srv' => ['db' => ['bad key' => 'v']]]],
+    ] as [$badWhere, $badKeyData]) {
+        $formatRejected = false;
+        $formatMsg = '';
+        try {
+            OqlosConfigDsl::formatDslText($badKeyData);
+        } catch (RuntimeException $e) {
+            $formatRejected = ($e->getCode() === 422);
+            $formatMsg = $e->getMessage();
+        }
+        assertTrue($formatRejected, 'key with space rejected with 422 ' . $badWhere);
+        assertTrue(str_contains($formatMsg, 'bad key'), '422 message names the key ' . $badWhere);
+        $jsonRejected = false;
+        $jsonMsg = '';
+        try {
+            OqlosConfigDsl::parseDslText((string)json_encode($badKeyData));
+        } catch (RuntimeException $e) {
+            $jsonRejected = ($e->getCode() === 422);
+            $jsonMsg = $e->getMessage();
+        }
+        assertTrue($jsonRejected, 'JSON with a space key rejected with 422 ' . $badWhere);
+        assertTrue(str_contains($jsonMsg, 'bad key'), 'JSON 422 message names the key ' . $badWhere);
+        $badSaveRejected = false;
+        try {
+            OqlosConfigDsl::saveConfig($badKeyStore, 'badns', 'badkey', null, $badKeyData, 'tester', 'space key');
+        } catch (RuntimeException $e) {
+            $badSaveRejected = ($e->getCode() === 422 && str_contains($e->getMessage(), 'bad key'));
+        }
+        assertTrue($badSaveRejected, 'saveConfig rejects a space key with 422 naming the key ' . $badWhere);
+    }
+    // An empty key and keys with '.', '=' or ']' cannot be written back unchanged
+    // either, so saving them returns 422 as well.
+    foreach ([
+        ['empty key', ['' => 'v']],
+        ['dotted key', ['srv' => ['db.host' => 'v']]],
+        ['equals key', ['a=b' => 'v']],
+        ['bracket key', ['a]b' => 'v']],
+    ] as [$badWhat, $oddKeyData]) {
+        $oddRejected = false;
+        try {
+            OqlosConfigDsl::saveConfig($badKeyStore, 'oddns', 'oddkey', null, $oddKeyData, 'tester', $badWhat);
+        } catch (RuntimeException $e) {
+            $oddRejected = ($e->getCode() === 422);
+        }
+        assertTrue($oddRejected, 'save with an unrepresentable key (' . $badWhat . ') returns 422');
+    }
+    assertTrue(
+        OqlosConfigDsl::countConfigs($badKeyStore) === 0
+            && !OqlosConfigDsl::hasConfig($badKeyStore, 'badns', 'badkey')
+            && (glob(rtrim($badKeyStore, '/') . '/*.json') ?: []) === [],
+        'rejected saves create no store file and no version'
+    );
+    // Ordinary keys made of letters, digits, '_' and '-' keep working exactly as before.
+    $okKeyData = ['Key_1-a' => ['sub-Key_2' => 'v'], 'plain' => 7];
+    $okKeyRead = OqlosConfigDsl::parseDslText(OqlosConfigDsl::formatDslText($okKeyData));
+    assertTrue($okKeyRead == $okKeyData, 'ordinary keys round-trip through canonical DSL as before');
+    OqlosConfigDsl::saveConfig($badKeyStore, 'okns', 'okkey', null, $okKeyData, 'tester', 'ordinary keys still save');
+    assertTrue(OqlosConfigDsl::hasConfig($badKeyStore, 'okns', 'okkey'), 'ordinary keys still persist after rejected saves');
     // 2. Reject raw secrets
     $secretRejected = false;
     try {
