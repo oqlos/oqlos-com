@@ -16,6 +16,8 @@ final class OqlosPageDsl
     public const CATALOG_SCHEMA = 'oqlos.catalog/v1';
     public const THEMES = ['dark', 'light', 'compact'];
     public const SECTION_IDS = ['ecosystem', 'offer', 'hardware', 'quickstart', 'architecture'];
+    /** RFC 9116 security.txt path served by oqlos.com as a static file and via the ?op=security fallback; listed in the OpenAPI document. */
+    public const SECURITY_TXT_PATH = '/.well-known/security.txt';
 
     public static function defaultPackages(): array
     {

@@ -115,6 +115,21 @@ try {
     $publicIndexSource = (string)file_get_contents($publicIndexScript);
     assertTrue(str_contains($publicIndexSource, 'function oqlos_etag_for(string $body): string'), 'index.php defines the pure deterministic SHA-256 ETag helper oqlos_etag_for');
     assertTrue(substr_count($publicIndexSource, "oqlos_serve_with_etag(\$json, 'application/json; charset=utf-8');") === 2, 'op=config and op=openapi both delegate ETag/304 handling to oqlos_serve_with_etag');
+    // 0-security-txt. app/public/.well-known/security.txt (RFC 9116) ships as a static file, ?op=security serves it as a fallback and ?op=openapi lists the path
+    assertTrue(OqlosPageDsl::SECURITY_TXT_PATH === '/.well-known/security.txt', 'OqlosPageDsl::SECURITY_TXT_PATH declares the RFC 9116 security.txt path');
+    $securityTxtFile = dirname($publicIndexScript) . '/.well-known/security.txt';
+    assertTrue(is_file($securityTxtFile), 'app/public/.well-known/security.txt exists');
+    $securityTxtBody = (string)file_get_contents($securityTxtFile);
+    assertTrue(str_contains($securityTxtBody, 'Contact: mailto:security@oqlos.com'), 'security.txt declares Contact: mailto:security@oqlos.com');
+    assertTrue(str_contains($securityTxtBody, 'Preferred-Languages: pl, en'), 'security.txt declares Preferred-Languages: pl, en');
+    assertTrue(str_contains($securityTxtBody, 'Canonical: https://oqlos.com/.well-known/security.txt'), 'security.txt declares the Canonical https://oqlos.com/.well-known/security.txt URL');
+    assertTrue(str_contains($securityTxtBody, 'Policy: https://oqlos.com/legal/sla.html'), 'security.txt declares Policy: https://oqlos.com/legal/sla.html');
+    assertTrue(str_contains($publicIndexSource, "if (\$op === 'security')"), 'index.php exposes the ?op=security fallback');
+    $securityOp = $invokeLocalPhp($publicIndexScript, ['op' => 'security'], [], $sessDir);
+    assertTrue($securityOp['exit'] === 0 && $securityOp['status'] === 200, '?op=security exits 0 with HTTP 200');
+    assertTrue($securityOp['body'] === $securityTxtBody, '?op=security serves the exact bytes of .well-known/security.txt');
+    $securityOpenapi = $invokeLocalPhp($publicIndexScript, ['op' => 'openapi'], [], $sessDir);
+    assertTrue($securityOpenapi['status'] === 200 && str_contains($securityOpenapi['body'], '"/.well-known/security.txt"'), '?op=openapi lists the /.well-known/security.txt path');
     // 0-live-offers-cache. OqlosPageDsl::overlayLiveOffersCached: 5-minute price cache and 30-second failure cooldown in front of the live price overlay
     assertTrue(OqlosPageDsl::LIVE_OFFERS_TTL === 300, 'the last good live prices are cached for 5 minutes');
     assertTrue(OqlosPageDsl::LIVE_OFFERS_COOLDOWN === 30, 'after an error the price API is not retried for 30 seconds');
