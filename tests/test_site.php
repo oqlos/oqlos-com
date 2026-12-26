@@ -122,6 +122,16 @@ try {
     assertTrue(OqlosPageDsl::isValidTheme('dark ') === false, "isValidTheme does not trim a trailing space");
     assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects the empty string');
 
+    // 0-escape-html. OqlosRenderer::escapeHtml is a pure htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') wrapper
+    assertTrue(method_exists(OqlosRenderer::class, 'escapeHtml'), 'OqlosRenderer defines the pure escapeHtml helper');
+    assertTrue(OqlosRenderer::escapeHtml('<script>alert("xss")</script>') === '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;', 'escapeHtml neutralizes script tags together with their double quotes');
+    assertTrue(OqlosRenderer::escapeHtml(" onload='x' & <img>") === ' onload=&#039;x&#039; &amp; &lt;img&gt;', 'escapeHtml encodes single quotes, ampersands and angle brackets');
+    assertTrue(OqlosRenderer::escapeHtml('plain text 123') === 'plain text 123', 'escapeHtml leaves plain ASCII text untouched');
+    assertTrue(OqlosRenderer::escapeHtml('Zażółć gęślą jaźń') === 'Zażółć gęślą jaźń', 'escapeHtml leaves valid UTF-8 letters untouched');
+    assertTrue(OqlosRenderer::escapeHtml('') === '', 'escapeHtml maps the empty string to the empty string');
+    $escapeHtmlBroken = OqlosRenderer::escapeHtml("bad\x80utf8");
+    assertTrue($escapeHtmlBroken !== '' && str_contains($escapeHtmlBroken, "\u{FFFD}") && !str_contains($escapeHtmlBroken, "\x80"), 'escapeHtml substitutes U+FFFD for malformed UTF-8 bytes instead of returning an empty string');
+
     // 0-etag. ?op=config, ?op=openapi and ?op=sitemap serve deterministic SHA-256 ETags and honor If-None-Match with 304
     $publicIndexScript = dirname(__DIR__) . '/app/public/index.php';
     $expectedEtagOf = static function (string $body): string {
