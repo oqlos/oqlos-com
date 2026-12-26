@@ -77,6 +77,16 @@ PHP;
 };
 
 try {
+    // 0-theme-validation. OqlosPageDsl::isValidTheme accepts strictly 'dark' and 'light' without trimming or folding case
+    assertTrue(OqlosPageDsl::isValidTheme('dark') === true, "isValidTheme accepts the exact theme 'dark'");
+    assertTrue(OqlosPageDsl::isValidTheme('light') === true, "isValidTheme accepts the exact theme 'light'");
+    assertTrue(OqlosPageDsl::isValidTheme('compact') === false, "isValidTheme rejects 'compact' even though THEMES declares it");
+    assertTrue(OqlosPageDsl::isValidTheme('Dark') === false, "isValidTheme does not fold case for 'Dark'");
+    assertTrue(OqlosPageDsl::isValidTheme('LIGHT') === false, "isValidTheme does not fold case for 'LIGHT'");
+    assertTrue(OqlosPageDsl::isValidTheme(' dark') === false, "isValidTheme does not trim a leading space");
+    assertTrue(OqlosPageDsl::isValidTheme('dark ') === false, "isValidTheme does not trim a trailing space");
+    assertTrue(OqlosPageDsl::isValidTheme('') === false, 'isValidTheme rejects the empty string');
+
     // 0-etag. ?op=config and ?op=openapi serve deterministic SHA-256 ETags and honor If-None-Match with 304
     $publicIndexScript = dirname(__DIR__) . '/app/public/index.php';
     $expectedEtagOf = static function (string $body): string {
